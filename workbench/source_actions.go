@@ -121,7 +121,7 @@ func (a *workspaceModel) sourceAction(id string) {
 		return
 	}
 	if strings.HasPrefix(id, "sc-tab:") {
-		a.actions.ui.editor = nil
+		a.actions.ui.setEditor(nil)
 		s.Active, s.RestoreScroll = strings.TrimPrefix(id, "sc-tab:"), true
 		s.Selection++
 		a.sourceChanged()
@@ -251,8 +251,10 @@ func (a *workspaceModel) sourceAction(id string) {
 	switch {
 	case id == "sc-branches":
 		a.toggleSourceBranches(id)
-	case id == "sc-refresh":
-		s.history.refresh = s.history.expanded
+	case id == "sc-repositories-refresh" || id == "sc-refresh":
+		if id == "sc-refresh" {
+			s.history.refresh = s.history.expanded
+		}
 		s.RepositoriesLoaded = false
 		a.refreshSourceControl()
 	case id == "sc-more":
@@ -378,13 +380,20 @@ func (a *workspaceModel) sourceAction(id string) {
 			return
 		}
 		s.Prompt, s.PromptHash = op, name
-	case strings.HasPrefix(id, "sc-stage:"), strings.HasPrefix(id, "sc-stage-folder:"), strings.HasPrefix(id, "sc-unstage:"), strings.HasPrefix(id, "sc-unstage-folder:"), id == "sc-stage-all", id == "sc-unstage-all":
+	case strings.HasPrefix(id, "sc-stage:"), strings.HasPrefix(id, "sc-stage-folder:"), strings.HasPrefix(id, "sc-unstage:"), strings.HasPrefix(id, "sc-unstage-folder:"), id == "sc-stage-all", id == "sc-stage-merge-all", id == "sc-unstage-all":
 		unstage := strings.HasPrefix(id, "sc-unstage")
-		all := id == "sc-stage-all" || id == "sc-unstage-all"
 		folder := strings.HasPrefix(id, "sc-stage-folder:") || strings.HasPrefix(id, "sc-unstage-folder:")
-		var files []sourceFile
-		name := ""
-		if !all {
+		var files, candidates []sourceFile
+		var name string
+		filter := false
+		switch id {
+		case "sc-stage-merge-all":
+			candidates = s.Snapshot.Groups[0]
+		case "sc-unstage-all":
+			files = s.Snapshot.Groups[1]
+		case "sc-stage-all":
+			candidates = s.Snapshot.Groups[2]
+		default:
 			_, encoded, _ := strings.Cut(id, ":")
 			var err error
 			name, err = url.PathUnescape(encoded)
@@ -394,20 +403,31 @@ func (a *workspaceModel) sourceAction(id string) {
 			if folder {
 				name += "/"
 			}
+			candidates, filter = s.Snapshot.Files, true
 		}
-		for _, f := range s.Snapshot.Files {
-			if !all && (folder && !strings.HasPrefix(f.Path, name) || !folder && f.Path != name) {
-				continue
+		for _, f := range candidates {
+			if filter {
+				if folder && !strings.HasPrefix(f.Path, name) || !folder && f.Path != name {
+					continue
+				}
+				if unstage && (f.Index == ' ' || f.Index == '?' || f.Conflict) || !unstage && f.Work == ' ' && !f.Conflict {
+					continue
+				}
+				files = append(files, f)
 			}
-			if unstage && (f.Index == ' ' || f.Index == '?' || f.Conflict) || !unstage && f.Work == ' ' && !f.Conflict {
-				continue
-			}
-			if !unstage && a.sourcePathDirty(f.Path) {
+			if !unstage && (a.sourcePathDirty(f.Path) || f.Conflict && slices.ContainsFunc(s.Tabs, func(tab *sourceTab) bool {
+				return tab.Kind == "merge" && tab.Path == f.Path && tab.Result != tab.Saved
+			})) {
 				s.Notice = a.tr("请先保存文件的编辑内容，再暂存。")
 				a.sourceChanged()
 				return
 			}
-			files = append(files, f)
+		}
+		if !filter && !unstage {
+			files = candidates
+		}
+		if len(files) == 0 {
+			break
 		}
 		head := s.Snapshot.HasHead
 		a.sourceMutation(r, "Index updated", func() error {
@@ -524,7 +544,7 @@ func (a *workspaceModel) sourceAction(id string) {
 		if op == "copy" {
 			if a.fontResources != nil {
 				if state, ok := a.fontResources.Resource[*input.State](); ok {
-					state.SetClipboardText(s.MenuHash)
+					state.SetClipboardText(s.MenuHash, nil)
 				}
 			}
 		} else if op == "fetch" {
@@ -643,12 +663,13 @@ func (a *workspaceModel) confirmSourceOperation() {
 		}
 		return
 	}
-	if op == "delete-branch" || op == "rename-branch" {
+	switch op {
+	case "delete-branch", "force-delete-branch", "rename-branch":
 		if branch, ok := picker.branch(hash); ok {
 			if op == "rename-branch" {
 				a.sourceMutation(r, "Branch renamed", func() error { return r.renameBranch(branch, value) })
 			} else {
-				a.sourceMutation(r, "Branch deleted", func() error { return r.deleteBranch(branch) })
+				a.sourceMutation(r, "Branch deleted", func() error { return r.deleteBranch(branch, op == "force-delete-branch") })
 			}
 		}
 		return
@@ -765,6 +786,7 @@ func (a *workspaceModel) renderSourceControl(b *sourceVNodeView) {
 	b.open("div", "columns", "class", "sc-body")
 	a.renderLocalHistory(b)
 	b.open("div", "body", "id", "sc-body", "class", "sc-body")
+	a.renderSourceRepositories(b, key.Repositories)
 	if s.RepositoryError != "" {
 		b.open("div", "unavailable", "class", "sc-panel")
 		a.renderSourceGraphHeader(b)
@@ -775,7 +797,6 @@ func (a *workspaceModel) renderSourceControl(b *sourceVNodeView) {
 		b.close()
 		return
 	}
-	a.renderSourceRepositories(b, key.Repositories)
 	b.open("div", "main", "id", "sc-main", "class", "sc-main")
 	b.open("aside", "changes", "id", "sc-changes", "class", "sc-changes", "aria-label", "Repository changes")
 	if key.ChangesWidthStyle != "" {
@@ -922,6 +943,8 @@ func (a *workspaceModel) sourceFileTree(b *sourceVNodeView, kind, label string, 
 		b.text("span", "label", label, "class", "sc-group-label")
 		b.close()
 		switch kind {
+		case "merge":
+			a.sourceIconButton(b, "sc-stage-merge-all", "Stage All Merge Changes", "add", s.busy(), "sc-group-action")
 		case "changes":
 			a.sourceIconButton(b, "sc-discard-all", "Discard All Changes", "discard", s.busy(), "sc-group-action")
 			a.sourceIconButton(b, "sc-stage-all", "Stage All Changes", "add", s.busy(), "sc-group-action")

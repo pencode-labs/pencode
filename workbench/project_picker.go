@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"runtime"
 	"strings"
 	"time"
 
@@ -136,7 +137,7 @@ func (model *workspaceModel) readProjectDirectory() {
 	p.message, p.failed = model.tr("正在读取目录…"), false
 	backend := model.session.connection.links[p.profile.Endpoint()].backend
 	results, done, wake := p.results, p.done, model.backgroundWake()
-	readConfiguration := model.backend != backend && p.configurationBackend != backend
+	readConfiguration := runtime.GOOS != "js" && model.backend != backend && p.configurationBackend != backend
 	go func() {
 		defer close(done)
 		current, parent, names, err := backend.BrowseDirectory(ctx, directory)
@@ -324,16 +325,20 @@ func (model *workspaceModel) projectPickerEvent(ref, value string) {
 		}
 		backend := c.links[p.profile.Endpoint()].backend
 		if model.session.backend != backend && !c.workspaceProfile.SameHost(p.profile) {
-			if p.configuration == nil || p.configurationBackend != backend {
-				p.message, p.failed = model.tr("尚未读取远程配置，请重新选择目录"), true
-				return
+			result := pencodeConnectionResult{backend: backend, profile: p.profile}
+			if runtime.GOOS != "js" {
+				if p.configuration == nil || p.configurationBackend != backend {
+					p.message, p.failed = model.tr("尚未读取远程配置，请重新选择目录"), true
+					return
+				}
+				result.configuration = *p.configuration
 			}
 			if c.watchCancel != nil {
 				c.watchCancel()
 				c.watchCancel = nil
 			}
 			model.retireConnection(false)
-			model.acceptConnection(pencodeConnectionResult{backend: backend, profile: p.profile, configuration: *p.configuration})
+			model.acceptConnection(result)
 		}
 		if err := model.loadProject(p.path); err != nil {
 			p.message, p.failed, c.open = err.Error(), true, true

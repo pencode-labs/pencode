@@ -147,7 +147,7 @@ func TestPortsPanelInlineInteractions(t *testing.T) {
 		t.Fatalf("idle ports allocated %g", n)
 	}
 	clipboard := ""
-	state.SetClipboard(func(text string) bool { clipboard = text; return true }, func() (string, bool) { return clipboard, true })
+	state.SetClipboard(testClipboardWriter(&clipboard), func() (string, bool) { return clipboard, true })
 	editorContextClick(t, app, m, state, "ports-copy:"+row.key)
 	if clipboard != "http://"+address {
 		t.Fatal("copy did not use forwarded URL", clipboard)

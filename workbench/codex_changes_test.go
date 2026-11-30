@@ -85,7 +85,7 @@ func TestCodexFileChangesLayout(t *testing.T) {
 			scroll := m.fontResources.Mut[scene.UIScroll](area)
 			colors, ok := m.fontResources.HTMLScrollStyle(m.surface, "pencode-extension-changes-list")
 			want := pencodeSyntaxColor(m.workbenchTheme.theme.Color("scrollbarSlider.background"))
-			if scroll == nil || !scroll.ScrollbarThin || !ok || !colors.HasThumbColor || colors.ThumbColor != want || !colors.HasTrackColor || colors.TrackColor.A != 0 {
+			if scroll == nil || scroll.ScrollbarSize != 10 || !ok || !colors.HasThumbColor || colors.ThumbColor != want || !colors.HasTrackColor || colors.TrackColor.A != 0 {
 				t.Fatalf("changed file scrollbar must follow theme: scroll=%+v colors=%+v", scroll, colors)
 			}
 		}

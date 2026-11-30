@@ -1,3 +1,5 @@
+//go:build !js
+
 package workbench
 
 import (
@@ -5,7 +7,6 @@ import (
 	"sync"
 
 	"github.com/onix-engine/onix/font"
-	"github.com/onix-engine/onix/text"
 )
 
 //go:embed fonts/SymbolsNerdFontMono-Regular.ttf
@@ -16,9 +17,3 @@ var pencodeSymbolData []byte
 var pencodeSymbols = sync.OnceValues(func() (*font.Face, error) {
 	return font.Parse(pencodeSymbolData)
 })
-
-func newPencodeTextFont(face *font.Face) *text.Font {
-	symbols, _ := pencodeSymbols()
-	face.UseFallback(symbols)
-	return text.NewFont(face)
-}

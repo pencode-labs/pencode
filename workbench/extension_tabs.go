@@ -6,15 +6,19 @@ import (
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
 
+func (state *pencodeExtensionUIState) setEditor(surface *pencodeExtensionSurface) {
+	if current := state.editor; current != nil && current != surface && current.visible {
+		current.saveScrollPositions()
+	}
+	state.editor = surface
+}
+
 func (model *workspaceModel) selectExtensionTab(surface *pencodeExtensionSurface) {
 	if model.closing.action != pencodeCloseNone {
 		return
 	}
-	if current := model.actions.ui.editor; current != nil && current != surface {
-		current.saveScrollPositions()
-	}
 	model.cancelFileOpens()
-	model.actions.ui.editor = surface
+	model.actions.ui.setEditor(surface)
 	model.sourceState().Active = ""
 	model.screen = pencodeWorkspace
 }

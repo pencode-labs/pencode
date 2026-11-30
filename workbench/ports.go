@@ -351,12 +351,15 @@ func (m *workspaceModel) commitPortEdit() {
 
 func (m *workspaceModel) copyPortAddress(world *module.Content, row pencodePortRow) {
 	u := &m.portUI
-	state, ok := world.Resource[*input.State]()
-	if !ok || !state.SetClipboardText(row.url) {
-		u.message, u.failed = m.tr("无法复制本地地址"), true
-		return
-	}
-	u.message, u.failed = m.tr("已复制 ")+row.url, false
+	state, _ := world.Resource[*input.State]()
+	state.SetClipboardText(row.url, func(ok bool) {
+		if ok {
+			u.message, u.failed = m.tr("已复制 ")+row.url, false
+		} else {
+			u.message, u.failed = m.tr("无法复制本地地址"), true
+		}
+		markPencodeRootDirtyByModel(world, m)
+	})
 }
 
 func (m *workspaceModel) portEvent(ref, value string) bool {

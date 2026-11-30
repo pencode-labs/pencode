@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/onix-engine/onix/input"
-	"github.com/onix-engine/onix/module"
 	engineui "github.com/onix-engine/onix/ui"
 	htmlui "github.com/onix-engine/onix/ui/html"
 	"github.com/pencode-labs/pencode/extensions"
@@ -53,9 +52,7 @@ func TestShortcutConsumptionExpiresBeforeOverlayReturn(t *testing.T) {
 	m.languageUI.keysHandled, m.terminalView.context.keysHandled = true, true
 	m.inputContext.restore = true
 	state.PressKey(input.KeyRight)
-	if err := updatePencodeShortcuts(&module.ContentSystemContext{World: m.fontResources}, m); err != nil {
-		t.Fatal(err)
-	}
+	updatePencodeShortcuts(m.fontResources, m)
 	if m.editorKeyHandled(state) || m.terminalView.context.keysHandled {
 		t.Fatal("an overlay retained the previous frame's key consumption")
 	}

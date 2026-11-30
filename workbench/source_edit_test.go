@@ -102,7 +102,7 @@ func TestSourceDiffNativeEditingCopyRevertAndSave(t *testing.T) {
 		t.Fatalf("aligned native caret geometry differs: left=%g right=%g", leftY, rightY)
 	}
 	var copied string
-	state.SetClipboard(func(value string) bool { copied = value; return true }, func() (string, bool) { return "PASTE", true })
+	state.SetClipboard(testClipboardWriter(&copied), func() (string, bool) { return "PASTE", true })
 	m.fontResources.Focus(leftControl)
 	field := m.fontResources.Mut[engineui.TextField](leftControl)
 	field.Anchor, field.Caret = 0, 0

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -506,6 +507,14 @@ func sourceHasMarkers(value string) bool {
 	return false
 }
 
+const sourceUnresolvedMessage = "请先解决以下文件的合并冲突，再暂存。"
+
+type sourceUnresolvedFiles []string
+
+func (files sourceUnresolvedFiles) Error() string {
+	return sourceUnresolvedMessage + "\n\n" + strings.Join(files, "\n")
+}
+
 func (r sourceRepository) stage(files []sourceFile) error {
 	// Validate the complete batch before touching the index.
 	args := []string{"add", "--"}
@@ -534,19 +543,24 @@ func (r sourceRepository) stage(files []sourceFile) error {
 			conflicts[string(name)] = true
 		}
 	}
+	var unresolved sourceUnresolvedFiles
 	for _, f := range files {
 		if f.Conflict || conflicts[f.Path] {
 			data, err := r.workFile(f.Path)
 			if err != nil {
-				return err
+				return fmt.Errorf("%s: %w", f.Path, err)
 			}
 			if sourceHasMarkers(string(data)) {
-				return errors.New("请先解决合并冲突，再暂存并提交。")
+				name := f.Path
+				if strings.ContainsAny(name, "\r\n") {
+					name = strconv.Quote(name)
+				}
+				unresolved = append(unresolved, name)
 			}
 		}
 	}
-	if len(args) == 2 {
-		return nil
+	if len(unresolved) != 0 {
+		return unresolved
 	}
 	_, err = r.command(args...)
 	return err

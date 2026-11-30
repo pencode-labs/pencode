@@ -38,7 +38,7 @@ func (m *workspaceModel) terminalAction(state *input.State, ref, selection strin
 	switch ref {
 	case "terminal-copy":
 		if selection != "" {
-			state.SetClipboardText(selection)
+			state.SetClipboardText(selection, nil)
 		}
 	case "terminal-paste":
 		if value, ok := state.ClipboardText(); ok && value != "" {

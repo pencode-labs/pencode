@@ -361,6 +361,9 @@ func (m *workspaceModel) refreshProjectSourceControl(owner *pencodeProject) {
 }
 
 func (m *workspaceModel) sourceErrorMessage(result sourceResult) (string, bool) {
+	if files, ok := result.Err.(sourceUnresolvedFiles); ok {
+		return m.tr(sourceUnresolvedMessage) + "\n\n" + strings.Join(files, "\n"), false
+	}
 	if missingSourceSubmodule(result.Err) != "" {
 		return result.Err.Error(), true
 	}
@@ -455,7 +458,10 @@ func (m *workspaceModel) pollSourceResult(s *pencodeSourceControl, project *penc
 			s.Snapshot.Commits = append(s.Snapshot.Commits, result.Page.Commits...)
 			s.Snapshot.Graph, s.Snapshot.HasMore = result.Page.Graph, result.Page.HasMore
 		}
-		if result.Err != nil && !result.StatusOnly {
+		if branch, ok := result.Err.(sourceUnmergedBranch); ok {
+			s.Prompt, s.PromptHash = "force-delete-branch", branch.Ref
+			s.promptPicker = &sourceBranchPicker{Root: s.jobRoot, Branches: []sourceBranch{sourceBranch(branch)}}
+		} else if result.Err != nil && !result.StatusOnly {
 			if s.JobKind != sourceRefresh && missingSourceSubmodule(result.Err) != "" {
 				s.RefreshPending = true
 			}
@@ -519,7 +525,7 @@ func (m *workspaceModel) pollSourceResult(s *pencodeSourceControl, project *penc
 				s.Tabs = append(s.Tabs, tab)
 			}
 			if result.Selection == s.Selection {
-				m.projectActions(project).ui.editor = nil
+				m.projectActions(project).ui.setEditor(nil)
 				s.Active, s.RestoreScroll = tab.Key, true
 			}
 		}
@@ -980,7 +986,7 @@ func (m *workspaceModel) bindSourceControls(world *module.Content) {
 		s.FocusedTab = ""
 	}
 	key, focus := s.Prompt, "sc-prompt-confirm"
-	if key == "delete-branch" {
+	if key == "delete-branch" || key == "force-delete-branch" {
 		focus = "sc-prompt-cancel"
 	}
 	if key == "branch" || key == "tag" || key == "rename-branch" {

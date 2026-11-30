@@ -17,6 +17,10 @@ type sourceBranch struct {
 	Remote              bool
 }
 
+type sourceUnmergedBranch sourceBranch
+
+func (b sourceUnmergedBranch) Error() string { return "branch '" + b.Name + "' is not fully merged" }
+
 type sourceBranchPicker struct {
 	Root, Current string
 	Branches      []sourceBranch
@@ -70,9 +74,22 @@ func (r sourceRepository) merge(revision string, branch sourceBranch) error {
 	return err
 }
 
-func (r sourceRepository) deleteBranch(branch sourceBranch) error {
+func (r sourceRepository) deleteBranch(branch sourceBranch, force bool) error {
 	if !branch.Remote {
+		if force {
+			_, err := r.command("branch", "--delete", "--force", "--", branch.Name)
+			return err
+		}
 		_, err := r.command("branch", "--delete", "--", branch.Name)
+		if err == nil {
+			return nil
+		}
+		message := strings.TrimPrefix(err.Error(), "git branch: ")
+		for line := range strings.SplitSeq(message, "\n") {
+			if strings.TrimRight(line, ".\r") == "error: the branch '"+branch.Name+"' is not fully merged" {
+				return sourceUnmergedBranch(branch)
+			}
+		}
 		return err
 	}
 	data, err := r.command("remote")

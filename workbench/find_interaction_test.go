@@ -22,7 +22,7 @@ func TestFindKeepsEditorClipboardAndShortcuts(t *testing.T) {
 		languageInteractionStep(t, app)
 	}
 	clipboard := ""
-	state.SetClipboard(func(value string) bool { clipboard = value; return true }, func() (string, bool) { return clipboard, true })
+	state.SetClipboard(testClipboardWriter(&clipboard), func() (string, bool) { return clipboard, true })
 	primary := input.KeyLeftControl
 	if runtime.GOOS == "darwin" {
 		primary = input.KeyLeftSuper
@@ -115,7 +115,7 @@ func TestFindKeepsEditorContextAndLanguageShortcuts(t *testing.T) {
 		languageInteractionStep(t, app)
 	}
 	clipboard := ""
-	state.SetClipboard(func(value string) bool { clipboard = value; return true }, func() (string, bool) { return clipboard, true })
+	state.SetClipboard(testClipboardWriter(&clipboard), func() (string, bool) { return clipboard, true })
 	toggle := editorContextBounds(t, m, "find-toggle-replace")
 	state.Enqueue(input.Event{Kind: input.EventMouseDown, Button: input.MouseRight, X: float64(toggle.X + toggle.Width/2), Y: float64(toggle.Y + toggle.Height/2)})
 	state.Enqueue(input.Event{Kind: input.EventMouseUp, Button: input.MouseRight, X: float64(toggle.X + toggle.Width/2), Y: float64(toggle.Y + toggle.Height/2)})

@@ -254,7 +254,10 @@ func TestSourceControlBackgroundStatusOutsideRepository(t *testing.T) {
 	checkPanel()
 	r := sourceRepository{Root: m.projectPath, Backend: m.backend}
 	sourceTestGit(t, r, "init", "-b", "main")
-	m.sourceAction("sc-refresh")
+	if !slices.Contains(s.repositoryView.clicks, "sc-repositories-refresh") {
+		t.Fatal("missing repository list refresh button")
+	}
+	m.sourceAction("sc-repositories-refresh")
 	wait()
 	m.renderSourceControl(&s.panelView)
 	if s.RepositoryError != "" || s.modal() || s.Snapshot.Repository.Root == "" || !slices.Contains(s.panelView.clicks, "sc-create-commit") {
@@ -269,10 +272,10 @@ func TestSourceControlBackgroundStatusOutsideRepository(t *testing.T) {
 	if err := os.Rename(filepath.Join(r.Root, ".git"), filepath.Join(r.Root, "git-backup")); err != nil {
 		t.Fatal(err)
 	}
-	m.sourceAction("sc-refresh")
+	m.sourceAction("sc-repositories-refresh")
 	wait()
 	checkPanel()
-	if len(s.Snapshot.Files) != 0 || s.Snapshot.Repository.Root != "" {
+	if len(s.Repositories) != 0 || len(s.Snapshot.Files) != 0 || s.Snapshot.Repository.Root != "" {
 		t.Fatal("repository detection failure retained stale repository state")
 	}
 }

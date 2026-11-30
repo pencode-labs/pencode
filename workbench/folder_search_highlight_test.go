@@ -154,7 +154,7 @@ func TestFolderSearchResultSpacingAndKeyboardReveal(t *testing.T) {
 		t.Fatal("missing result scrollbar")
 	}
 	scroll := m.fontResources.Mut[scene.UIScroll](area)
-	if !scroll.ScrollbarThin || scroll.ContentSize[1] <= scroll.ViewportSize[1] {
+	if scroll.ScrollbarSize != 10 || scroll.ContentSize[1] <= scroll.ViewportSize[1] {
 		t.Fatal("results should scroll without shrinking rows")
 	}
 	for range 11 {

@@ -860,11 +860,16 @@ func testCodexStatusBarWorkspace(t *testing.T, startupGate string) {
 			t.Fatal(err)
 		}
 		model.projects = append(model.projects, second)
-		model.activateProject(second)
 		markPencodeRootDirtyByModel(model.fontResources, model)
+		languageInteractionStep(t, app)
+		editorContextClick(t, app, model, state, "project-tab-select:"+second.Path)
 		wait(func() bool {
-			return !surface.live() && model.actions.ui.editor == nil && len(model.actions.ui.surfaces) == 0
+			return model.activeProjectState() == second && !surface.live() && model.actions.ui.editor == nil && len(model.actions.ui.surfaces) == 0
 		})
+		firstTab := "file-tab-close:" + surface.rootID
+		if _, mounted := model.fontResources.HTMLNode(model.surface, firstTab); mounted {
+			t.Fatal("first project's Codex tab appeared in the second project")
+		}
 		phase = "second project history"
 		editorContextClick(t, app, model, state, button)
 		wait(func() bool {
@@ -874,13 +879,19 @@ func testCodexStatusBarWorkspace(t *testing.T, startupGate string) {
 		if other == surface || strings.Contains(other.view.HTML, "first project draft") {
 			t.Fatal("second project inherited first project's composer")
 		}
-		model.activateProject(first)
-		markPencodeRootDirtyByModel(model.fontResources, model)
+		if _, mounted := model.fontResources.HTMLNode(model.surface, firstTab); mounted {
+			t.Fatal("second project's Codex tab appeared alongside the first project's tab")
+		}
+		editorContextClick(t, app, model, state, "project-tab-select:"+first.Path)
 		wait(func() bool {
 			control, ok := model.fontResources.HTMLControl(model.surface, promptID)
 			field := model.fontResources.Ref[engineui.TextField](control)
-			return model.actions.ui.editor == surface && ok && field != nil && field.Text().String() == "first project draft"
+			return model.activeProjectState() == first && model.actions.ui.editor == surface && ok && field != nil && field.Text().String() == "first project draft"
 		})
+		editorContextBounds(t, model, firstTab)
+		if _, mounted := model.fontResources.HTMLNode(model.surface, "file-tab-close:"+other.rootID); mounted {
+			t.Fatal("second project's Codex tab appeared in the first project")
+		}
 		model.selectProjectTab(first, first.ActivePath)
 		model.activateProject(second)
 		if model.actions.ui.editor != other {

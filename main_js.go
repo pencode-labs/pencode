@@ -1,0 +1,49 @@
+package main
+
+import (
+	"context"
+	"errors"
+
+	"github.com/onix-engine/onix"
+	"github.com/onix-engine/onix/project"
+	"github.com/pencode-labs/pencode/client"
+	"github.com/pencode-labs/pencode/connection"
+	"github.com/pencode-labs/pencode/remote"
+	"github.com/pencode-labs/pencode/workbench"
+)
+
+func main() {
+	if err := runBrowser(); err != nil {
+		panic(err)
+	}
+}
+
+func runBrowser() error {
+	plan, source, err := project.OpenModuleProject()
+	if err != nil {
+		return err
+	}
+	session := workbench.NewSession(nil)
+	defer session.Close()
+	if err := session.LoadBrowserFont(); err != nil {
+		return err
+	}
+	session.ConfigureConnection(dialBrowser, connection.Profile{})
+	app := onix.NewApp()
+	if err := loadWorkbench(app, session, plan, source); err != nil {
+		app.Destroy()
+		return err
+	}
+	return app.Run()
+}
+
+func dialBrowser(ctx context.Context, profile connection.Profile, progress func(string)) (*client.Client, error) {
+	if profile.WebSocket.Address == "" {
+		return nil, errors.New("Pencode in the browser requires a WebSocket workspace")
+	}
+	stream, err := remote.ConnectWebSocket(ctx, profile.WebSocket, progress)
+	if err != nil {
+		return nil, err
+	}
+	return client.New(ctx, stream)
+}

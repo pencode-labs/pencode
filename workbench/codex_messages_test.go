@@ -43,7 +43,7 @@ func TestCodexMessageHoverCopyAndInlineEditorFocus(t *testing.T) {
 	show(false, "history")
 	s := m.actions.ui.editor
 	var copied string
-	state.SetClipboard(func(value string) bool { copied = value; return true }, nil)
+	state.SetClipboard(testClipboardWriter(&copied), nil)
 	bubble := editorContextBounds(t, m, "pencode-extension-message")
 	state.Enqueue(input.Event{Kind: input.EventMouseMove, X: float64(bubble.X + bubble.Width/2), Y: float64(bubble.Y + bubble.Height/2)})
 	for range 2 {

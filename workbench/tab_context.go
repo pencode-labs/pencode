@@ -177,9 +177,7 @@ func (m *workspaceModel) handleTabContextEvent(world *module.Content, ref string
 					value = filepath.ToSlash(relative)
 				}
 			}
-			if !state.SetClipboardText(value) {
-				m.setProjectStatus(c.project, m.tr("无法写入剪贴板"))
-			}
+			m.copyProjectPath(world, state, c.project, value)
 		}
 		return true
 	}

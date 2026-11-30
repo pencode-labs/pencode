@@ -491,10 +491,17 @@ func (model *workspaceModel) copyTreePaths(world *module.Content, project *penco
 		}
 		text.WriteString(relative)
 	}
-	state, ok := world.Resource[*input.State]()
-	if !ok || !state.SetClipboardText(text.String()) {
-		model.setProjectStatus(project, model.tr("无法写入剪贴板"))
-	}
+	state, _ := world.Resource[*input.State]()
+	model.copyProjectPath(world, state, project, text.String())
+}
+
+func (model *workspaceModel) copyProjectPath(world *module.Content, state *input.State, project *pencodeProject, value string) {
+	state.SetClipboardText(value, func(ok bool) {
+		if !ok {
+			model.setProjectStatus(project, model.tr("无法写入剪贴板"))
+			markPencodeRootDirtyByModel(world, model)
+		}
+	})
 }
 
 func (model *workspaceModel) fileTreeShortcut(world *module.Content, state *input.State, goos string) bool {

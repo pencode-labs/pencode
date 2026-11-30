@@ -140,6 +140,7 @@ type workspaceModel struct {
 	viewProject         *pencodeProject
 	launcherView        pencodeProjectView
 	storage             *storagePage
+	listenerSettings    *listenerSettingsPage
 	builtinTools        *pencodeBuiltinTools
 	locale              localization.Pack
 	languagePacks       []pencodeLanguagePack
@@ -556,7 +557,7 @@ func newPencodeDefinitions(content *module.Content, page string) (*pencodeDefini
 				view.Attr("tree", "aria-busy", boolAttribute(props.Project.scan != nil && !props.Project.tree.moved))
 				renderPencodeTree(context, view, definitions.tree, editDefinition)
 			},
-			Unmount: func(c *module.ContentComponentContext[projectProps, struct{}]) {
+			Unmount: func(c *module.ContentRenderContext[projectProps, struct{}]) {
 				tree := &c.Props.Project.tree
 				if scroll := c.World.Ref[sceneapi.UIScroll](tree.area); scroll != nil && !tree.restore {
 					tree.position = scroll.Position.Y()
@@ -802,6 +803,7 @@ func newPencodeDefinitions(content *module.Content, page string) (*pencodeDefini
 					context.Props.Model.renderShortcutSettings(view, shortcutRow)
 					context.Props.Model.renderUpdates(view)
 					context.Props.Model.renderStorage(view)
+					context.Props.Model.renderListenerSettings(view)
 					context.Props.Model.renderLanguageSettings(view, languageChoice, languageTool)
 				}
 				if context.Props != nil && context.Props.Model != nil {
@@ -818,7 +820,7 @@ func newPencodeDefinitions(content *module.Content, page string) (*pencodeDefini
 				}
 			},
 			HandleEvent: handlePencodeRootEvent,
-			Unmount: func(context *module.ContentComponentContext[appProps, appState]) {
+			Unmount: func(context *module.ContentRenderContext[appProps, appState]) {
 				if model := context.Props.Model; model != nil {
 					model.releaseDiffFind()
 					model.editor.dispose(context.World)
@@ -842,11 +844,15 @@ func renderPencodeRoot(context module.ContentRenderContext[appProps, appState], 
 	model.syncActions()
 	model.syncProblems()
 	if runtime.GOOS != "windows" && runtime.GOOS != "linux" {
-		view.Attr("titlebar", "class", "pencode-titlebar native-controls")
-		view.Attr("window-controls", "hidden", "")
-		if zoom := model.settings.Zoom; zoom < pencodeDefaultZoom {
-			view.Attr("project-switcher", "style", nativeProjectSwitcherStyles[zoom-pencodeMinZoom])
+		class := "pencode-titlebar native-controls"
+		if runtime.GOOS != "js" {
+			class = "pencode-titlebar native-controls macos-controls"
+			if zoom := model.settings.Zoom; zoom < pencodeDefaultZoom {
+				view.Attr("project-switcher", "style", nativeProjectSwitcherStyles[zoom-pencodeMinZoom])
+			}
 		}
+		view.Attr("titlebar", "class", class)
+		view.Attr("window-controls", "hidden", "")
 	}
 	for _, icon := range pencodeThemeIcons {
 		view.Attr(icon.ref, "src", model.themedIcon(icon.source, icon.foreground))
@@ -2194,14 +2200,11 @@ func (model *workspaceModel) selectProjectTab(project *pencodeProject, relative 
 	if model == nil || project == nil || project.Files[relative] == nil {
 		return
 	}
-	if current := model.actions.ui.editor; current != nil {
-		current.saveScrollPositions()
-	}
 	before := model.selectionSnapshot()
 	defer func() { model.refreshFileSelection(before) }()
 	model.cancelFileOpens()
 	model.activateProject(project)
-	model.actions.ui.editor = nil
+	model.actions.ui.setEditor(nil)
 	if project.sourceControl.visible() {
 		model.editor.file = nil
 	}
@@ -2224,10 +2227,7 @@ func (model *workspaceModel) selectTab(relative string) {
 	if model.files[relative] == nil {
 		return
 	}
-	if current := model.actions.ui.editor; current != nil {
-		current.saveScrollPositions()
-	}
-	model.actions.ui.editor = nil
+	model.actions.ui.setEditor(nil)
 	model.cancelFileOpens()
 	model.activePath = relative
 	model.status = ""
@@ -2452,9 +2452,9 @@ func appendPencodeSpan(spans []sceneapi.TextSpan2D, span sceneapi.TextSpan2D) []
 	return append(spans, span)
 }
 
-func updatePencodeHighlight(context *module.ContentSystemContext, model *workspaceModel) error {
-	if context == nil || context.World == nil || model == nil {
-		return nil
+func updatePencodeHighlight(world *module.Content, model *workspaceModel) {
+	if world == nil || model == nil {
+		return
 	}
 	changed := model.pollHighlight()
 	if model.highlightPending && !time.Now().Before(model.highlightDue) {
@@ -2465,12 +2465,11 @@ func updatePencodeHighlight(context *module.ContentSystemContext, model *workspa
 	}
 	if changed {
 		if model.sourceState().visible() {
-			markPencodeRootDirtyByModel(context.World, model)
+			markPencodeRootDirtyByModel(world, model)
 		} else {
-			model.refreshRegion(context.World, pencodeRefreshEditor)
+			model.refreshRegion(world, pencodeRefreshEditor)
 		}
 	}
-	return nil
 }
 
 // Titlebar popups keep their toggle button in the inside region so a second
@@ -2569,91 +2568,90 @@ func (model *workspaceModel) settingsSelectOpen(world *module.Content) bool {
 	return false
 }
 
-func updatePencodeShortcuts(context *module.ContentSystemContext, model *workspaceModel) error {
-	if context == nil || context.World == nil || model == nil {
-		return nil
+func updatePencodeShortcuts(world *module.Content, model *workspaceModel) {
+	if world == nil || model == nil {
+		return
 	}
 	// Consumption belongs to this frame, including paths that return for overlays.
 	model.languageUI.keysHandled = false
 	model.terminalView.context.keysHandled = false
-	model.syncZoom(context.World)
-	state, ok := context.World.Resource[*input.State]()
+	model.syncZoom(world)
+	state, ok := world.Resource[*input.State]()
 	if !ok {
-		return nil
+		return
 	}
-	if handled, changed := model.updateInputContext(context.World, state); handled {
+	if handled, changed := model.updateInputContext(world, state); handled {
 		if changed {
-			markPencodeRootDirtyByModel(context.World, model)
+			markPencodeRootDirtyByModel(world, model)
 		}
-		return nil
+		return
 	} else if changed {
-		markPencodeRootDirtyByModel(context.World, model)
+		markPencodeRootDirtyByModel(world, model)
 	}
-	if model.updateExtensionSelection(context.World, state) {
-		return nil
+	if model.updateExtensionSelection(world, state) {
+		return
 	}
-	handled, uiChanged := model.updateExtensionUI(context.World, state)
+	handled, uiChanged := model.updateExtensionUI(world, state)
 	if uiChanged {
-		markPencodeRootDirtyByModel(context.World, model)
+		markPencodeRootDirtyByModel(world, model)
 	}
 	if handled {
-		return nil
+		return
 	}
-	if handled, changed := model.updateDebugTemplateMenu(context.World, state); handled {
+	if handled, changed := model.updateDebugTemplateMenu(world, state); handled {
 		if changed {
-			markPencodeRootDirtyByModel(context.World, model)
+			markPencodeRootDirtyByModel(world, model)
 		}
-		return nil
+		return
 	} else if changed {
-		markPencodeRootDirtyByModel(context.World, model)
+		markPencodeRootDirtyByModel(world, model)
 	}
-	model.updateTabWheel(context.World, state)
-	model.updateFilePageWheel(context.World, state)
-	model.updateImagePointer(context.World, state)
-	changed := model.updateWorkbenchResize(context.World, state)
-	model.updateFoldPointer(context.World, state)
-	if model.updateDebugPointer(context.World, state) {
+	model.updateTabWheel(world, state)
+	model.updateFilePageWheel(world, state)
+	model.updateImagePointer(world, state)
+	changed := model.updateWorkbenchResize(world, state)
+	model.updateFoldPointer(world, state)
+	if model.updateDebugPointer(world, state) {
 		changed = true
 	}
-	if model.updateTerminalPointer(context.World, state) {
+	if model.updateTerminalPointer(world, state) {
 		changed = true
 	}
-	if model.updateSourceControl(context.World, state) {
+	if model.updateSourceControl(world, state) {
 		s := model.sourceState()
 		if !s.visible() && model.bottom.active != pencodePanelSourceControl && !s.modal() {
-			model.refreshRegion(context.World, pencodeRefreshGit)
+			model.refreshRegion(world, pencodeRefreshGit)
 		} else {
 			changed = true
 		}
 	}
-	if model.dismissPopupsOutside(context.World, state) {
+	if model.dismissPopupsOutside(world, state) {
 		changed = true
 	}
-	if model.hoverProjectMenu(context.World, state) {
+	if model.hoverProjectMenu(world, state) {
 		changed = true
 	}
-	if model.updateFileDrag(context.World, state) {
+	if model.updateFileDrag(world, state) {
 		changed = true
 	}
-	if model.updateFileContext(context.World, state) {
+	if model.updateFileContext(world, state) {
 		changed = true
 	}
-	if model.updateTabContext(context.World, state) {
+	if model.updateTabContext(world, state) {
 		changed = true
 	}
-	if model.updateLanguageInteractions(context.World, state) {
+	if model.updateLanguageInteractions(world, state) {
 		changed = true
 	}
-	if model.handleShortcutKeys(context.World, state, runtime.GOOS) {
+	if model.handleShortcutKeys(world, state, runtime.GOOS) {
 		if !changed && model.refresh&pencodeRefreshSave != 0 && !model.sourceState().visible() && model.settings.Bindings[pencodeShortcutDefinitions[pencodeShortcutSave].id].matches(state, runtime.GOOS) {
-			return nil
+			return
 		}
 		changed = true
 	}
 	if changed {
-		markPencodeRootDirtyByModel(context.World, model)
+		markPencodeRootDirtyByModel(world, model)
 	}
-	return nil
 }
 
 func pencodeSaveShortcut(state *input.State, goos string) bool {

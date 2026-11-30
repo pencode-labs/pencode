@@ -68,7 +68,7 @@ func TestPencodeDoubleClickSelectsToken(t *testing.T) {
 		}
 	}
 	copied := ""
-	state.SetClipboard(func(value string) bool { copied = value; return true }, func() (string, bool) { return copied, true })
+	state.SetClipboard(testClipboardWriter(&copied), func() (string, bool) { return copied, true })
 	state.Enqueue(input.Event{Kind: input.EventKeyDown, Key: input.KeyLeftControl})
 	state.Enqueue(input.Event{Kind: input.EventKeyDown, Key: input.KeyC})
 	languageInteractionStep(t, app)

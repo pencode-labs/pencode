@@ -11,20 +11,77 @@ import (
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
 
-func sourceTestConflict(t *testing.T) (sourceRepository, string) {
+func sourceTestConflict(t *testing.T, extra ...string) (sourceRepository, string) {
 	t.Helper()
 	r := sourceTestRepository(t)
 	name := "resources/conflict.txt"
-	sourceTestWrite(t, r, name, "base\n")
+	files := append([]string{name}, extra...)
+	for _, file := range files {
+		sourceTestWrite(t, r, file, "base\n")
+	}
 	sourceTestGit(t, r, "add", "--all")
 	sourceTestGit(t, r, "commit", "-m", "base")
 	sourceTestGit(t, r, "switch", "-c", "incoming")
-	sourceTestWrite(t, r, name, "incoming\n")
+	for _, file := range files {
+		sourceTestWrite(t, r, file, "incoming\n")
+	}
 	sourceTestGit(t, r, "commit", "-am", "incoming")
 	sourceTestGit(t, r, "switch", "main")
-	sourceTestWrite(t, r, name, "current\n")
+	for _, file := range files {
+		sourceTestWrite(t, r, file, "current\n")
+	}
 	sourceTestGit(t, r, "commit", "-am", "current")
 	return r, name
+}
+
+func TestSourceControlStageAllMergeChanges(t *testing.T) {
+	const second, third, unrelated = "second conflict.txt", "third conflict.txt", "unrelated.txt"
+	r, first := sourceTestConflict(t, second, third)
+	if _, err := r.command("merge", "incoming"); err == nil {
+		t.Fatal("expected conflicts")
+	}
+	sourceTestWrite(t, r, first, "resolved\n")
+	sourceTestWrite(t, r, unrelated, "unrelated change\n")
+	m := &workspaceModel{}
+	s := m.sourceState()
+	t.Cleanup(s.stop)
+	s.Snapshot = sourceTestSnapshot(t, r)
+
+	stage := func(id string) {
+		t.Helper()
+		m.sourceAction(id)
+		if s.Done == nil {
+			t.Fatalf("%s did not start staging", id)
+		}
+		select {
+		case result := <-s.Done:
+			s.Done <- result
+			m.pollSourceResult(s, nil)
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%s timed out", id)
+		}
+	}
+
+	stage("sc-stage-merge-all")
+	if want := sourceUnresolvedMessage + "\n\n" + second + "\n" + third; s.Notice != want {
+		t.Fatalf("notice = %q, want %q", s.Notice, want)
+	}
+	if len(s.Snapshot.Groups[0]) != 3 || len(s.Snapshot.Groups[1]) != 0 {
+		t.Fatalf("blocked batch changed the index: %+v", s.Snapshot.Groups)
+	}
+	m.sourceAction("sc-notice-close")
+	stage("sc-stage-all")
+	if s.Notice != "" || len(s.Snapshot.Groups[0]) != 3 || len(s.Snapshot.Groups[1]) != 1 || s.Snapshot.Groups[1][0].Path != unrelated {
+		t.Fatalf("ordinary staging touched the merge group: notice=%q groups=%+v", s.Notice, s.Snapshot.Groups)
+	}
+	sourceTestGit(t, r, "restore", "--staged", "--", unrelated)
+	sourceTestWrite(t, r, second, "resolved\n")
+	sourceTestWrite(t, r, third, "resolved\n")
+	stage("sc-stage-merge-all")
+	if s.Notice != "" || len(s.Snapshot.Groups[0]) != 0 || len(s.Snapshot.Groups[1]) != 3 ||
+		len(s.Snapshot.Groups[2]) != 1 || s.Snapshot.Groups[2][0].Path != unrelated {
+		t.Fatalf("unexpected merge staging result: notice=%q groups=%+v", s.Notice, s.Snapshot.Groups)
+	}
 }
 
 func TestSourceControlMergeGraphCommit(t *testing.T) {

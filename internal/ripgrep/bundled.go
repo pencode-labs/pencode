@@ -1,4 +1,4 @@
-//go:build onix_release || pencode_ripgrep
+//go:build !js && (onix_release || pencode_ripgrep)
 
 package ripgrep
 

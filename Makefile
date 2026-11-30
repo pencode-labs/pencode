@@ -10,7 +10,7 @@ export CGO_LDFLAGS := $(CGO_LDFLAGS) -Wl,-no_warn_duplicate_libraries
 endif
 
 .DEFAULT_GOAL := run
-.PHONY: run install-server install-extensions release
+.PHONY: run install-server install-extensions release release-wasm
 
 ifeq ($(OS),Windows_NT)
 SHELL := cmd.exe
@@ -40,3 +40,6 @@ install-extensions:
 # Build with Onix's release resource pipeline, then create a native installer.
 release:
 	$(GO) run ./cmd/pencode-release -output "$(DIST_DIR)" -version "$(VERSION)"
+
+release-wasm:
+	$(GO) run ./cmd/pencode-release -web -output "$(DIST_DIR)" -version "$(VERSION)"

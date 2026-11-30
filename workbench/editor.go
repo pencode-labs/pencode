@@ -101,22 +101,6 @@ func (editor *pencodeEditor) saveView(world *module.Content, model *workspaceMod
 
 const pencodeEditorWheelLines = 4
 
-func syncPencodeEditor(context *module.ContentSystemContext) error {
-	world := context.World
-	var model *workspaceModel
-	var surface ecs.Entity
-	for _, access := range world.Query[html.Component[appProps, appState]]() {
-		component := access.Ref()
-
-		model, surface = component.Props.Model, component.Page
-		break
-	}
-	if model != nil {
-		model.editor.sync(world, surface, model)
-	}
-	return nil
-}
-
 func (editor *pencodeEditor) sync(world *module.Content, surface ecs.Entity, model *workspaceModel) {
 	editor.syncText(world, surface, model)
 	editor.syncGutter(world, surface, model)

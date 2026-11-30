@@ -56,7 +56,7 @@ func TestFileContextNativeRenameCreateDeleteAndRefresh(t *testing.T) {
 	model.setZoom(model.fontResources, 100)
 	languageInteractionStep(t, app)
 	clipboard := ""
-	state.SetClipboard(func(value string) bool { clipboard = value; return true }, func() (string, bool) { return clipboard, true })
+	state.SetClipboard(testClipboardWriter(&clipboard), func() (string, bool) { return clipboard, true })
 	fileContextRightClick(t, app, model, state, model.projectTreeRowID(project, "main.go"))
 	editorContextClick(t, app, model, state, "file-context-copy-relative")
 	if clipboard != "main.go" {
@@ -283,7 +283,7 @@ func TestFileContextKeyboardActions(t *testing.T) {
 			world := model.fontResources
 			project := model.activeProjectState()
 			clipboard := ""
-			platform.SetClipboard(func(value string) bool { clipboard = value; return true }, nil)
+			platform.SetClipboard(testClipboardWriter(&clipboard), nil)
 			for _, test := range []struct {
 				name       string
 				dialog     string

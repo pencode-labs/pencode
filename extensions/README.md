@@ -45,7 +45,9 @@ on the remote server for a remote workspace.
 | Markdown Preview | [Releases](https://github.com/pencode-labs/markdown-preview/releases) | No additional runtime |
 | Material Icons | [Releases](https://github.com/pencode-labs/material-icons/releases) | No additional runtime |
 | Office Viewer | [Releases](https://github.com/pencode-labs/office-viewer/releases) | Node.js 22+ or Bun |
+| Quick Commands | [Releases](https://github.com/pencode-labs/quick-commands/releases) | No additional runtime |
 | UI Demo | [Releases](https://github.com/pencode-labs/ui-demo/releases) | No additional runtime |
+| Web Server | [Releases](https://github.com/pencode-labs/web-server/releases) | No additional runtime |
 
 Release packages target Pencode's PEB v20 SDK (Pencode `v0.1.0-rc.5`). Go modules
 pin the published SDK dependency; Office Viewer's workflow checks out the matching

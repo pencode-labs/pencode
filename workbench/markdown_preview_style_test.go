@@ -150,7 +150,8 @@ func TestMarkdownPreviewStylesFollowWorkbenchTheme(t *testing.T) {
 	}
 	model := &workspaceModel{}
 	document := &pencodeCustomDocument{model: model}
-	view := &peb.EditorView{HTML: `<article class="markdown-preview"><a data-ref="link" href="https://example.com">Link</a><table data-ref="table"><thead><tr><th data-ref="header">Title</th></tr></thead><tbody><tr><td data-ref="cell"><a href="shot.webp"><img data-ref="screenshot" src="peb:shot" width="400" height="250"></a></td></tr></tbody></table><pre><code><span data-ref="syntax-keyword" class="tok-keyword">return</span> <span data-ref="syntax-string" class="tok-string">value</span> <span data-ref="syntax-number" class="tok-number">42</span><span data-ref="syntax-comment" class="tok-comment">comment</span><span data-ref="syntax-type" class="tok-type">Type</span><span data-ref="syntax-function" class="tok-function">fn</span><span data-ref="syntax-operator" class="tok-operator">+</span></code></pre><div class="mermaid"><div class="diagram" style="width:200px;height:100px"><div class="diagram-node" data-ref="diagram-node" style="left:10px;top:10px;width:80px;height:42px"></div><div class="diagram-node diagram-decision" data-ref="diagram-decision" style="left:110px;top:10px;width:80px;height:42px"></div><span class="diagram-label diagram-edge-label" data-ref="diagram-edge" style="left:100px;top:70px">是</span><span class="diagram-label" data-ref="diagram-label" style="left:100px;top:50px;transform:translateX(-50%);">中文标签</span></div></div></article>`, CSS: string(previewCSS)}
+	view := &peb.EditorView{HTML: `<article class="markdown-preview" data-ref="preview">
+		<h1 data-ref="first-heading">Pencode</h1><a data-ref="link" href="https://example.com">Link</a><table data-ref="table"><thead><tr><th data-ref="header">Title</th></tr></thead><tbody><tr><td data-ref="cell"><a href="shot.webp"><img data-ref="screenshot" src="peb:shot" width="400" height="250"></a></td></tr></tbody></table><pre><code><span data-ref="syntax-keyword" class="tok-keyword">return</span> <span data-ref="syntax-string" class="tok-string">value</span> <span data-ref="syntax-number" class="tok-number">42</span><span data-ref="syntax-comment" class="tok-comment">comment</span><span data-ref="syntax-type" class="tok-type">Type</span><span data-ref="syntax-function" class="tok-function">fn</span><span data-ref="syntax-operator" class="tok-operator">+</span></code></pre><div class="mermaid"><div class="diagram" style="width:200px;height:100px"><div class="diagram-node" data-ref="diagram-node" style="left:10px;top:10px;width:80px;height:42px"></div><div class="diagram-node diagram-decision" data-ref="diagram-decision" style="left:110px;top:10px;width:80px;height:42px"></div><span class="diagram-label diagram-edge-label" data-ref="diagram-edge" style="left:100px;top:70px">是</span><span class="diagram-label" data-ref="diagram-label" style="left:100px;top:50px;transform:translateX(-50%);">中文标签</span></div></div></article>`, CSS: string(previewCSS)}
 	headingScales := [...]float64{2, 1.75, 1.5, 1.25, 1.125, 1}
 	for i := range headingScales {
 		view.HTML = strings.Replace(view.HTML, "</article>", fmt.Sprintf(`<h%d data-ref="heading-%d">标题 <span data-ref="heading-%d-text">文字</span></h%d></article>`, i+1, i+1, i+1, i+1), 1)
@@ -216,6 +217,9 @@ func TestMarkdownPreviewStylesFollowWorkbenchTheme(t *testing.T) {
 					if value.FontSize != wantSize || value.FontWeight != style.Number(700) {
 						t.Errorf("%s font = %v/%v, want %v/bold", ref, value.FontSize, value.FontWeight, wantSize)
 					}
+					if node.Data != "span" && value.Margin.Top != style.LengthPx(24) {
+						t.Errorf("%s top margin = %v, want 24px", ref, value.Margin.Top)
+					}
 				}
 				if scope := syntaxScopes[ref]; scope != "" {
 					want := style.ColorValue(style.Color(theme.Resolve(scope).Foreground))
@@ -224,6 +228,14 @@ func TestMarkdownPreviewStylesFollowWorkbenchTheme(t *testing.T) {
 					}
 				}
 				switch ref {
+				case "preview":
+					if value.Padding.Top != style.LengthPx(12) {
+						t.Errorf("preview top padding = %v, want 12px", value.Padding.Top)
+					}
+				case "first-heading":
+					if value.Margin.Top != style.LengthPx(0) {
+						t.Errorf("first heading top margin = %v, want 0px", value.Margin.Top)
+					}
 				case "diagram-label":
 					want, err := style.ParseColor(fmt.Sprintf("color-mix(in srgb, %s 65%%, %s)", theme.Color("textLink.foreground").Hex(), theme.Color("editor.foreground").Hex()))
 					if err != nil || value.Color != style.ColorValue(want) || value.FontWeight.Number != 600 {

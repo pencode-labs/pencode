@@ -11,6 +11,7 @@ import (
 	"github.com/onix-engine/onix/syntax"
 	htmlui "github.com/onix-engine/onix/ui/html"
 	"github.com/pencode-labs/pencode/configuration"
+	"github.com/pencode-labs/pencode/internal/localstate"
 )
 
 func pencodeSyntaxColor(color syntax.Color) graphics.ColorRGBA {
@@ -26,8 +27,10 @@ func (model *workspaceModel) ensureSyntaxTheme() {
 func (model *workspaceModel) loadSyntaxSettings() error {
 	var snapshot configuration.Snapshot
 	if model.settingsPath != "" {
-		var err error
-		snapshot, err = configuration.Read(context.Background(), filepath.Dir(model.settingsPath))
+		source, err := localstate.FileSystem(filepath.Dir(model.settingsPath))
+		if err == nil {
+			snapshot, err = configuration.ReadFS(context.Background(), source)
+		}
 		if err != nil {
 			model.settingsFeedback = fmt.Sprintf(model.tr("读取配置失败：%v"), err)
 		}

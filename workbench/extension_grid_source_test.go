@@ -123,7 +123,7 @@ func TestDeferredGridNativeLayoutThemeFindAndPendingCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	view := &peb.EditorView{HTML: `<section class="office-viewer"><article class="office-content workbook" data-ref="content" data-pencode-selectable data-pencode-searchable><div class="sheet-grid" data-ref="grid" data-pencode-grid="` + html.EscapeString(`{"source":"sheet-one","rows":10000,"columns":200,"rowHeight":21,"columnWidth":64,"styles":[""],"cells":[]}`) + `"></div></article></section>`, CSS: string(css)}
+	view := &peb.EditorView{HTML: `<section class="office-viewer"><article class="office-content workbook" data-ref="content" data-pencode-selectable data-pencode-searchable><div class="sheet-grid" data-ref="grid" data-pencode-autofit-rows data-pencode-grid="` + html.EscapeString(`{"source":"sheet-one","rows":10000,"columns":200,"rowHeight":21,"columnWidth":64,"styles":[""],"cells":[]}`) + `"></div></article></section>`, CSS: string(css)}
 	if err := d.setView(view); err != nil {
 		t.Fatal(err)
 	}
@@ -148,18 +148,22 @@ func TestDeferredGridNativeLayoutThemeFindAndPendingCopy(t *testing.T) {
 		t.Fatal("pending copy was lost while finishing the viewport")
 	}
 	var copied string
-	state.SetClipboard(func(value string) bool { copied = value; return true }, nil)
+	state.SetClipboard(testClipboardWriter(&copied), nil)
 	m.findOpen, m.findQuery = true, "far-target"
-	if err := d.setView(gridReply(t, "sheet-one", g.remote.request.Request, 0, true, []byte(`{"cells":[[1,1,"first",0],[5000,150,"far-target",0]]}`))); err != nil {
+	if err := d.setView(gridReply(t, "sheet-one", g.remote.request.Request, 0, true, []byte(`{"cells":[[1,1,"first",0],[5000,150,"far-target\nsecond\nthird",0]]}`))); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasSuffix(copied, "far-target") {
+	if !strings.HasSuffix(copied, "far-target\nsecond\nthird") {
 		t.Fatal("pending full copy did not complete", copied)
 	}
 	m.findPreview = d
 	m.refreshFindMatches()
 	if len(m.findMatches) != 1 {
 		t.Fatal("search did not use complete sparse index", m.findMatches)
+	}
+	step()
+	if height := g.rows.offset(5001) - g.rows.offset(5000); height < 61 {
+		t.Fatalf("the fetched row did not expand: %gpx", height)
 	}
 	replacement := *view
 	replacement.CSS += "\n.sheet-grid{color:var(--vscode-editor-foreground)}"

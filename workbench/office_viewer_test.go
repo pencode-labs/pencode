@@ -41,7 +41,7 @@ func TestOfficeViewerSelectionCopyAndSearch(t *testing.T) {
 	}
 	show(`<table class="sheet"><tr><td>alpha  beta</td><td>copy-end</td></tr><tr><td>next-row</td><td></td><td>value</td></tr></table>`)
 	var copied string
-	state.SetClipboard(func(value string) bool { copied = value; return true }, nil)
+	state.SetClipboard(testClipboardWriter(&copied), nil)
 	point := func(label string, caret int) (float64, float64) {
 		t.Helper()
 		for _, values := range w.Query2[scene.Text2D, scene.UIGlobalTransform]() {

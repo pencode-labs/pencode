@@ -148,7 +148,7 @@ func (u *Upload) Publish(directory, id string, beforeReplace func()) (string, er
 		if beforeReplace != nil {
 			beforeReplace()
 		}
-		if err := os.Rename(target, backup); err != nil {
+		if err := moveInstalledPackage(target, backup); err != nil {
 			return "", err
 		}
 		u.backup = backup

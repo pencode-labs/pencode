@@ -71,11 +71,11 @@ func projectTabInitial(name string) string {
 }
 
 type pencodeProjectTabProps struct {
-	Model   *workspaceModel
-	Project *pencodeProject
-	Theme   *pencodeTheme
-	Drag    string
-	Active  bool
+	Model       *workspaceModel
+	Project     *pencodeProject
+	Theme       *pencodeTheme
+	Active      bool
+	Placeholder bool
 }
 
 func (p *pencodeProject) titlebarTabID(active bool) string {
@@ -113,8 +113,8 @@ func newProjectTabDefinition(content *module.Content) (*htmlui.Definition[pencod
 				}
 				view.Attr("tab", "id", p.Project.titlebarTabID(p.Active))
 				view.Attr("tab", "class", className)
-				if p.Drag != "" {
-					view.Attr("tab", "data-drag", p.Drag)
+				if p.Placeholder {
+					view.Attr("tab", "data-placeholder", "")
 				}
 				view.Attr("select", "id", p.Project.tabSelectID)
 				view.Attr("select", "title", p.Project.Path)
@@ -159,32 +159,35 @@ func (m *workspaceModel) renderProjectTabs(view *htmlui.View, definition *htmlui
 		view.Text("project-tab-preview-initial", projectTabInitial(drag.source.Name))
 		view.Text("project-tab-preview-name", drag.source.Name)
 	}
-	for _, project := range m.projects {
+	preview := drag.active && drag.from < len(m.projects) && drag.to < len(m.projects) && m.projects[drag.from] == drag.source
+	for slot, project := range m.projects {
+		if preview {
+			switch {
+			case slot == drag.to:
+				project = drag.source
+			case drag.from <= slot && slot < drag.to:
+				project = m.projects[slot+1]
+			case drag.to < slot && slot <= drag.from:
+				project = m.projects[slot-1]
+			}
+		}
 		if project.tabID == "" {
 			project.tabID = "project-tab:" + project.Path
 			project.tabSelectID = "project-tab-select:" + project.Path
 		}
-		role := ""
-		if drag.active && project == drag.source {
-			role = "source"
-		} else if project == drag.target {
-			role = "before"
-			if drag.after {
-				role = "after"
-			}
-		}
 		view.AppendComponentChild("project-tabs", componentKey(project.Path), definition,
-			pencodeProjectTabProps{Model: m, Project: project, Theme: m.workbenchTheme, Drag: role, Active: project == active}, struct{}{})
+			pencodeProjectTabProps{Model: m, Project: project, Theme: m.workbenchTheme, Placeholder: drag.active && project == drag.source, Active: project == active}, struct{}{})
 	}
 }
 
 type pencodeProjectTabDrag struct {
-	nextScroll                   time.Time
-	source, target               *pencodeProject
-	grabX, grabY                 float32
-	previewX, previewY           float32
-	active, after, suppressClick bool
-	positioned                   bool
+	nextScroll            time.Time
+	source                *pencodeProject
+	from, to              int
+	grabX, grabY          float32
+	previewX, previewY    float32
+	active, suppressClick bool
+	positioned            bool
 }
 
 func (m *workspaceModel) syncProjectTabPreview(world *module.Content, pointer input.Pointer) {
@@ -285,46 +288,44 @@ func (m *workspaceModel) updateProjectTabDrag(world *module.Content, state *inpu
 	}
 	changed = changed || !drag.active
 	drag.active, drag.suppressClick = true, true
-	from, to := -1, -1
-	if languageRectContains(viewport, x, y) {
+	from, to := -1, 0
+	// Allow one row of vertical drift while dragging along the titlebar.
+	dropArea := viewport
+	dropArea.Y -= viewport.Height
+	dropArea.Height += 2 * viewport.Height
+	if languageRectContains(dropArea, x, y) {
 		if !pointer.Released && scroll != nil && scroll.Horizontal && !scroll.DisableInput {
 			offset = m.scrollProjectTabDrag(world, area, scroll, viewport, x)
 		}
 		active := m.activeProjectState()
-		slot := 0
+		// Only the other tabs have insertion midpoints. The moving gap itself
+		// must stay put while the pointer rests inside it.
 		for index, project := range m.projects {
 			if project == drag.source {
 				from = index
+				continue
 			}
 			tab, _ := world.HTMLNode(m.surface, project.titlebarTabID(project == active))
 			if bounds, ok := tab.Bounds(); ok && x-offset >= bounds.X+bounds.Width/2 {
-				slot = index + 1
+				to++
 			}
-		}
-		if from < 0 {
-			return drag.finish()
-		}
-		// Convert the gap in the original order to the index after removing the source.
-		to = slot
-		if from < slot {
-			to--
 		}
 	} else {
 		drag.nextScroll = time.Time{}
+		from = slices.Index(m.projects, drag.source)
+		to = from
+	}
+	if from < 0 {
+		return drag.finish()
 	}
 	if pointer.Released {
-		if to >= 0 && from != to {
+		if from != to {
 			m.moveProjectTab(from, to)
 		}
 		return drag.finish()
 	}
-	var target *pencodeProject
-	if to >= 0 && from != to {
-		target = m.projects[to]
-	}
-	after := to > from
-	changed = changed || drag.target != target || drag.after != after
-	drag.target, drag.after = target, after
+	changed = changed || drag.from != from || drag.to != to
+	drag.from, drag.to = from, to
 	return changed
 }
 

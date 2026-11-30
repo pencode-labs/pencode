@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -18,6 +17,7 @@ import (
 	engineui "github.com/onix-engine/onix/ui"
 	htmlui "github.com/onix-engine/onix/ui/html"
 	"github.com/pencode-labs/pencode/configuration"
+	"github.com/pencode-labs/pencode/internal/localstate"
 	"github.com/pencode-labs/pencode/peb"
 )
 
@@ -140,6 +140,9 @@ func defaultPencodeBinding(action pencodeShortcutAction, goos string) pencodeKey
 }
 
 func pencodeSettingsPath() (string, error) {
+	if runtime.GOOS == "js" {
+		return "settings.json", nil
+	}
 	directory, err := configuration.Directory()
 	if err != nil {
 		return "", err
@@ -153,7 +156,7 @@ func loadPencodeSettings() (pencodeSettings, string) {
 	if err != nil {
 		return settings, ""
 	}
-	data, err := os.ReadFile(file)
+	data, err := localstate.Read(file)
 	if err != nil {
 		return settings, file
 	}
@@ -249,7 +252,11 @@ func (model *workspaceModel) saveSettings() {
 	}
 	data, err := json.MarshalIndent(model.settings, "", "  ")
 	if err == nil {
-		err = configuration.Save(context.Background(), filepath.Dir(model.settingsPath), append(data, '\n'))
+		if runtime.GOOS == "js" {
+			err = localstate.Write(model.settingsPath, data)
+		} else {
+			err = configuration.Save(context.Background(), filepath.Dir(model.settingsPath), append(data, '\n'))
+		}
 	}
 	if err != nil {
 		model.settingsFeedback = fmt.Sprintf(model.tr("保存设置失败：%v"), err)
@@ -446,7 +453,7 @@ func (model *workspaceModel) handleSettingsEvent(context *module.ContentEventCon
 		return true
 	}
 	model.ensureSettings()
-	if model.handleKeymapEvent(context) {
+	if model.handleListenerSettings(context) || model.handleKeymapEvent(context) {
 		return true
 	}
 	for _, definition := range pencodeShortcutDefinitions {
@@ -496,10 +503,12 @@ func (model *workspaceModel) handleSettingsEvent(context *module.ContentEventCon
 	case "language-tools-refresh":
 		model.startBuiltinTools("", "")
 		return true
-	case "settings-appearance-nav", "settings-storage-nav", "settings-shortcuts-nav", "settings-about-nav", "settings-language-servers-nav", "settings-debug-adapters-nav":
+	case "settings-appearance-nav", "settings-storage-nav", "settings-shortcuts-nav", "settings-about-nav", "settings-language-servers-nav", "settings-debug-adapters-nav", "settings-remote-nav":
 		switch context.Ref {
 		case "settings-storage-nav":
 			model.settingsToolPage = diskStorageSettings
+		case "settings-remote-nav":
+			model.settingsToolPage = remoteListenerSettings
 		case "settings-debug-adapters-nav":
 			model.settingsToolPage = debugAdapterSettings
 		case "settings-language-servers-nav":

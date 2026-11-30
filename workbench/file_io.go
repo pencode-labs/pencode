@@ -518,7 +518,7 @@ func (m *workspaceModel) requestFileOpen(p *pencodeProject, relative string, pre
 		navigation.origin = m.navigationLocation()
 	}
 	before := m.selectionSnapshot()
-	m.actions.ui.editor = nil
+	m.actions.ui.setEditor(nil)
 	if p != nil && !m.projectLive(p) {
 		return fmt.Errorf("%s", m.tr("项目已关闭"))
 	}
@@ -615,7 +615,7 @@ func (m *workspaceModel) finishFileNavigation(p *pencodeProject, f *openFile, n 
 	if n == nil || f == nil {
 		return
 	}
-	m.actions.ui.editor = nil
+	m.actions.ui.setEditor(nil)
 	if n.restore {
 		h := &m.navigation
 		if n.origin.project != p {

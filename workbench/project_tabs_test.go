@@ -121,29 +121,43 @@ func TestProjectTitlebarDragReordersWithoutSwitching(t *testing.T) {
 	queue := func(kind input.EventKind, x, y float64) {
 		state.Enqueue(input.Event{Kind: kind, Button: input.MouseLeft, X: x, Y: y})
 	}
-	assertOrder := func(want ...*pencodeProject) {
+	assertLayout := func(want ...*pencodeProject) {
 		t.Helper()
-		if !slices.Equal(m.projects, want) || m.activeProjectState() != first || m.activeContent() != "unsaved\n" {
-			t.Fatal("drag produced the wrong order or changed the active editor")
-		}
 		lastX := float32(-1)
 		for _, project := range want {
-			bounds := editorContextBounds(t, m, "project-tab-select:"+project.Path)
+			bounds := editorContextBounds(t, m, project.titlebarTabID(project == first))
 			if bounds.X <= lastX {
 				t.Fatalf("rendered tab for %q is out of order", project.Name)
 			}
 			lastX = bounds.X
 		}
 	}
+	assertOrder := func(want ...*pencodeProject) {
+		t.Helper()
+		if !slices.Equal(m.projects, want) || m.activeProjectState() != first || m.activeContent() != "unsaved\n" {
+			t.Fatal("drag produced the wrong order or changed the active editor")
+		}
+		assertLayout(want...)
+	}
 	sx, sy := point(second, .5)
 	x, y := point(first, .2)
+	endX, endY := point(third, .9)
 	queue(input.EventMouseDown, sx, sy)
 	queue(input.EventMouseMove, x, y)
 	languageInteractionStep(t, app)
-	assertOrder(first, second, third)
-	active, _ := m.fontResources.HTMLNode(m.surface, "active-project-tab")
-	if attr, _ := active.Attribute("data-drag"); attr != "before" {
-		t.Fatalf("drop indicator = %q, want before", attr)
+	assertLayout(second, first, third)
+	placeholder, _ := m.fontResources.HTMLNode(m.surface, second.tabID)
+	if _, ok := placeholder.Attribute("data-placeholder"); !ok {
+		t.Fatal("missing empty slot at the drop position")
+	}
+	queue(input.EventMouseMove, endX, endY+23)
+	languageInteractionStep(t, app)
+	assertLayout(first, third, second)
+	queue(input.EventMouseMove, x, y)
+	languageInteractionStep(t, app)
+	assertLayout(second, first, third)
+	if !slices.Equal(m.projects, []*pencodeProject{first, second, third}) {
+		t.Fatal("preview committed the reorder before release")
 	}
 	local, _ := m.fontResources.Resource[*input.State]()
 	if allocations := testing.AllocsPerRun(100, func() { m.updateProjectTabDrag(m.fontResources, local) }); allocations != 0 {
@@ -152,8 +166,8 @@ func TestProjectTitlebarDragReordersWithoutSwitching(t *testing.T) {
 	queue(input.EventMouseUp, x, y)
 	languageInteractionStep(t, app)
 	assertOrder(second, first, third)
-	if attr, ok := active.Attribute("data-drag"); ok {
-		t.Fatalf("drop indicator remained after release: %q", attr)
+	if _, ok := placeholder.Attribute("data-placeholder"); ok {
+		t.Fatal("placeholder remained after release")
 	}
 
 	sx, sy = point(first, .5)
@@ -337,16 +351,29 @@ func TestProjectTitlebarFitsNativeControlsAndSearch(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = face.Close() })
-	for _, zoom := range []int{0, pencodeMinZoom, 90, pencodeDefaultZoom, pencodeMaxZoom} {
+	for _, setup := range []struct {
+		name    string
+		macZoom int
+	}{
+		{name: "desktop"},
+		{name: "web"},
+		{name: "macOS", macZoom: pencodeMinZoom},
+		{name: "macOS", macZoom: 90},
+		{name: "macOS", macZoom: pencodeDefaultZoom},
+		{name: "macOS", macZoom: pencodeMaxZoom},
+	} {
+		zoom := setup.macZoom
 		for _, width := range []float64{520, 560, 640, 800, 910, 960, 1440} {
-			t.Run(fmt.Sprintf("nativeZoom=%d/width=%g", zoom, width), func(t *testing.T) {
+			t.Run(fmt.Sprintf("%s/zoom=%d/width=%g", setup.name, zoom, width), func(t *testing.T) {
 				class := "pencode-titlebar"
 				inline := ""
 				if zoom != 0 {
-					class += " native-controls"
+					class += " native-controls macos-controls"
 					if zoom < pencodeDefaultZoom {
 						inline = nativeProjectSwitcherStyles[zoom-pencodeMinZoom]
 					}
+				} else if setup.name == "web" {
+					class += " native-controls"
 				}
 				page := `<html style="font-size:14px"><body><div class="pencode-root"><div class="pencode-content"><header class="` + class + `">
 <div id="switcher" class="pencode-project-switcher" style="` + inline + `"><div id="tabs" class="pencode-project-tabs"><div id="active" class="pencode-project-tab active">
@@ -382,6 +409,9 @@ func TestProjectTitlebarFitsNativeControlsAndSearch(t *testing.T) {
 				}
 				if zoom == pencodeDefaultZoom && tabs.X != 88 {
 					t.Fatalf("tabs start at %g, want 88 at default zoom", tabs.X)
+				}
+				if setup.name == "web" && tabs.X != 9 {
+					t.Fatalf("web project tabs start at %g, want 9", tabs.X)
 				}
 				if tabs.Width <= 0 || add.X+add.Width > search.X-.1 || tab.Width > tabs.Width+.1 || close.X+close.Width > tabs.X+tabs.Width+.1 {
 					t.Fatalf("titlebar overlaps or clips controls: tabs=%+v tab=%+v close=%+v add=%+v search=%+v", tabs, tab, close, add, search)

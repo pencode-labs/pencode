@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"math"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -11,6 +12,79 @@ import (
 	"github.com/pencode-labs/pencode/extensions"
 	"github.com/pencode-labs/pencode/peb"
 )
+
+func TestCodexTranscriptScrollSurvivesComparisonTab(t *testing.T) {
+	r := sourceTestRepository(t)
+	const name = "main.go"
+	sourceTestWrite(t, r, name, "package demo\n// base\n")
+	sourceTestGit(t, r, "add", "--all")
+	sourceTestGit(t, r, "commit", "-m", "base")
+	sourceTestWrite(t, r, name, "package demo\n// changed\n")
+	t.Setenv("ONIX_PENCODE_PROFILE_PROJECT", r.Root)
+	t.Setenv("ONIX_PENCODE_PROFILE_FILE", name)
+	app, m, _, input := languageInteractionFixture(t)
+	sourceWait(t, app, m)
+	process := &extensions.ActionSession{}
+	show := func(lines int) {
+		t.Helper()
+		view := &peb.EditorView{HTML: `<main data-pencode-layout="fill"><div data-ref="transcript" data-pencode-scroll="end" data-pencode-scroll-key="task" style="height:400px;overflow-y:auto">` + strings.Repeat(`<p>Conversation message</p>`, lines) + `</div></main>`}
+		if err := m.applyExtensionUI("codex", process, peb.UI{ID: "composer", Title: "Conversation", Kind: peb.EditorTab, View: view}); err != nil {
+			t.Fatal(err)
+		}
+		markPencodeRootDirtyByModel(m.fontResources, m)
+		languageInteractionStep(t, app)
+	}
+	show(80)
+	chat := m.actions.ui.editor
+	transcript := func() *scene.UIScroll {
+		t.Helper()
+		node, ok := m.fontResources.HTMLNode(m.surface, chat.scrollTarget())
+		if !ok {
+			t.Fatal("missing transcript")
+		}
+		area, ok := node.ScrollContainer()
+		if !ok {
+			t.Fatal("missing transcript scroll container")
+		}
+		return m.fontResources.Mut[scene.UIScroll](area)
+	}
+	checkPosition := func(want float32) {
+		t.Helper()
+		if got := transcript().Position.Y(); math.Abs(float64(got-want)) > 1 {
+			t.Fatalf("transcript scroll position = %v, want %v", got, want)
+		}
+	}
+	returnToChat := func() {
+		t.Helper()
+		editorContextClick(t, app, m, input, fileTabID(nil, chat.rootID))
+		if m.actions.ui.editor != chat || m.sourceState().visible() {
+			t.Fatal("chat did not become active")
+		}
+	}
+	s := transcript()
+	end := s.ViewportSize.Y() - s.ContentSize.Y()
+	if end >= -200 {
+		t.Fatalf("transcript did not overflow: end = %v", end)
+	}
+	checkPosition(end)
+	m.sourceAction("sc-open:changes:" + url.PathEscape(name))
+	sourceWait(t, app, m)
+	comparison := m.sourceState().activeTab()
+	if comparison == nil || m.actions.ui.editor != nil {
+		t.Fatal("comparison did not become active")
+	}
+	returnToChat()
+	checkPosition(end)
+
+	transcript().Position[1] = -180
+	editorContextClick(t, app, m, input, "sc-tab:"+comparison.Key)
+	if m.sourceState().activeTab() != comparison || m.actions.ui.editor != nil {
+		t.Fatal("comparison tab did not become active")
+	}
+	show(100)
+	returnToChat()
+	checkPosition(-180)
+}
 
 func TestCodexWorkspaceColumnsRetainInputAndFollowTranscript(t *testing.T) {
 	app, session := newPencodeTestApp(t)
@@ -58,7 +132,7 @@ func TestCodexWorkspaceColumnsRetainInputAndFollowTranscript(t *testing.T) {
 		if !ok || !style.HasThumbColor || style.ThumbColor != want || !style.HasTrackColor || style.TrackColor.A != 0 {
 			t.Fatalf("scrollbar %s does not follow theme %s: %+v, want thumb %v and a transparent track", id, m.workbenchTheme.id, style, want)
 		}
-		if s := scrollAt(id); !s.ScrollbarThin || s.ScrollbarSize <= 0 {
+		if s := scrollAt(id); s.ScrollbarSize != 10 {
 			t.Fatalf("scrollbar %s does not use the IDE's thin style: %+v", id, s)
 		}
 	}

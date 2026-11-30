@@ -3,6 +3,7 @@ package workbench
 import (
 	"context"
 	"fmt"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -59,6 +60,9 @@ type pencodeConnection struct {
 	picker              pencodeProjectPicker
 	connectedAt         time.Time
 	passwordRequest     *pencodeAuthenticationRequest
+	vault               *connection.ProfileVault
+	vaultRecent         *pencodeRecentProject
+	profileLoadError    error
 	done                chan struct{}
 	cancel, watchCancel context.CancelFunc
 	passwords           chan *pencodeAuthenticationRequest
@@ -75,13 +79,13 @@ type pencodeConnection struct {
 	port                string
 	recentProject       string
 	profiles            []connection.Profile
-	typeOptions         [2]htmlui.VNode
+	typeOptions         [3]htmlui.VNode
 	edit                int
 	rapidLosses         int
 	menu                int
 	menuX, menuY        float32
 	messageError        bool
-	webSocket           bool
+	kind                connectionKind
 	optionsExpanded     bool
 	lostHandled         bool
 	busy, launch        bool
@@ -89,6 +93,27 @@ type pencodeConnection struct {
 	passwordFocus       bool
 	restoring           bool
 	pickProject         bool
+	vaultExists         bool
+	vaultPrompt         bool
+}
+
+type connectionKind uint8
+
+const (
+	connectionSSH connectionKind = iota
+	connectionWebSocket
+	connectionTCP
+)
+
+func profileConnectionKind(profile connection.Profile) connectionKind {
+	switch {
+	case profile.WebSocket.Address != "":
+		return connectionWebSocket
+	case profile.TCP.Address != "":
+		return connectionTCP
+	default:
+		return connectionSSH
+	}
 }
 
 func (c *pencodeConnection) setMessage(message string, failed bool) {
@@ -98,15 +123,15 @@ func (c *pencodeConnection) setMessage(message string, failed bool) {
 // ConfigureConnection enables the shared local/remote lifecycle. Tests may inject
 // a dial function without spawning an editor or using an external host.
 func (s *Session) ConfigureConnection(dial func(context.Context, connection.Profile, func(string)) (*client.Client, error), initial connection.Profile) {
-	profiles := connection.LoadProfiles(connection.ProfilePath())
 	form := connection.Profile{}
 	if initial.Remote() {
 		form = initial
 	}
-	s.connection = &pencodeConnection{dial: dial, launchProfile: initial, form: form, profiles: profiles, edit: -1, menu: -1, launch: initial.Remote(),
-		webSocket: initial.WebSocket.Address != "",
-		results:   make(chan pencodeConnectionResult, 1), progress: make(chan string, 1),
+	s.connection = &pencodeConnection{dial: dial, launchProfile: initial, form: form, edit: -1, menu: -1, launch: initial.Remote(),
+		kind:    profileConnectionKind(initial),
+		results: make(chan pencodeConnectionResult, 1), progress: make(chan string, 1),
 		links: make(map[connection.Endpoint]*pencodeRemoteLink), passwords: make(chan *pencodeAuthenticationRequest, 1)}
+	s.connection.loadProfiles()
 	if s.window != nil && s.window.restore != nil {
 		s.connection.launchProfile = s.window.restore.Profile
 	}
@@ -329,7 +354,7 @@ func (model *workspaceModel) beginConnection(profile connection.Profile, retry b
 				break
 			}
 		}
-		if result.err == nil && restore {
+		if result.err == nil && restore && runtime.GOOS != "js" {
 			result.configuration, result.err = result.backend.ReadConfiguration(ctx)
 		}
 		if result.err == nil && restore {
@@ -479,12 +504,16 @@ func (model *workspaceModel) acceptConnection(result pencodeConnectionResult) {
 	s, backend := model.session, result.backend
 	c := s.connection
 	// Removing old registrations must not persist their temporary fallbacks.
-	model.settingsPath = ""
+	if runtime.GOOS != "js" {
+		model.settingsPath = ""
+	}
 	model.unloadContributions("extensions/", "peb://")
 	clear(model.extensionStates)
 	model.extensionFeedback = ""
 	s.backend, model.backend = backend, backend
-	model.applyConfiguration(result.configuration, result.profile.Remote())
+	if runtime.GOOS != "js" {
+		model.applyConfiguration(result.configuration, result.profile.Remote())
+	}
 	for view := range s.views {
 		view.model.backend = backend
 	}
@@ -688,22 +717,21 @@ func (model *workspaceModel) saveConnectionForm() {
 	profile := c.form
 	profile.Name = strings.TrimSpace(profile.Name)
 	profile.SSH.Host = strings.TrimSpace(profile.SSH.Host)
-	if profile.Name == "" && c.webSocket {
-		profile.Name = strings.TrimSpace(profile.WebSocket.Address)
-	}
-	if profile.Name == "" {
-		c.setMessage(model.tr("请输入显示名称"), true)
-		return
-	}
-	if c.webSocket {
+	switch c.kind {
+	case connectionWebSocket:
 		profile.SSH = remote.Target{}
+		profile.TCP = remote.TCPTarget{}
 		profile.WebSocket.Address = strings.TrimSpace(profile.WebSocket.Address)
-		if err := profile.WebSocket.Validate(); err != nil {
-			c.setMessage(err.Error(), true)
+	case connectionTCP:
+		profile.SSH = remote.Target{}
+		profile.WebSocket = remote.WebSocketTarget{}
+		profile.TCP.Address = strings.TrimSpace(profile.TCP.Address)
+	default:
+		profile.WebSocket, profile.TCP = remote.WebSocketTarget{}, remote.TCPTarget{}
+		if profile.Name == "" {
+			c.setMessage(model.tr("请输入显示名称"), true)
 			return
 		}
-	} else {
-		profile.WebSocket = remote.WebSocketTarget{}
 		port, err := strconv.ParseUint(strings.TrimSpace(c.port), 10, 16)
 		if strings.TrimSpace(c.port) == "" {
 			port, err = 0, nil
@@ -713,10 +741,17 @@ func (model *workspaceModel) saveConnectionForm() {
 			return
 		}
 		profile.SSH.Port = uint16(port)
-		if err := profile.SSH.Validate(); err != nil {
-			c.setMessage(err.Error(), true)
-			return
-		}
+	}
+	if err := profile.Validate(); err != nil {
+		c.setMessage(model.tr(err.Error()), true)
+		return
+	}
+	if runtime.GOOS == "js" && c.vault == nil {
+		model.promptBrowserVault()
+		return
+	}
+	if profile.Name == "" {
+		profile.Name = profile.Address()
 	}
 	for index := range c.profiles {
 		if index != c.edit && c.profiles[index].Name == profile.Name {
@@ -735,8 +770,8 @@ func (model *workspaceModel) saveConnectionForm() {
 	} else {
 		profiles = append(profiles, profile)
 	}
-	if err := connection.SaveProfiles(connection.ProfilePath(), profiles); err != nil {
-		c.setMessage(model.tr("连接设置保存失败：")+err.Error(), true)
+	if err := c.saveProfiles(profiles); err != nil {
+		c.setMessage(model.tr("连接设置保存失败：")+model.tr(err.Error()), true)
 		return
 	}
 	c.profiles, c.form, c.formOpen, c.edit = profiles, profile, false, -1
@@ -763,8 +798,8 @@ func (model *workspaceModel) removeConnection(index int, profile connection.Prof
 	profiles := make([]connection.Profile, len(c.profiles)-1)
 	copy(profiles, c.profiles[:index])
 	copy(profiles[index:], c.profiles[index+1:])
-	if err := connection.SaveProfiles(connection.ProfilePath(), profiles); err != nil {
-		c.setMessage(model.tr("连接设置保存失败：")+err.Error(), true)
+	if err := c.saveProfiles(profiles); err != nil {
+		c.setMessage(model.tr("连接设置保存失败：")+model.tr(err.Error()), true)
 		return
 	}
 	c.profiles = profiles
@@ -793,7 +828,7 @@ func (model *workspaceModel) connectionEvent(ref, value string) bool {
 		switch ref {
 		case "connection-menu-edit":
 			c.form, c.formOpen, c.edit = profile, true, index
-			c.webSocket = profile.WebSocket.Address != ""
+			c.kind = profileConnectionKind(profile)
 			c.optionsExpanded = profile.SSH.IdentityFile != "" || profile.Directory != ""
 			c.port = ""
 			if profile.SSH.Port != 0 {
@@ -816,23 +851,36 @@ func (model *workspaceModel) connectionEvent(ref, value string) bool {
 	case "connection-open":
 		c.open, c.menu = !c.open, -1
 		if c.open {
+			model.requestBrowserUnlock()
 			model.quickOpen, model.settingsOpen = false, false
 			if model.market != nil {
 				model.market.open = false
 			}
 		} else {
 			c.formOpen = false
+			if c.vaultPrompt {
+				model.clearConnectionPassword()
+			}
 			c.picker.stop()
 			c.picker.open = false
 		}
 	case "connection-close":
+		if c.vaultPrompt {
+			model.clearConnectionPassword()
+		}
 		c.pickProject = false
 		c.picker.stop()
 		c.picker.open = false
 		c.open, c.formOpen, c.menu = false, false, -1
 	case "connection-add":
+		if model.requestBrowserUnlock() {
+			break
+		}
 		c.form, c.port = connection.Profile{}, ""
-		c.webSocket = false
+		c.kind = connectionSSH
+		if runtime.GOOS == "js" {
+			c.kind = connectionWebSocket
+		}
 		c.optionsExpanded = false
 		c.setMessage("", false)
 		c.formOpen, c.edit, c.menu = true, -1, -1
@@ -842,12 +890,27 @@ func (model *workspaceModel) connectionEvent(ref, value string) bool {
 	case "connection-name":
 		c.form.Name = value
 	case "connection-type":
-		c.webSocket = value == "websocket"
+		switch value {
+		case "websocket":
+			c.kind = connectionWebSocket
+		case "tcp":
+			c.kind = connectionTCP
+		default:
+			c.kind = connectionSSH
+		}
 		c.setMessage("", false)
 	case "connection-address":
-		c.form.WebSocket.Address = value
+		if c.kind == connectionTCP {
+			c.form.TCP.Address = value
+		} else {
+			c.form.WebSocket.Address = value
+		}
 	case "connection-token":
-		c.form.WebSocket.Token = value
+		if c.kind == connectionTCP {
+			c.form.TCP.Token = value
+		} else {
+			c.form.WebSocket.Token = value
+		}
 	case "connection-host":
 		c.form.SSH.Host = value
 	case "connection-port":
@@ -863,6 +926,10 @@ func (model *workspaceModel) connectionEvent(ref, value string) bool {
 	case "connection-password":
 		c.password = value
 	case "connection-password-submit":
+		if c.vaultPrompt {
+			model.unlockBrowserVault()
+			break
+		}
 		if request := c.passwordRequest; request != nil && !strings.ContainsAny(c.password, "\r\n") {
 			answer := c.password
 			if request.prompt.Confirm {
@@ -933,14 +1000,28 @@ func (model *workspaceModel) renderConnection(view *htmlui.View, definition *htm
 	if c.passwordRequest != nil {
 		c.open = true
 		view.RemoveAttr("connection-password-form", "hidden")
-		view.Text("connection-password-prompt", c.passwordRequest.prompt.Text)
-		if c.passwordRequest.prompt.Confirm {
+		if c.vaultPrompt {
+			title, submit := "解锁远程连接", "解锁"
+			if !c.vaultExists {
+				title, submit = "设置连接口令", "加密并保存"
+			}
+			view.Text("connection-password-title", model.tr(title))
+			view.Text("connection-password-label", model.tr("连接口令"))
+			view.Text("connection-password-prompt", c.message)
+			view.Text("connection-password-note", model.tr("连接令牌会加密保存在浏览器中。重新打开页面后需输入此口令。"))
+			view.Text("connection-password-submit", model.tr(submit))
+			view.RemoveAttr("connection-password", "hidden")
+			view.RemoveAttr("connection-password-label", "hidden")
+		} else if c.passwordRequest.prompt.Confirm {
+			view.Text("connection-password-prompt", c.passwordRequest.prompt.Text)
 			view.Text("connection-password-title", model.tr("确认 SSH 主机"))
 			view.Text("connection-password-note", model.tr("首次连接此主机。请核对上方主机指纹，确认后将记录到 SSH known_hosts。"))
 			view.Text("connection-password-submit", model.tr("信任并连接"))
 			view.Attr("connection-password", "hidden", "")
 			view.Attr("connection-password-label", "hidden", "")
 		} else {
+			view.Text("connection-password-prompt", c.passwordRequest.prompt.Text)
+			view.Text("connection-password-label", model.tr("密码或密钥口令"))
 			view.Text("connection-password-title", model.tr("SSH 身份验证"))
 			view.Text("connection-password-note", model.tr("密码仅用于本次认证，不会保存；断线重连时会重新询问。"))
 			view.Text("connection-password-submit", model.tr("连接"))
@@ -966,10 +1047,15 @@ func (model *workspaceModel) renderConnection(view *htmlui.View, definition *htm
 	for _, ref := range [...]string{"connection-close", "connection-add", "connection-form-close", "connection-form-cancel", "connection-save", "connection-cancel"} {
 		view.Event(ref, htmlui.EventClick)
 	}
+	address, token, placeholder := c.form.WebSocket.Address, c.form.WebSocket.Token, "ws://host.com:8080/ws"
+	if c.kind == connectionTCP {
+		address, token, placeholder = c.form.TCP.Address, c.form.TCP.Token, "tcp://host.com:8081"
+	}
+	view.Attr("connection-address", "placeholder", placeholder)
 	for _, field := range [...]struct{ ref, value string }{
 		{"connection-name", c.form.Name}, {"connection-host", c.form.SSH.Host}, {"connection-port", c.port},
 		{"connection-identity", c.form.SSH.IdentityFile}, {"connection-directory", c.form.Directory},
-		{"connection-address", c.form.WebSocket.Address}, {"connection-token", c.form.WebSocket.Token},
+		{"connection-address", address}, {"connection-token", token},
 	} {
 		view.Event(field.ref, htmlui.EventInput)
 		view.Attr(field.ref, "value", field.value)
@@ -984,7 +1070,8 @@ func (model *workspaceModel) renderConnection(view *htmlui.View, definition *htm
 	view.Attr("connection-options-icon", "src", model.themedIcon(arrow, "icon.foreground"))
 	setPanelVisible(view, "connection-options", c.optionsExpanded)
 	nameLabel := model.tr("显示名称")
-	if c.webSocket {
+	direct := c.kind != connectionSSH
+	if direct {
 		nameLabel = model.tr("显示名称（可选）")
 	}
 	view.Text("connection-name-label", nameLabel)
@@ -992,8 +1079,8 @@ func (model *workspaceModel) renderConnection(view *htmlui.View, definition *htm
 		ref  string
 		show bool
 	}{
-		{"connection-ssh-fields", !c.webSocket}, {"connection-websocket-fields", c.webSocket},
-		{"connection-identity-fields", !c.webSocket},
+		{"connection-ssh-fields", !direct}, {"connection-direct-fields", direct},
+		{"connection-identity-fields", !direct},
 	} {
 		if field.show {
 			view.RemoveAttr(field.ref, "hidden")
@@ -1002,20 +1089,25 @@ func (model *workspaceModel) renderConnection(view *htmlui.View, definition *htm
 		}
 	}
 	if c.typeOptions[0].Tag == "" {
-		c.typeOptions = [2]htmlui.VNode{
+		c.typeOptions = [3]htmlui.VNode{
 			appearanceOption(1, "ssh", "SSH", false),
 			appearanceOption(2, "websocket", model.tr("WebSocket 直连"), false),
+			appearanceOption(3, "tcp", model.tr("TCP 直连"), false),
 		}
 	}
 	for i := range c.typeOptions {
 		option := &c.typeOptions[i]
 		option.Attributes = option.Attributes[:1]
-		if (i == 1) == c.webSocket {
+		if connectionKind(i) == c.kind {
 			option.Attributes = append(option.Attributes, htmlui.VNodeAttribute{Name: "selected"})
 		}
 	}
-	view.Keyed("connection-type", c.typeOptions[:])
-	if c.formOpen {
+	options := c.typeOptions[:]
+	if runtime.GOOS == "js" {
+		options = options[connectionWebSocket : connectionWebSocket+1]
+	}
+	view.Keyed("connection-type", options)
+	if c.formOpen && !c.vaultPrompt {
 		view.RemoveAttr("connection-form", "hidden")
 		title := model.tr("添加远程连接")
 		if c.edit >= 0 {
@@ -1066,6 +1158,8 @@ func (s *Session) watchRemoteLink(link *pencodeRemoteLink, wake func()) {
 func (model *workspaceModel) clearConnectionPassword() {
 	c := model.session.connection
 	c.password, c.passwordRequest, c.passwordFocus = "", nil, false
+	c.vaultPrompt = false
+	c.vaultRecent = nil
 	model.clearPasswordControl()
 	for view := range model.session.views {
 		if view.model != model {

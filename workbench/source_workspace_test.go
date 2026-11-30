@@ -566,7 +566,7 @@ func TestSourceControlBottomPanelAndHistoryLoading(t *testing.T) {
 			t.Fatal("missing graph scroll container")
 		}
 		scroll := m.fontResources.Mut[scene.UIScroll](area)
-		if scroll == nil || !scroll.ScrollbarThin || scroll.ScrollbarSize <= 0 {
+		if scroll == nil || scroll.ScrollbarSize != 10 {
 			t.Fatal("graph must have native themed thin scrollbars")
 		}
 		return scroll

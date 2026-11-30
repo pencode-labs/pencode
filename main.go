@@ -1,3 +1,5 @@
+//go:build !js
+
 package main
 
 import (
@@ -12,6 +14,7 @@ import (
 	"github.com/pencode-labs/pencode/internal/desktopopen"
 	"github.com/pencode-labs/pencode/internal/environment"
 	"github.com/pencode-labs/pencode/internal/profiling"
+	"github.com/pencode-labs/pencode/internal/remotelisten"
 	"github.com/pencode-labs/pencode/internal/systemproxy"
 	"github.com/pencode-labs/pencode/internal/updater"
 	"github.com/pencode-labs/pencode/internal/version"
@@ -122,6 +125,8 @@ func main() {
 		panic(err)
 	}
 	application.plan, application.source, application.executable, application.recorder = plan, source, executable, recorder
+	application.remoteListeners = remotelisten.Open(filepath.Join(directory, "pencode"))
+	defer application.remoteListeners.Close()
 	defer application.native.Close()
 	// Finder events are delivered to the active window of this application.
 	desktopopen.Configure(application.openPath)

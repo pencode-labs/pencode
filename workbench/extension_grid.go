@@ -51,6 +51,7 @@ type pencodeGridData struct {
 }
 
 type pencodeGridAxis struct {
+	growth map[int]float64
 	sizes  [][2]float64
 	deltas []float64
 	step   float64
@@ -84,7 +85,22 @@ func (a *pencodeGridAxis) offset(index int) float64 {
 	if i > 0 {
 		position += a.deltas[i-1]
 	}
+	if len(a.growth) != 0 {
+		for ; index > 0; index -= index & -index {
+			position += a.growth[index]
+		}
+	}
 	return position
+}
+
+// A sparse Fenwick tree updates measured rows without rebuilding saved offsets.
+func (a *pencodeGridAxis) grow(row int, delta float64) {
+	if a.growth == nil {
+		a.growth = make(map[int]float64)
+	}
+	for index := row + 1; index <= a.count; index += index & -index {
+		a.growth[index] += delta
+	}
 }
 
 func (a *pencodeGridAxis) indexAt(position float64) int {
@@ -95,6 +111,11 @@ func (a *pencodeGridAxis) window(position, viewport float64, overscan int) (int,
 	first := a.indexAt(position)
 	end := sort.Search(a.count, func(i int) bool { return a.offset(i) >= position+viewport })
 	return max(0, first-overscan), min(a.count, end+overscan)
+}
+
+type pencodeGridMeasurement struct {
+	id  string
+	row int
 }
 
 type pencodeVirtualGrid struct {
@@ -108,6 +129,7 @@ type pencodeVirtualGrid struct {
 	attributes                    [][7]htmlui.VNodeAttribute
 	metadata                      []*uinode.Node
 	chunks                        []pencodeRenderedFindChunk
+	measurements                  []pencodeGridMeasurement
 	rows, columns                 pencodeGridAxis
 	component, area               ecs.Entity
 	firstRow, endRow              int
@@ -118,6 +140,7 @@ type pencodeVirtualGrid struct {
 	originX, originY              float32
 	cacheRows, cacheColumns       int
 	viewportWidth, viewportHeight float64
+	autoFitRows                   bool
 }
 
 func parsePencodeGrid(node *uinode.Node, source string) (*pencodeVirtualGrid, error) {
@@ -131,6 +154,7 @@ func parsePencodeGrid(node *uinode.Node, source string) (*pencodeVirtualGrid, er
 	g := &pencodeVirtualGrid{node: node, styles: data.Styles, focusOffset: -1}
 	g.ref, _ = node.Attr("data-ref")
 	g.id, _ = node.Attr("id")
+	_, g.autoFitRows = node.Attr("data-pencode-autofit-rows")
 	if g.ref == "" || g.id == "" {
 		return nil, fmt.Errorf("grid requires data-ref and id")
 	}
@@ -154,7 +178,7 @@ func parsePencodeGrid(node *uinode.Node, source string) (*pencodeVirtualGrid, er
 	node.SetAttr("role", "grid")
 	node.SetAttr("aria-rowcount", strconv.Itoa(data.Rows+1))
 	node.SetAttr("aria-colcount", strconv.Itoa(data.Columns+1))
-	node.SetAttr("style", fmt.Sprintf("position:relative;width:%gpx;height:%gpx", g.columns.offset(g.columns.count), g.rows.offset(g.rows.count)))
+	g.updateExtent()
 	g.setWindow(0, 0, 1200, 800)
 	return g, nil
 }
@@ -216,6 +240,7 @@ func pencodeGridColumn(index int) string {
 }
 
 func (g *pencodeVirtualGrid) render(target *htmlui.View) {
+	const autoHeightClass = "pencode-grid-cell pencode-grid-auto-height"
 	rowCount, columnCount := g.endRow-g.firstRow, g.endColumn-g.firstColumn
 	count := rowCount * columnCount
 	// A bounded ring retains attributes for overlapping cells as the window moves.
@@ -233,8 +258,11 @@ func (g *pencodeVirtualGrid) render(target *htmlui.View) {
 		g.nodes = append(g.nodes, htmlui.VNode{})
 	}
 	g.chunks = g.chunks[:0]
+	g.measurements = g.measurements[:0]
 	n := 0
 	for r := g.firstRow; r < g.endRow; r++ {
+		y := g.rows.offset(r)
+		height := g.rows.offset(r+1) - y
 		cellIndex := sort.Search(len(g.cells), func(i int) bool { c := &g.cells[i]; return c.row > r || c.row == r && c.column >= g.firstColumn })
 		for c := g.firstColumn; c < g.endColumn; c++ {
 			key := uint64(r)*uint64(g.columns.count) + uint64(c) + 1
@@ -251,12 +279,16 @@ func (g *pencodeVirtualGrid) render(target *htmlui.View) {
 			vnode, attrs := &g.records[slot], &g.attributes[slot]
 			if vnode.Key != key {
 				value, css, class, role := "", "", "pencode-grid-cell", "gridcell"
+				heightProperty := "height"
 				if r == 0 {
 					value, role = pencodeGridColumn(c), "columnheader"
 				} else if c == 0 {
 					value, role = strconv.Itoa(r), "rowheader"
 				} else if cell != nil {
 					value, css = visible, g.styles[cell.style]
+					if g.autoFitRows && (strings.Contains(css, "white-space:pre-wrap;") || strings.ContainsAny(value, "\r\n")) {
+						class, heightProperty = autoHeightClass, "min-height"
+					}
 					if strings.Contains(css, "vertical-align:middle;") {
 						css += "display:flex;flex-direction:column;justify-content:center;"
 					} else if strings.Contains(css, "vertical-align:bottom;") {
@@ -266,11 +298,11 @@ func (g *pencodeVirtualGrid) render(target *htmlui.View) {
 				if r == 0 || c == 0 {
 					class += " pencode-grid-header"
 				}
-				x, y := g.columns.offset(c), g.rows.offset(r)
+				x := g.columns.offset(c)
 				*attrs = [7]htmlui.VNodeAttribute{
 					{Name: "id", Value: g.id + "/cell/" + strconv.Itoa(r) + "/" + strconv.Itoa(c)},
 					{Name: "class", Value: class}, {Name: "role", Value: role},
-					{Name: "style", Value: fmt.Sprintf("left:%gpx;top:%gpx;width:%gpx;height:%gpx;%s", x, y, g.columns.offset(c+1)-x, g.rows.offset(r+1)-y, css)},
+					{Name: "style", Value: fmt.Sprintf("left:%gpx;top:%gpx;width:%gpx;%s:%gpx;%s", x, y, g.columns.offset(c+1)-x, heightProperty, height, css)},
 					{Name: "aria-rowindex", Value: strconv.Itoa(r + 1)}, {Name: "aria-colindex", Value: strconv.Itoa(c + 1)},
 					{Name: "aria-selected", Value: "true"},
 				}
@@ -285,11 +317,51 @@ func (g *pencodeVirtualGrid) render(target *htmlui.View) {
 			g.nodes[n] = *vnode
 			if cell != nil {
 				g.chunks = append(g.chunks, pencodeRenderedFindChunk{node: g.metadata[slot], start: cell.start + renderStart, end: cell.start + renderStart + len(visible)})
+				if attrs[1].Value == autoHeightClass {
+					g.measurements = append(g.measurements, pencodeGridMeasurement{attrs[0].Value, r})
+				}
 			}
 			n++
 		}
 	}
 	target.Keyed(g.ref, g.nodes[:count])
+}
+
+func (g *pencodeVirtualGrid) fitRows(world *module.Content, surface ecs.Entity) (changed bool) {
+	for i := 0; i < len(g.measurements); {
+		row := g.measurements[i].row
+		var height float32
+		for i < len(g.measurements) && g.measurements[i].row == row {
+			if node, ok := world.HTMLNode(surface, g.measurements[i].id); ok {
+				if bounds, valid := node.Bounds(); valid {
+					height = max(height, bounds.Height)
+				}
+			}
+			i++
+		}
+		current := g.rows.offset(row+1) - g.rows.offset(row)
+		if height > float32(current) {
+			g.rows.grow(row, float64(height)-current)
+			changed = true
+		}
+	}
+	clear(g.measurements)
+	g.measurements = g.measurements[:0]
+	if changed {
+		g.updateExtent()
+		clear(g.records)
+	}
+	return changed
+}
+
+func (g *pencodeVirtualGrid) updateExtent() {
+	g.node.SetAttr("style", fmt.Sprintf("position:relative;width:%gpx;height:%gpx", g.columns.offset(g.columns.count), g.rows.offset(g.rows.count)))
+}
+
+func (g *pencodeVirtualGrid) renderExtent(target *htmlui.View) {
+	if len(g.rows.growth) != 0 || g.remote != nil && g.remote.metadata {
+		target.Attr(g.ref, "style", g.node.AttrValue("style"))
+	}
 }
 
 // Hit-test the cell rectangle so padding and empty cells are selectable too.
@@ -373,7 +445,19 @@ func (m *workspaceModel) syncCustomGrid(world *module.Content) (changed bool) {
 		return false
 	}
 	g.originX, g.originY = bounds.X-outer.X, bounds.Y-outer.Y
-	if g.setWindow(float64(-scroll.Position[0]-g.originX), float64(-scroll.Position[1]-g.originY), float64(scroll.ViewportSize[0]), float64(scroll.ViewportSize[1])) {
+	x, y := float64(-scroll.Position[0]-g.originX), float64(-scroll.Position[1]-g.originY)
+	grew := false
+	if len(g.measurements) != 0 {
+		anchor := g.rows.indexAt(y)
+		oldTop := g.rows.offset(anchor)
+		grew = g.fitRows(world, m.surface)
+		if shift := g.rows.offset(anchor) - oldTop; shift != 0 {
+			y += shift
+			world.Mut[scene.UIScroll](g.area).Position[1] -= float32(shift)
+		}
+	}
+	windowChanged := g.setWindow(x, y, float64(scroll.ViewportSize[0]), float64(scroll.ViewportSize[1]))
+	if windowChanged || grew {
 		changed = world.UpdateState[*pencodeCustomDocument, struct{}](g.component, func(*struct{}) {})
 		if changed && m.app != nil {
 			m.app.RequestRender()

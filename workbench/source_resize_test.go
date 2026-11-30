@@ -110,13 +110,18 @@ func TestSourceChangesResize(t *testing.T) {
 				t.Fatalf("changes minimum width: %+v", next)
 			}
 			pane := editorContextBounds(t, m, "sc-changes")
-			for _, action := range [][2]string{{"changes", "sc-discard-all"}, {"changes", "sc-stage-all"}, {"staged", "sc-unstage-all"}} {
-				toggle := editorContextBounds(t, m, "sc-group:"+action[0])
-				button := editorContextBounds(t, m, action[1])
-				if button.Width != 22 || button.Height != 22 || button.X < toggle.X+toggle.Width-1 || button.X+button.Width > pane.X+pane.Width-8 {
-					t.Fatalf("bulk action %s overlaps the toggle or leaves the narrow pane: button=%+v toggle=%+v pane=%+v", action[1], button, toggle, pane)
+			checkGroupAction := func(group, id string) {
+				t.Helper()
+				toggle := editorContextBounds(t, m, "sc-group:"+group)
+				button := editorContextBounds(t, m, id)
+				if button.Width != 22 || button.Height != 22 || button.X < toggle.X+toggle.Width-1 || button.X+button.Width > pane.X+pane.Width-8 ||
+					math.Abs(float64(button.Y+button.Height/2-toggle.Y-toggle.Height/2)) > 1 {
+					t.Fatalf("bulk action %s is outside its group row: button=%+v toggle=%+v pane=%+v", id, button, toggle, pane)
 				}
 			}
+			checkGroupAction("changes", "sc-discard-all")
+			checkGroupAction("changes", "sc-stage-all")
+			checkGroupAction("staged", "sc-unstage-all")
 			button := editorContextBounds(t, m, "sc-discard-all")
 			x, y := float64(button.X+button.Width/2)*scale, float64(button.Y+button.Height/2)*scale
 			toggle := editorContextBounds(t, m, "sc-group:changes")
@@ -131,6 +136,12 @@ func TestSourceChangesResize(t *testing.T) {
 				t.Fatal("bulk discard click toggled the group or failed to open confirmation")
 			}
 			m.sourceAction("sc-prompt-cancel")
+			snapshot := &m.sourceState().Snapshot
+			snapshot.Files = append(snapshot.Files, sourceFile{Path: "conflict.txt", Conflict: true})
+			snapshot.Groups[0] = snapshot.Files[1:]
+			m.sourceChanged()
+			languageInteractionStep(t, app)
+			checkGroupAction("merge", "sc-stage-merge-all")
 			// The cached panel and a rebuilt panel must retain the chosen width.
 			message, _ := world.HTMLNode(m.surface, "sc-message")
 			for _, panel := range []pencodePanel{pencodePanelOutput, pencodePanelSourceControl} {

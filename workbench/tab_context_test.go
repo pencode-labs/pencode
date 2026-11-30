@@ -20,7 +20,7 @@ func TestPencodeTabContextTargetClipboardAndKeyboard(t *testing.T) {
 	}
 	model.selectProjectTab(project, "document-19.txt")
 	clipboard := ""
-	state.SetClipboard(func(value string) bool { clipboard = value; return true }, func() (string, bool) { return clipboard, true })
+	state.SetClipboard(testClipboardWriter(&clipboard), func() (string, bool) { return clipboard, true })
 	rightClick := func(ref string) {
 		t.Helper()
 		scroll := world.Ref[scene.UIScroll](model.tabScroll.area)

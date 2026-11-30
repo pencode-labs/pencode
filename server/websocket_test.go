@@ -11,10 +11,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+	"github.com/pencode-labs/pencode/client"
 	"github.com/pencode-labs/pencode/connection"
 	"github.com/pencode-labs/pencode/protocol"
 	"github.com/pencode-labs/pencode/remote"
 	"github.com/pencode-labs/pencode/server"
+	"github.com/pencode-labs/pencode/transport"
 )
 
 func startWebSocketServer(t *testing.T) (string, context.CancelFunc, <-chan error) {
@@ -66,6 +69,39 @@ func TestWebSocketAuthentication(t *testing.T) {
 	}, nil)
 	if err == nil || strings.Contains(err.Error(), "wrong-token") {
 		t.Fatalf("wrong token accepted or leaked: %v", err)
+	}
+}
+
+func TestWebSocketBrowserAuthentication(t *testing.T) {
+	address, _, _ := startWebSocketServer(t)
+	options := websocket.DialOptions{
+		Subprotocols: []string{remote.WebSocketProtocol, remote.WebSocketTokenProtocol("wrong-token")},
+		HTTPHeader:   http.Header{"Origin": {"https://editor.example"}},
+	}
+	conn, response, err := websocket.Dial(t.Context(), address, &options)
+	if err == nil {
+		_ = conn.CloseNow()
+		t.Fatal("wrong browser token accepted")
+	}
+	if response == nil || response.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("wrong browser token: %v", err)
+	}
+	options.Subprotocols[1] = remote.WebSocketTokenProtocol("test-secret")
+	conn, _, err = websocket.Dial(t.Context(), address, &options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+	if got := conn.Subprotocol(); got != remote.WebSocketProtocol {
+		t.Fatalf("selected protocol = %q", got)
+	}
+	backend, err := client.New(t.Context(), transport.NewWebSocket(conn))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer backend.Close()
+	if _, err := backend.OpenWorkspace(t.Context(), t.TempDir()); err != nil {
+		t.Fatal(err)
 	}
 }
 

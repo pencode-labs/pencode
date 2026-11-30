@@ -104,6 +104,12 @@ func (model *workspaceModel) loadFont(id string) bool {
 	return true
 }
 
+func newPencodeTextFont(face *font.Face) *text.Font {
+	symbols, _ := pencodeSymbols()
+	face.UseFallback(symbols)
+	return text.NewFont(face)
+}
+
 func fontStyleDistance(source font.SystemFont, target int) int {
 	distance := source.Weight - target
 	if distance < 0 {

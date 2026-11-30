@@ -1,8 +1,6 @@
 package workbench
 
 import (
-	"unicode/utf8"
-
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/module"
 	engineui "github.com/onix-engine/onix/ui"
@@ -234,42 +232,59 @@ func (model *workspaceModel) runEditorContextEdit(world *module.Content, ref str
 		model.dismissLanguageContext()
 		return
 	}
-	content := ui.contextContent
+	file, content := ui.contextFile, ui.contextContent
 	caret, anchor := ui.contextCaret, ui.contextAnchor
 	model.dismissLanguageContext()
-	world.Focus(model.languageEditor().control)
+	control := model.languageEditor().control
+	world.Focus(control)
 	ui.contextFocus = true
-	field := world.Mut[engineui.TextField](model.languageEditor().control)
+	field := world.Mut[engineui.TextField](control)
 	if field == nil {
 		return
 	}
 	field.Caret, field.Anchor, field.Selecting = caret, anchor, false
-	value := content.String()
 	if ref == "editor-context-select-all" {
-		field.Caret, field.Anchor = utf8.RuneCountInString(value), 0
+		field.Caret, field.Anchor = content.Runes(), 0
 		return
 	}
 	state, _ := world.Resource[*input.State]()
 	start, end := min(caret, anchor), max(caret, anchor)
-	var edit input.TextEdit
 	switch ref {
 	case "editor-context-copy", "editor-context-cut":
 		if start == end {
 			return
 		}
-		begin, finish := pencodeSelectionBytes(value, start, end)
-		if !state.SetClipboardText(value[begin:finish]) || ref == "editor-context-copy" {
+		text := content.Slice(content.ByteOffset(start), content.ByteOffset(end))
+		if ref == "editor-context-copy" {
+			state.SetClipboardText(text, nil)
 			return
 		}
-		edit.Command = input.TextCommandBackspace
+		state.SetClipboardText(text, func(ok bool) {
+			if !ok || state.Composing() || model.languageEditor().control != control || world.FocusedControl() != control || !model.languageEditable() {
+				return
+			}
+			value := content.String()
+			if current := model.languageFile(); current != file || current.content() != value {
+				return
+			}
+			field := world.Mut[engineui.TextField](control)
+			if field == nil || field.Caret != caret || field.Anchor != anchor {
+				return
+			}
+			model.applyEditorContextEdit(world, state, field, value, start, end, input.TextEdit{Command: input.TextCommandBackspace})
+			markPencodeRootDirtyByModel(world, model)
+		})
 	case "editor-context-paste":
 		pasted, ok := state.ClipboardText()
 		if !ok || pasted == "" {
 			return
 		}
-		edit.Text = pasted
+		model.applyEditorContextEdit(world, state, field, content.String(), start, end, input.TextEdit{Text: pasted})
 	}
-	value, caret, _ = state.ApplyTextEditsInRange(value, start, end, field.MaxRunes, true, []input.TextEdit{edit})
+}
+
+func (model *workspaceModel) applyEditorContextEdit(world *module.Content, state *input.State, field *engineui.TextField, value string, start, end int, edit input.TextEdit) {
+	value, caret, _ := state.ApplyTextEditsInRange(value, start, end, field.MaxRunes, true, []input.TextEdit{edit})
 	if tab := model.languageDiffTab(); tab != nil {
 		tab.editResult(value)
 		model.bindSourceDiffControls(world)
@@ -278,7 +293,7 @@ func (model *workspaceModel) runEditorContextEdit(world *module.Content, ref str
 	}
 	model.updateActiveContent(value)
 	model.setEditorValueAndCaret(world, value, caret)
-	if ref == "editor-context-paste" {
+	if edit.Text != "" {
 		if area := world.Mut[engineui.Textarea](model.languageEditor().control); area != nil {
 			// Pasting preserves the viewport even when the new caret is outside it.
 			area.RestoreScroll(area.ScrollX, area.ScrollY)

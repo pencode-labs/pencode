@@ -10,7 +10,6 @@ import (
 	"github.com/onix-engine/onix/html/parse"
 	"github.com/onix-engine/onix/input"
 	uinode "github.com/onix-engine/onix/scene/node"
-	htmlui "github.com/onix-engine/onix/ui/html"
 	"github.com/pencode-labs/pencode/peb"
 )
 
@@ -123,7 +122,7 @@ func (d *pencodeCustomDocument) acceptGridChunk(view *peb.EditorView) error {
 			}
 			if source.copy && model.fontResources != nil {
 				if state, ok := model.fontResources.Resource[*input.State](); ok {
-					state.SetClipboardText(selection.text())
+					state.SetClipboardText(selection.text(), nil)
 				}
 			}
 		}
@@ -228,7 +227,7 @@ func (d *pencodeCustomDocument) applyGridData(data pencodeGridData) error {
 	}
 	// Template extent is also used on theme recompilation. Live extent overrides
 	// update with the same native component state as the newly loaded cells.
-	g.node.SetAttr("style", fmt.Sprintf("position:relative;width:%gpx;height:%gpx", g.columns.offset(g.columns.count), g.rows.offset(g.rows.count)))
+	g.updateExtent()
 	return nil
 }
 
@@ -238,13 +237,7 @@ func (s *pencodeExtensionTextSelection) copy(state *input.State) {
 		s.surface.document.requestGrid(true)
 		return
 	}
-	state.SetClipboardText(s.text())
-}
-
-func (g *pencodeVirtualGrid) renderExtent(target *htmlui.View) {
-	if g.remote != nil && g.remote.metadata {
-		target.Attr(g.ref, "style", g.node.AttrValue("style"))
-	}
+	state.SetClipboardText(s.text(), nil)
 }
 
 func isPencodeGridChunk(view *peb.EditorView) bool {

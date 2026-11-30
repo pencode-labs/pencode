@@ -309,7 +309,7 @@ func TestShortcutSettingsUIRecordsAndSwitchesProfiles(t *testing.T) {
 	field := m.fontResources.Mut[engineui.TextField](m.editor.control)
 	field.Anchor, field.Caret = 0, 2
 	clipboard := ""
-	state.SetClipboard(func(value string) bool { clipboard = value; return true }, func() (string, bool) { return clipboard, true })
+	state.SetClipboard(testClipboardWriter(&clipboard), func() (string, bool) { return clipboard, true })
 	m.settings.Bindings["editor-copy"] = pencodeBindingChord("Alt+C")
 	custom := keymapState(m.settings.Bindings["editor-copy"], runtime.GOOS)
 	if !m.editorClipboardShortcut(m.fontResources, custom, runtime.GOOS) || clipboard == "" {

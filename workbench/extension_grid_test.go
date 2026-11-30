@@ -28,8 +28,8 @@ func TestOfficeVirtualGridScrollSearchAndCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	payload := `{"rows":10000,"columns":200,"rowHeight":21,"columnWidth":64,"rowSizes":[[3,64],[5000,42]],"columnSizes":[[150,180]],"styles":["","text-align:center;vertical-align:middle;","white-space:pre-wrap;overflow-wrap:break-word;"],"cells":[[1,1,"repeat",0],[1,3,"alpha  beta",0],[2,2,"copy-end",0],[3,1,"wrapped words across lines",2],[5000,150,"中文🙂 far-target",1],[10000,200,"repeat",0]]}`
-	view := &peb.EditorView{HTML: `<section class="office-viewer"><header class="office-toolbar">Sheet</header><article class="office-content workbook" data-ref="office-content" data-pencode-selectable data-pencode-searchable data-pencode-preserve-whitespace><div class="sheet-grid" data-ref="grid" data-pencode-highlight-rows data-pencode-highlight-cells data-pencode-grid="` + html.EscapeString(payload) + `"></div></article></section>`, CSS: string(css)}
+	payload := `{"rows":10000,"columns":200,"rowHeight":21,"columnWidth":64,"rowSizes":[[5000,42],[10000,41]],"columnSizes":[[150,180]],"styles":["","text-align:center;vertical-align:middle;","white-space:pre-wrap;overflow-wrap:break-word;","vertical-align:bottom;"],"cells":[[1,1,"repeat",0],[1,3,"alpha  beta",0],[2,2,"copy-end",0],[3,1,"wrapped words across lines",2],[5000,150,"中文🙂 far-target",1],[10000,200,"repeat\nmiddle\nend",3]]}`
+	view := &peb.EditorView{HTML: `<section class="office-viewer"><header class="office-toolbar">Sheet</header><article class="office-content workbook" data-ref="office-content" data-pencode-selectable data-pencode-searchable data-pencode-preserve-whitespace><div class="sheet-grid" data-ref="grid" data-pencode-highlight-rows data-pencode-highlight-cells data-pencode-autofit-rows data-pencode-grid="` + html.EscapeString(payload) + `"></div></article></section>`, CSS: string(css)}
 	if err := doc.setView(view); err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestOfficeVirtualGridScrollSearchAndCopy(t *testing.T) {
 	}
 	verify()
 	var wrappedTop, wrappedBottom float32
-	// Wrapped text remains inside its saved row height.
+	// Fit the entire wrapped cell and move the next row below it.
 	for _, values := range w.Query2[scene.Text2D, scene.UIGlobalTransform]() {
 		if values.A.Ref().Value == "wrapped" {
 			wrappedTop = values.B.Ref().Matrix[13]
@@ -102,6 +102,9 @@ func TestOfficeVirtualGridScrollSearchAndCopy(t *testing.T) {
 	}
 	if wrappedBottom <= wrappedTop {
 		t.Fatal("explicit cell wrapping was lost")
+	}
+	if height := g.rows.offset(4) - g.rows.offset(3); height < 81 {
+		t.Fatalf("the wrapped row did not expand: %gpx", height)
 	}
 	if n := testing.AllocsPerRun(100, func() { m.syncCustomGrid(w) }); n != 0 {
 		t.Fatalf("stable grid allocated %g", n)
@@ -272,10 +275,27 @@ func TestOfficeVirtualGridScrollSearchAndCopy(t *testing.T) {
 	if len(m.findMatches) != 2 {
 		t.Fatalf("repeat matches: %v", m.findMatches)
 	}
-	if _, ok := w.HTMLNode(m.surface, cellID(10000, 200)); !ok {
-		t.Fatal("last row/column was not mounted")
+	lastCell, ok := w.HTMLNode(m.surface, cellID(10000, 200))
+	last, valid := lastCell.Bounds()
+	if !ok || !valid {
+		t.Fatal("last cell bounds are missing")
+	}
+	if last.Height < 61 || g.rows.offset(10001)-g.rows.offset(10000) != float64(last.Height) {
+		t.Fatalf("the last row must fit all three lines: %+v", last)
 	}
 	verify()
+	edge := w.Ref[scene.UIScroll](g.area)
+	if !edge.Horizontal || !edge.Vertical || !edge.ScrollbarOverlay || edge.ScrollbarSize <= 0 {
+		t.Fatalf("expected visible overlay scrollbars on both axes: %+v", edge)
+	}
+	gridNode, _ := w.HTMLNode(m.surface, g.id)
+	grid, _ := gridNode.Bounds()
+	if right := g.originX + (last.X - grid.X) + last.Width + edge.Position[0]; right > edge.ViewportSize[0]-edge.ScrollbarSize {
+		t.Errorf("vertical scrollbar covers the last column by %gpx", right-edge.ViewportSize[0]+edge.ScrollbarSize)
+	}
+	if bottom := g.originY + (last.Y - grid.Y) + last.Height + edge.Position[1]; bottom > edge.ViewportSize[1]-edge.ScrollbarSize {
+		t.Errorf("horizontal scrollbar covers the last row by %gpx", bottom-edge.ViewportSize[1]+edge.ScrollbarSize)
+	}
 	visible = false
 	for _, entity := range doc.find.text.quads {
 		if v, ok := w.Get[scene.Visibility](entity); ok && v.Visible {
@@ -302,7 +322,7 @@ func TestOfficeVirtualGridScrollSearchAndCopy(t *testing.T) {
 	step()
 	verify()
 	selection.selectAll()
-	if got := selection.text(); !strings.Contains(got, "中文🙂 far-target") || !strings.HasSuffix(got, "repeat") {
+	if got := selection.text(); !strings.Contains(got, "中文🙂 far-target") || !strings.HasSuffix(got, "repeat\nmiddle\nend") {
 		t.Fatal("select all omitted unmounted data")
 	}
 	// A theme/CSS refresh preserves data offsets; switching worksheets clears them.

@@ -360,7 +360,7 @@ func TestWebSocketConnectionDialog(t *testing.T) {
 			state.Enqueue(input.Event{Kind: input.EventKeyDown, Key: input.KeyDown})
 			state.Enqueue(input.Event{Kind: input.EventKeyUp, Key: input.KeyDown})
 			languageInteractionStep(t, app)
-			if !s.connection.webSocket {
+			if s.connection.kind != connectionWebSocket {
 				t.Fatal("connection type selector did not select WebSocket")
 			}
 			state.Enqueue(input.Event{Kind: input.EventKeyDown, Key: input.KeyEscape})
@@ -391,7 +391,7 @@ func TestWebSocketConnectionDialog(t *testing.T) {
 			editorContextClick(t, app, model, state, "connection-save")
 			profiles := connection.LoadProfiles(connection.ProfilePath())
 			if len(profiles) != 1 || profiles[0].WebSocket.Address != "ws://localhost:8080/ws" || profiles[0].WebSocket.Token != "saved-secret" || profiles[0].SSH != (remote.Target{}) {
-				t.Fatalf("direct connection form did not persist: %s; mode=%v address=%q", s.connection.message, s.connection.webSocket, s.connection.form.WebSocket.Address)
+				t.Fatalf("direct connection form did not persist: %s; mode=%v address=%q", s.connection.message, s.connection.kind, s.connection.form.WebSocket.Address)
 			}
 			if tc.screen == pencodeWorkspace && profiles[0].Name != profiles[0].WebSocket.Address {
 				t.Fatal("empty display name did not default to the service address")
@@ -404,7 +404,7 @@ func TestWebSocketConnectionDialog(t *testing.T) {
 			entity, ok = model.fontResources.HTMLControl(model.surface, "connection-type")
 			selector, mounted := model.fontResources.Get[htmlui.Control](entity)
 			if !ok || !mounted || selector.Selected != 1 {
-				t.Fatalf("editing WebSocket profile selected the wrong transport: selected=%d ok=%v mounted=%v form=%v mode=%v", selector.Selected, ok, mounted, s.connection.formOpen, s.connection.webSocket)
+				t.Fatalf("editing WebSocket profile selected the wrong transport: selected=%d ok=%v mounted=%v form=%v mode=%v", selector.Selected, ok, mounted, s.connection.formOpen, s.connection.kind)
 			}
 			link := &pencodeRemoteLink{profile: profiles[0]}
 			s.connection.links[profiles[0].Endpoint()] = link

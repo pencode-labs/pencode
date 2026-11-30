@@ -354,3 +354,39 @@ func TestInactiveProjectExtensionUpdatesStayWithTheirOwner(t *testing.T) {
 		t.Fatal("background close affected the wrong tab")
 	}
 }
+
+func TestCodexConversationTabStaysInItsProject(t *testing.T) {
+	app, m, _, _ := languageInteractionFixture(t)
+	first := m.activeProjectState()
+	second := &pencodeProject{Path: t.TempDir(), Name: "Second"}
+	m.projects = append(m.projects, second)
+	results := make(chan extensions.ActionResult, 1)
+	m.actions.sessions = map[string]*extensions.ActionSession{"codex": {Results: results}}
+	show := func(title string, busy, unread bool) {
+		t.Helper()
+		results <- extensions.ActionResult{UI: &peb.UI{ID: "composer", Kind: peb.EditorTab, Title: title, Busy: busy, Unread: unread,
+			View: &peb.EditorView{HTML: "<p>Reply</p>"}}}
+		languageInteractionStep(t, app)
+	}
+	show("First conversation", true, false)
+	chat := m.actions.ui.editor
+	tabID := "file-tab-close:" + chat.rootID
+	editorContextBounds(t, m, tabID)
+	m.activateProject(second)
+	markPencodeRootDirtyByModel(m.fontResources, m)
+	languageInteractionStep(t, app)
+	if _, mounted := m.fontResources.HTMLNode(m.surface, tabID); mounted {
+		t.Fatal("switching projects left the first conversation's tab visible")
+	}
+	show("Completed conversation", false, true)
+	if _, mounted := m.fontResources.HTMLNode(m.surface, tabID); mounted || m.activeProjectState() != second || m.actions.ui.editor != nil {
+		t.Fatal("a background conversation update surfaced in the active project")
+	}
+	m.activateProject(first)
+	markPencodeRootDirtyByModel(m.fontResources, m)
+	languageInteractionStep(t, app)
+	editorContextBounds(t, m, tabID)
+	if m.actions.ui.editor != chat || chat.ui.Title != "Completed conversation" || chat.ui.Busy || !chat.ui.Unread {
+		t.Fatal("switching back lost the original conversation or its background update")
+	}
+}

@@ -1,4 +1,4 @@
-// pencode-release uses Onix's resource compiler and desktop packager.
+// pencode-release packages desktop and browser builds using Onix.
 package main
 
 import (
@@ -21,8 +21,13 @@ func main() {
 	systemproxy.Configure()
 	output := flag.String("output", "dist", "Distribution directory")
 	version := flag.String("version", "dev", "Release version or tag")
+	web := flag.Bool("web", false, "Build a browser WebAssembly package")
 	flag.Parse()
-	if err := release(*output, *version); err != nil {
+	build := release
+	if *web {
+		build = releaseWeb
+	}
+	if err := build(*output, *version); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -81,6 +86,10 @@ func release(output, version string) error {
 	if err := os.Rename(built, destination); err != nil {
 		return err
 	}
+	return finishRelease(destination)
+}
+
+func finishRelease(destination string) error {
 	file, err := os.Open(destination)
 	if err != nil {
 		return err
@@ -90,7 +99,7 @@ func release(output, version string) error {
 	if err := errors.Join(err, file.Close()); err != nil {
 		return err
 	}
-	if err := os.WriteFile(destination+".sha256", fmt.Appendf(nil, "%x  %s\n", digest.Sum(nil), name), 0o644); err != nil {
+	if err := os.WriteFile(destination+".sha256", fmt.Appendf(nil, "%x  %s\n", digest.Sum(nil), filepath.Base(destination)), 0o644); err != nil {
 		return err
 	}
 	fmt.Println(destination)

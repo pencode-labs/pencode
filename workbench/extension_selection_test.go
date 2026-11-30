@@ -83,7 +83,7 @@ end</code></pre></div>`,
 		return 0, 0, 0
 	}
 	var copied string
-	state.SetClipboard(func(value string) bool { copied = value; return true }, nil)
+	state.SetClipboard(testClipboardWriter(&copied), nil)
 	copyRange := func(x, y, endX, endY float64, want string) {
 		t.Helper()
 		selection := &m.actions.ui.selection
@@ -151,7 +151,7 @@ func TestExtensionSelectionWrappedTable(t *testing.T) {
 	}
 	selection := &m.actions.ui.selection
 	var copied string
-	state.SetClipboard(func(value string) bool { copied = value; return true }, nil)
+	state.SetClipboard(testClipboardWriter(&copied), nil)
 	point := func(label string, caret int) (float64, float64) {
 		t.Helper()
 		for _, values := range w.Query2[scene.Text2D, scene.UIGlobalTransform]() {
@@ -268,7 +268,7 @@ func TestExtensionTranscriptSelection(t *testing.T) {
 	}
 	selection := &m.actions.ui.selection
 	var copied string
-	state.SetClipboard(func(value string) bool { copied = value; return true }, nil)
+	state.SetClipboard(testClipboardWriter(&copied), nil)
 	point := func(label string, caret int) (float64, float64) {
 		t.Helper()
 		for _, values := range w.Query2[scene.Text2D, scene.UIGlobalTransform]() {
@@ -436,7 +436,7 @@ func TestExtensionSelectionDuringTranscriptUpdates(t *testing.T) {
 	show("status", upper, "lower-original")
 	selection := &m.actions.ui.selection
 	var copied string
-	state.SetClipboard(func(value string) bool { copied = value; return true }, nil)
+	state.SetClipboard(testClipboardWriter(&copied), nil)
 	copySelection := func(want string) {
 		t.Helper()
 		primary := input.KeyLeftControl
@@ -570,11 +570,13 @@ func TestExtensionTranscriptButtonClicksDoNotSelectText(t *testing.T) {
 		languageInteractionStep(t, app)
 	}
 	clicks := 0
-	state.SetClipboard(func(value string) bool {
+	state.SetClipboard(func(value string, complete func(bool)) {
 		if value == "clicked" {
 			clicks++
 		}
-		return true
+		if complete != nil {
+			complete(true)
+		}
 	}, nil)
 	selection := &m.actions.ui.selection
 	for click := range 2 {
@@ -620,7 +622,7 @@ func TestExtensionHistoricalSelectionIgnoresClippedToolOutput(t *testing.T) {
 		return 0, 0
 	}
 	var copied string
-	state.SetClipboard(func(value string) bool { copied = value; return true }, nil)
+	state.SetClipboard(testClipboardWriter(&copied), nil)
 	for _, label := range []string{"Historical", "Running"} {
 		selection.lastClick = selection.lastClick.Add(-1e9)
 		x, y := point(label, 0)
@@ -762,7 +764,7 @@ func checkCodexDragSelection(t *testing.T, messages string, ranges ...codexDragR
 		return float64(transform.Matrix[12] + x*transform.Matrix[0]), float64(transform.Matrix[13] + (y+height*.5)*transform.Matrix[5])
 	}
 	var copied string
-	state.SetClipboard(func(value string) bool { copied = value; return true }, nil)
+	state.SetClipboard(testClipboardWriter(&copied), nil)
 	for _, test := range ranges {
 		bounds := editorContextBounds(t, m, "pencode-extension-selection-"+test.ref)
 		expected := make(map[ecs.Entity]bool)

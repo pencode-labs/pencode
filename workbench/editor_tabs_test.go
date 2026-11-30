@@ -81,7 +81,7 @@ func TestExtensionAndFileTabsFollowOpenOrder(t *testing.T) {
 	}
 }
 
-func TestClosingExtensionSelectsLooseFileInOpenOrder(t *testing.T) {
+func TestClosingExtensionSelectsFileInTheSameWorkspace(t *testing.T) {
 	s, m := externalTestSession(t)
 	open := func() *pencodeProject {
 		root := t.TempDir()
@@ -96,14 +96,17 @@ func TestClosingExtensionSelectsLooseFileInOpenOrder(t *testing.T) {
 	}
 	tool := m.actions.ui.editor
 	second := open()
+	if got := slices.Collect(m.editorTabs()); !slices.Equal(got, []pencodeEditorTab{{project: second, path: "same.txt"}}) {
+		t.Fatalf("second workspace showed another workspace's tabs: %v", got)
+	}
 	m.activateProject(first)
-	want := []pencodeEditorTab{{project: first, path: "same.txt"}, {surface: tool}, {project: second, path: "same.txt"}}
+	want := []pencodeEditorTab{{project: first, path: "same.txt"}, {surface: tool}}
 	if got := slices.Collect(m.editorTabs()); !slices.Equal(got, want) {
-		t.Fatalf("wrong file and extension order across directories: %v", got)
+		t.Fatalf("wrong file and extension order: %v", got)
 	}
 	m.closeExtensionSurface(tool, "button", true)
-	if m.activeProjectState() != second || m.activeFile() != second.Files["same.txt"] || len(m.projectActions(first).ui.surfaces) != 0 {
-		t.Fatal("closing the extension should remove it from its project and select the neighboring loose file")
+	if m.activeProjectState() != first || m.activeFile() != first.Files["same.txt"] || len(m.projectActions(first).ui.surfaces) != 0 {
+		t.Fatal("closing the extension should select the neighboring file in the current workspace")
 	}
 }
 
@@ -146,7 +149,7 @@ func TestTabContextAllEditorKinds(t *testing.T) {
 	}
 	surface := m.actions.ui.editor
 	clipboard := ""
-	state.SetClipboard(func(value string) bool { clipboard = value; return true }, func() (string, bool) { return clipboard, true })
+	state.SetClipboard(testClipboardWriter(&clipboard), func() (string, bool) { return clipboard, true })
 	for _, zoom := range []int{100, 150, 70} {
 		m.settings.Zoom = zoom
 		for _, tab := range s.Tabs {

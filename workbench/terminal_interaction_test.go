@@ -305,7 +305,7 @@ func TestPencodeTerminalScrollSelection(t *testing.T) {
 				t.Fatalf("edge selection lost history: %q", selected)
 			}
 			var copied string
-			state.SetClipboard(func(value string) bool { copied = value; return true }, nil)
+			state.SetClipboard(testClipboardWriter(&copied), nil)
 			model.terminalAction(state, "terminal-copy", selected)
 			if copied != selected {
 				t.Fatal("copy lost off-screen rows")

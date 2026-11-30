@@ -1,4 +1,4 @@
-name: Release desktop installers and servers
+name: Release desktop, server, and browser builds
 
 on:
   push:
@@ -6,6 +6,7 @@ on:
     tags: ['v*']
     paths:
       - '.github/workflows/release.yml'
+      - 'Makefile'
       - 'cmd/pencode-release/**'
       - 'cmd/pencode-build-servers/**'
       - 'cmd/pencode-server/**'
@@ -26,6 +27,7 @@ env:
   CGO_ENABLED: '1'
   # Hosted Windows images may define VCPKG_ROOT. Pencode needs no codec libraries.
   VCPKG_ROOT: ''
+  ONIX_REF: ${{ vars.ONIX_REF || '5e509cabbd8c371045299fad78a55b769222ab42' }}
   RELEASE_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || format('dev-{0}', github.sha) }}
 
 jobs:
@@ -50,12 +52,11 @@ jobs:
         with:
           path: pencode
           persist-credentials: false
-      # Match the ../onix replacement in go.mod. Pin ONIX_REF to a compatible
-      # engine commit/tag in repository variables for reproducible releases.
+      # Match the ../onix replacement in go.mod.
       - uses: actions/checkout@v4
         with:
           repository: onix-engine/onix
-          ref: ${{ vars.ONIX_REF || 'main' }}
+          ref: ${{ env.ONIX_REF }}
           path: onix
           persist-credentials: false
       - uses: actions/setup-go@v5
@@ -147,9 +148,47 @@ jobs:
             pencode/dist/pencode-*.sha256
           if-no-files-found: error
 
+  browser:
+    name: Browser / WebAssembly
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: pencode
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: pencode
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: onix-engine/onix
+          ref: ${{ env.ONIX_REF }}
+          path: onix
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: pencode/go.mod
+          cache-dependency-path: pencode/go.sum
+      - name: Install browser build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends brotli libx11-dev libxext-dev libxrender-dev libxi-dev libwayland-dev libxkbcommon-dev libgl1-mesa-dev
+      - name: Build and verify browser distribution
+        run: |
+          make release-wasm VERSION="$RELEASE_VERSION"
+          cd dist
+          sha256sum --check pencode-*-web-wasm.zip.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pencode-web-wasm
+          path: |
+            pencode/dist/pencode-*-web-wasm.zip
+            pencode/dist/pencode-*-web-wasm.zip.sha256
+          if-no-files-found: error
+
   publish:
     if: github.ref_type == 'tag'
-    needs: build
+    needs: [build, browser]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -172,8 +211,8 @@ jobs:
           while read -r digest name; do
             assets+=("$name")
           done < SHA256SUMS
-          if [[ "${#assets[@]}" != 12 ]]; then
-            echo 'Expected six desktop installers and six standalone servers' >&2
+          if [[ "${#assets[@]}" != 13 ]]; then
+            echo 'Expected six desktop installers, six standalone servers, and one browser ZIP' >&2
             exit 1
           fi
           if gh release view "$RELEASE_VERSION" >/dev/null 2>&1; then

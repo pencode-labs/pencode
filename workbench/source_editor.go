@@ -236,7 +236,7 @@ func (a *workspaceModel) renderSourcePrompt(b *sourceVNodeView) {
 	} else {
 		b.text("h2", "title", "Confirm Git Operation", "id", "sc-prompt-title")
 		picker := s.promptBranches()
-		message := "Execute " + s.Prompt + "?"
+		var message string
 		switch s.Prompt {
 		case "merge", "rebase":
 			if branch, ok := picker.branch(s.PromptHash); ok {
@@ -259,10 +259,15 @@ func (a *workspaceModel) renderSourcePrompt(b *sourceVNodeView) {
 			}
 		case "delete-branch":
 			if branch, ok := picker.branch(s.PromptHash); ok {
-				message = a.tr("删除本地分支 “") + branch.Name + a.tr("”？未合并的分支会由 Git 拒绝删除。")
 				if branch.Remote {
 					message = a.tr("从远程仓库删除分支 “") + branch.Name + a.tr("”？此操作会影响其他协作者，本地分支将保留。")
+				} else {
+					message = fmt.Sprintf(a.tr("删除本地分支 “%s”？"), branch.Name)
 				}
+			}
+		case "force-delete-branch":
+			if branch, ok := picker.branch(s.PromptHash); ok {
+				message = fmt.Sprintf(a.tr("本地分支 “%s” 尚未完全合并。强制删除可能使未合并的提交无法找回。"), branch.Name)
 			}
 		case "discard-tabs":
 			message = a.tr("丢弃所选标签页尚未保存的比较或合并编辑内容并关闭？")
@@ -294,22 +299,29 @@ func (a *workspaceModel) renderSourcePrompt(b *sourceVNodeView) {
 		case "pull":
 			message = a.tr("从远程拉取并仅以 fast-forward 方式更新当前分支？")
 		}
+		if message == "" {
+			message = "Execute " + s.Prompt + "?"
+		}
 		b.text("p", "message", message, "id", "sc-prompt-message", "class", "pencode-close-message")
+		deleting := s.Prompt == "delete-branch" || s.Prompt == "force-delete-branch"
 		if s.Prompt == "discard-file" || s.Prompt == "discard-folder" {
 			b.text("code", "path", s.PromptHash)
-		} else if s.Prompt != "delete-branch" && s.Prompt != "rename-branch" && len(s.PromptHash) >= 40 {
+		} else if !deleting && s.Prompt != "rename-branch" && len(s.PromptHash) >= 40 {
 			b.text("code", "hash", s.PromptHash)
 		}
 		if s.Prompt == "branch" || s.Prompt == "tag" || s.Prompt == "rename-branch" {
 			b.input("sc-prompt-value", "Name", s.PromptValue)
 		}
 		b.open("div", "actions", "class", "pencode-close-actions")
-		b.button("sc-prompt-cancel", "Cancel")
-		confirmClass := "pencode-close-save"
-		if s.Prompt == "delete-branch" {
-			confirmClass = "danger"
+		cancelLabel, confirmLabel, confirmClass := "Cancel", "Confirm", "pencode-close-save"
+		if deleting {
+			cancelLabel, confirmClass = a.tr("取消"), "danger"
 		}
-		b.button("sc-prompt-confirm", "Confirm", "class", confirmClass)
+		if s.Prompt == "force-delete-branch" {
+			confirmLabel = a.tr("强制删除")
+		}
+		b.button("sc-prompt-cancel", cancelLabel)
+		b.button("sc-prompt-confirm", confirmLabel, "class", confirmClass)
 		b.close()
 	}
 	b.close()

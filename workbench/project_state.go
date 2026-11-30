@@ -10,7 +10,7 @@ import (
 	"slices"
 
 	"github.com/onix-engine/onix/scene"
-	"github.com/pencode-labs/pencode/internal/windowstate"
+	"github.com/pencode-labs/pencode/internal/localstate"
 )
 
 // Session metadata contains no document contents or running process state.
@@ -125,7 +125,11 @@ func (m *workspaceModel) captureProjectState(p *pencodeProject) pencodeProjectSt
 }
 
 func writeProjectState(name string, state *pencodeProjectState) error {
-	return windowstate.Write(name, state)
+	data, err := json.Marshal(state)
+	if err != nil {
+		return err
+	}
+	return localstate.Write(name, data)
 }
 
 func (m *workspaceModel) restoreProjectState(p *pencodeProject) {
@@ -133,7 +137,7 @@ func (m *workspaceModel) restoreProjectState(p *pencodeProject) {
 	if file == "" {
 		return
 	}
-	data, err := os.ReadFile(file)
+	data, err := localstate.Read(file)
 	if os.IsNotExist(err) {
 		return
 	}

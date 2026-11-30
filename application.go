@@ -1,3 +1,5 @@
+//go:build !js
+
 package main
 
 import (
@@ -16,6 +18,7 @@ import (
 	"github.com/pencode-labs/pencode/connection"
 	"github.com/pencode-labs/pencode/internal/desktopopen"
 	"github.com/pencode-labs/pencode/internal/profiling"
+	"github.com/pencode-labs/pencode/internal/remotelisten"
 	"github.com/pencode-labs/pencode/internal/windowstate"
 	"github.com/pencode-labs/pencode/remote"
 	"github.com/pencode-labs/pencode/transport"
@@ -47,6 +50,7 @@ type pencodeApplication struct {
 	wakeWindow                  atomic.Pointer[onix.App]
 	plan                        *project.ProjectPlan
 	recorder                    *profiling.Recorder
+	remoteListeners             *remotelisten.Controller
 	windows                     []*pencodeEditorWindow
 	pending                     []pencodeWindowRequest
 	executable, serverDirectory string
@@ -186,6 +190,7 @@ func (a *pencodeApplication) open(request pencodeWindowRequest) (others []string
 		return nil, err
 	}
 	session.SetWindowOpener(a.queueWindow)
+	session.SetRemoteListeners(a.remoteListeners)
 	session.SetProjectActivator(a.activateProject)
 	session.OpenPaths(request.Paths...)
 	dialer := connection.DefaultDialer(a.executable, session.Output.Channel(remote.OutputChannelName))
@@ -195,37 +200,16 @@ func (a *pencodeApplication) open(request pencodeWindowRequest) (others []string
 		dialer.SSH.ServerDirectory = a.serverDirectory
 	}
 	session.ConfigureConnection(dialer.Dial, request.Profile)
-	registry, err := OnixRegistry()
-	if err != nil {
-		return nil, err
-	}
-	if err := session.Register(&registry); err != nil {
-		return nil, err
-	}
 	if width, height := session.RestoredWindowSize(); width > 0 && height > 0 {
 		app.SetInitialWindowSize(width, height)
 	}
 	app.AddInputHandler(input.PhaseGlobal, session.HandleFileDrop)
-	app.SetRenderMode(onix.RenderOnDemand)
-	app.SetIdleEnabled(true)
-	if err := OnixInstallSystems(app); err != nil {
-		return nil, err
-	}
-	if err := app.AddSystem(onix.StagePreUpdate, session.ProjectTabDragSystem()); err != nil {
-		return nil, err
-	}
-	if err := app.AddSystems(onix.StagePostUpdate, session.ScrollSystem(), session.LayoutSystem()); err != nil {
-		return nil, err
-	}
 	if a.recorder != nil {
 		if err := app.AddSystems(onix.StageRender, session.ProfilingSystem(a.recorder)); err != nil {
 			return nil, err
 		}
 	}
-	if err := OnixOpenWindow(app, a.plan.Spec, a.source); err != nil {
-		return nil, err
-	}
-	if _, err := app.LoadModules[OnixContentProfile](a.plan, registry, OnixModuleOptions(a.source)); err != nil {
+	if err := loadWorkbench(app, session, a.plan, a.source); err != nil {
 		return nil, err
 	}
 	w := &pencodeEditorWindow{app: app, session: session}

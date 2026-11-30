@@ -8,15 +8,33 @@
 
 [主页](https://pencode-labs.github.io/) · [下载](https://github.com/pencode-labs/pencode/releases)
 
-![Pencode 在 Linux 上运行，展示 Go 源码、项目文件树和内置终端](docs/images/pencode-workbench.png)
+[运行平台](#运行平台) · [性能](#性能) · [功能](#功能) · [开发环境](#开发环境) · [架构](#架构) · [扩展](#扩展) · [参与贡献](#参与贡献)
+
+## 运行平台
+
+| Windows | macOS | Linux | 浏览器 |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/images/platforms/windows.svg" width="32" height="32" alt=""> | <img src="docs/images/platforms/macos.svg" width="32" height="32" alt=""> | <img src="docs/images/platforms/linux.png" width="32" height="32" alt=""> | <img src="docs/images/platforms/browser.svg" width="32" height="32" alt=""> |
+
+桌面版为 Windows、macOS 和 Linux 提供 x86-64 与 ARM64 安装包，Linux 使用 `.deb` 格式。浏览器版使用 WebAssembly 和 WebGL 2，通过 WebSocket 连接 Pencode 工作区服务器。[构建与部署说明](#开发环境)
+
+## 性能
+
+内存测试在配备 M4 芯片和 16 GB 内存的 Mac mini 上进行。两款编辑器打开同一个项目和同一个文件。
+
+| 内存占用 | 安装包大小 |
+| --- | --- |
+| <img src="docs/images/memory-usage.zh-CN.svg" width="440" height="214" alt="Zed 与 Pencode 的内存占用对比，单位为 MB。启动后空闲分别为 106 和 75，打开项目峰值为 200 和 155，打开项目后空闲为 148 和 106，打开文件时为 168 和 135，打开文件后空闲为 148 和 122。"> | <img src="docs/images/installer-size.svg" width="254" height="214" alt="安装包大小，Pencode 为 13 MB，Zed 为 84 MB。"> |
+
+## 工作台
+
+![Pencode 在 macOS 上展示 Go 源码及使用 Material Icons 的项目文件树](docs/images/pencode-workbench.png)
 
 Pencode 将代码编辑、语言工具、终端、Git 和原生进程扩展整合到同一个工作台。客户端／服务端架构让界面留在本机，文件操作和开发工具则在项目所在的设备上执行。
 
-**项目状态：早期开发。** Pencode 正从 Onix 仓库迁移为独立项目。源码已包含下述功能，并使用 Onix 公开的 HTML API。构建前请先阅读[开发环境](#开发环境)。
+源码已包含下述功能，并使用 Onix 公开的 HTML API。构建前请先阅读[开发环境](#开发环境)。
 
 界面语言：在「**设置 → 外观 → 界面语言**」中即时切换中文、英语、日语、韩语、德语、法语和西班牙语；支持通过扩展添加 JSON 语言包。缺失翻译回退到英文，参见[语言包开发文档](docs/localization.zh-CN.md)。
-
-[功能](#功能) · [开发环境](#开发环境) · [架构](#架构) · [扩展](#扩展) · [参与贡献](#参与贡献)
 
 ## 功能
 
@@ -91,7 +109,9 @@ make run
 
 可使用 `pencode [--] <文件或目录> ...` 打开本地文件或文件夹。单文件以父目录作为工作区，直接打开为固定的可编辑标签页；同一目录的多个文件共用工作区。本地路径不能与远程连接参数同时使用。也可以将文件或文件夹拖到启动页或编辑器中打开，重复打开会保留标签页中的未保存内容；在远程会话中拖入本地文件会另开本地窗口。原生安装包会将 Pencode 注册到 Windows、macOS、Linux 的“打开方式”中，并保留现有默认应用。macOS 支持 Finder 在首次启动和程序已运行时发送的文档打开事件。
 
-推送 `v*` tag 会触发[发布工作流](.github/workflows/release.yml)，分别构建 Linux、Windows、macOS 的 amd64 和 arm64 版本，校验后将六个原生安装包、六个独立服务端程序及 `SHA256SUMS` 上传到 GitHub Release。服务端附件名为 `pencode-server-<版本>-<系统>-<架构>`（Windows 附带 `.exe`），使用 `CGO_ENABLED=0` 编译，可单独下载并部署到远程主机。发布前请将仓库的 Actions 变量 `ONIX_REF` 设置为兼容的 Onix commit 或 tag，默认使用 `main`。手动运行工作流或在 `main` 上修改发布相关文件时，只生成可下载的构建产物，不创建 Release。构建依赖 Onix 文档列出的原生开发库；Windows 使用 MinGW-w64（LLVM MinGW 支持 arm64）。macOS 应用使用临时签名，尚未配置 Developer ID 签名和公证。
+推送 `v*` tag 会触发[发布工作流](.github/workflows/release.yml)，分别构建 Linux、Windows、macOS 的 amd64 和 arm64 版本，校验后将六个原生安装包、六个独立服务端程序、浏览器 WASM ZIP 及 `SHA256SUMS` 上传到 GitHub Release。服务端附件名为 `pencode-server-<版本>-<系统>-<架构>`（Windows 附带 `.exe`），使用 `CGO_ENABLED=0` 编译，可单独下载并部署到远程主机。工作流固定使用兼容的 Onix 提交，可通过仓库的 Actions 变量 `ONIX_REF` 覆盖。手动运行工作流或在 `main` 上修改发布相关文件时，只生成可下载的构建产物，不创建 Release。构建依赖 Onix 文档列出的原生开发库；Windows 使用 MinGW-w64（LLVM MinGW 支持 arm64）。macOS 应用使用临时签名，尚未配置 Developer ID 签名和公证。
+
+安装 `brotli` 和当前主机的编译依赖后，运行 `make release-wasm VERSION=v0.1.0` 构建浏览器版本。GitHub Actions 发布工作流使用同一命令，并发布 `pencode-<版本>-web-wasm.zip`。ZIP 和 SHA-256 文件默认输出到 `dist/`。ZIP 包含 `index.html`、配套的 Go 运行时、WASM、Onix 资源和 Noto Sans Mono CJK SC 字体及其许可证。解包后通过 HTTP 或 HTTPS 托管整个目录，并为 `.wasm` 使用 `application/wasm`。浏览器从同一站点加载字体，无需字体授权或访问外网。本地预览可运行 `python3 -m http.server 8000 --bind 127.0.0.1 --directory dist/web`，再访问 `http://127.0.0.1:8000/`。
 
 设置 → 关于通过一个按钮完成更新操作：初始显示“检查更新”，发现新版本后变为“下载更新”，下载并校验完成后变为“安装并重启”。程序读取 GitHub tag 对应的 Release，按本机系统与架构选择原生安装包，校验 SHA-256 后暂存到临时目录。重启沿用未保存文件确认流程；编辑器退出后，由辅助进程运行系统安装程序并重新启动 Pencode，取消安装或安装失败时也会尝试启动已安装的编辑器。Windows 更新沿用原安装路径；macOS 打开 Installer；Debian/Ubuntu 通过 `pkexec` 与 `apt-get` 请求系统授权安装。软件注册和卸载信息由原生安装程序维护。正式版跳过预发行版。更新检测要求安装目录中包含 `pencode-version`；现有压缩包发行版需手动安装一次新版安装包以切换更新流程。
 
@@ -101,9 +121,13 @@ WebSocket 直连时，先在远端启动服务：
 pencode-server --listen 0.0.0.0:8080 --token 'your-secret-token'
 ```
 
-然后在「远程管理 → 添加」选择「WebSocket 直连」，填写 `ws://服务器地址:8080/ws` 和相同的 token（显示名称可选）。保存后从连接菜单连接，再选择远程项目目录。连接配置和 token 保存在本机用户配置目录的 `pencode/resources/connection.json`（文件权限为 `0600`）。客户端也支持通过 TLS 反向代理提供的 `wss://` 地址。
+然后在「远程管理 → 添加」选择「WebSocket 直连」，填写 `ws://服务器地址:8080/ws` 和相同的 token（显示名称可选）。保存后从连接菜单连接，再选择远程项目目录。客户端也支持通过 TLS 反向代理提供的 `wss://` 地址。
 
-`--listen` 模式必须指定非空 token，通过 HTTP `Authorization: Bearer` 请求头校验；不指定 `--listen` 时继续使用标准输入输出。`ws://` 为明文传输，跨公网使用时应通过 TLS 反向代理提供 `wss://`。
+桌面端使用 AES-256-GCM 加密保存的 WebSocket 和 TCP 令牌。每个用户的密钥单独保存在用户配置目录的 `pencode/credentials/` 中。加密覆盖连接配置、最近项目、窗口恢复和桌面监听令牌。Pencode 读取旧记录时会迁移其中的明文令牌。
+
+`--listen` 模式必须指定非空 token。桌面端通过 HTTP `Authorization: Bearer` 请求头提交。浏览器版需要支持浏览器认证的新版 `pencode-server`，由它通过 WebSocket 子协议校验令牌，并支持跨源连接。使用反向代理时需转发 WebSocket Upgrade 和 `Sec-WebSocket-Protocol` 请求头。通过 HTTPS 打开编辑器时，请连接 `wss://` 地址。省略 `--listen` 时，服务端使用标准输入输出。
+
+浏览器版通过 Onix 的 IndexedDB 虚拟文件系统按站点来源保存编辑器设置、最近项目、项目状态和加密后的连接配置。首次保存连接时设置口令，重新打开页面后需输入口令解锁。Pencode 使用 PBKDF2 从口令派生 AES-256-GCM 密钥，普通 HTTP 页面也能保存和解锁。
 
 正式版本可在 **设置 → 关于 → pprof 模式** 中开启记录，重启后生效；开发版本默认开启。持续记录 CPU、Go 堆、进程／系统内存与可用的 GPU 指标，保存到 `~/.pencode/profiles/`。使用 `PENCODE_DEBUG=0` 关闭，或用 `PENCODE_PROFILE_DIR` 指定目录。采样、留存和 pprof 分析方法见[持续性能记录](docs/profiling.zh-CN.md)。
 
@@ -199,5 +223,7 @@ JavaScript 入口按 `.js`、`.mjs`、`.cjs` 后缀识别，自动使用工作�
 ## 许可证与致谢
 
 Pencode 使用 [MIT 许可证](LICENSE)。
+
+桌面平台标志来自 Devicon。[Devicon 许可证](docs/images/platforms/LICENSE-DEVICON.txt)
 
 项目基于 Onix、[textmate-go](https://github.com/eugenioenko/textmate-go) 等 Go 库构建。TextMate grammar 的第三方声明随 Onix 语法资源一起嵌入。随仓库分发的第三方资源保留各自许可证，包括 [Codicons](resources/icons/CODICONS-LICENSE.txt)、[Lucide](resources/icons/LUCIDE-LICENSE.txt)、[Symbols Nerd Font Mono](workbench/fonts/NERD-FONTS-LICENSE.txt) 和 [Material 文件图标](extensions/material-icons/resources/LICENSE.txt)。再分发这些资源时，请保留对应声明。

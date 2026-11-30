@@ -69,7 +69,7 @@
       <label for="connection-host">主机名</label><input id="connection-host" data-ref="connection-host" type="text" placeholder="host.com 或 user@host.com" autocomplete="off" spellcheck="false">
       <label for="connection-port">SSH 端口（可选）</label><input id="connection-port" data-ref="connection-port" type="text" inputmode="numeric" placeholder="使用 SSH config">
       </div>
-      <div data-ref="connection-websocket-fields" class="pencode-connection-fields" hidden>
+      <div data-ref="connection-direct-fields" class="pencode-connection-fields" hidden>
         <label for="connection-address">服务地址</label><input id="connection-address" data-ref="connection-address" type="text" placeholder="ws://host.com:8080/ws" autocomplete="off" spellcheck="false">
         <label for="connection-token">Token</label><input id="connection-token" data-ref="connection-token" type="password" autocomplete="off" spellcheck="false">
       </div>
@@ -138,6 +138,7 @@
         <button id="settings-extensions-nav" data-ref="settings-extensions-nav" class="pencode-settings-nav-item" type="button" aria-expanded="false" aria-controls="settings-extension-list"><img data-ref="settings-extensions-toggle" class="pencode-settings-toggle" src="icons/chevron-right.svg" alt="">扩展</button>
         <div id="settings-extension-list" data-ref="settings-extension-list"></div>
         <button id="settings-storage-nav" data-ref="settings-storage-nav" class="pencode-settings-nav-item" type="button">磁盘占用</button>
+        <button id="settings-remote-nav" data-ref="settings-remote-nav" class="pencode-settings-nav-item" type="button">远程</button>
         <button id="settings-about-nav" data-ref="settings-about-nav" class="pencode-settings-nav-item" type="button">关于</button>
       </nav>
       <div id="settings-main" class="pencode-settings-main">
@@ -203,6 +204,29 @@
         <section id="settings-language-servers-pane" data-ref="settings-language-servers-pane" hidden>
           <div data-ref="language-tools-feedback" role="status" aria-live="polite"></div>
           <div data-ref="language-list" class="pencode-language-list"></div>
+        </section>
+        <section id="settings-remote-pane" data-ref="settings-remote-pane" aria-label="远程" hidden>
+          <p class="pencode-setting-description">在本机接收远程工作区连接。按 Enter 或离开输入框时自动保存端口。</p>
+          <p data-ref="remote-listeners-load-error" class="pencode-settings-feedback" role="status" hidden></p>
+          <div class="pencode-settings-row">
+            <div class="pencode-setting-copy"><label for="remote-websocket-port">WebSocket 端口</label><p data-ref="remote-websocket-status" class="pencode-setting-description" role="status"></p></div>
+            <div class="pencode-storage-actions">
+              <input id="remote-websocket-port" data-ref="remote-websocket-port" class="pencode-setting-input pencode-listener-port" type="text" inputmode="numeric" autocomplete="off">
+              <span class="pencode-setting-switch"><input id="remote-websocket-enabled" data-ref="remote-websocket-enabled" type="checkbox" role="switch" aria-label="启用 WebSocket 监听"><span class="pencode-setting-switch-thumb" aria-hidden="true"></span></span>
+            </div>
+          </div>
+          <div class="pencode-settings-row">
+            <div class="pencode-setting-copy"><label for="remote-tcp-port">TCP 端口</label><p data-ref="remote-tcp-status" class="pencode-setting-description" role="status"></p></div>
+            <div class="pencode-storage-actions">
+              <input id="remote-tcp-port" data-ref="remote-tcp-port" class="pencode-setting-input pencode-listener-port" type="text" inputmode="numeric" autocomplete="off">
+              <span class="pencode-setting-switch"><input id="remote-tcp-enabled" data-ref="remote-tcp-enabled" type="checkbox" role="switch" aria-label="启用 TCP 监听"><span class="pencode-setting-switch-thumb" aria-hidden="true"></span></span>
+            </div>
+          </div>
+          <div class="pencode-settings-row">
+            <button id="remote-listeners-copy-token" data-ref="remote-listeners-copy-token" class="pencode-settings-reset" type="button" disabled>复制连接 Token</button>
+            <button id="remote-listeners-save" data-ref="remote-listeners-save" class="pencode-settings-reset" type="button">保存</button>
+          </div>
+          <p data-ref="remote-listeners-notice" class="pencode-setting-description" role="status" hidden></p>
         </section>
         <section id="settings-storage-pane" data-ref="settings-storage-pane" aria-label="磁盘占用" hidden>
           <div class="pencode-settings-row"><span data-ref="storage-host"></span><button id="storage-refresh" data-ref="storage-refresh" class="pencode-settings-reset" type="button">重新统计</button></div>

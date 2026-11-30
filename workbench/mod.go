@@ -242,18 +242,14 @@ func (m *Mod) Update(c *module.Context, _ module.Tick) error {
 		}
 		markPencodeRootDirtyByModel(c.Content(), m.model)
 	}
-	ctx := module.ContentSystemContext{World: c.Content()}
-	if err := updatePencodeShortcuts(&ctx, m.model); err != nil {
-		return err
-	}
+	content := c.Content()
+	updatePencodeShortcuts(content, m.model)
 	if m.screen == pencodeLauncher {
 		return nil
 	}
-	if err := updatePencodeHighlight(&ctx, m.model); err != nil {
-		return err
-	}
-	m.model.editor.syncText(c.Content(), m.model.surface, m.model)
-	m.model.bindSourceDiffControls(c.Content())
+	updatePencodeHighlight(content, m.model)
+	m.model.editor.syncText(content, m.model.surface, m.model)
+	m.model.bindSourceDiffControls(content)
 	return nil
 }
 func (m *Mod) OnOpenProject(c *module.Context, value string) error {

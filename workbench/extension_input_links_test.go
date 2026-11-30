@@ -217,7 +217,7 @@ func TestExtensionInputLinksUseNativeLayoutAndMarkdownEvents(t *testing.T) {
 		t.Fatal("undo lost Markdown source", field.Value)
 	}
 	var copied string
-	liveState.SetClipboard(func(text string) bool { copied = text; return true }, nil)
+	liveState.SetClipboard(testClipboardWriter(&copied), nil)
 	field.Anchor, field.Caret = 0, utf8.RuneCountInString(field.Value)
 	liveState.Enqueue(input.Event{Kind: input.EventKeyDown, Key: input.KeyC})
 	languageInteractionStep(t, app)

@@ -2,13 +2,14 @@ package workbench
 
 import (
 	"encoding/json"
-	"os"
 	"path/filepath"
+	"runtime"
 
 	"github.com/onix-engine/onix/html/markup"
 	"github.com/onix-engine/onix/module"
 	htmlui "github.com/onix-engine/onix/ui/html"
 	"github.com/pencode-labs/pencode/connection"
+	"github.com/pencode-labs/pencode/internal/localstate"
 	"github.com/pencode-labs/pencode/protocol"
 )
 
@@ -59,9 +60,10 @@ func loadPencodeRecentProjects(directory string) *pencodeRecentProjects {
 		return h
 	}
 	file := filepath.Join(directory, "recent-projects.json")
-	data, err := os.ReadFile(file)
+	data, err := localstate.Read(file)
 	var entries []pencodeRecentProject
 	if err == nil && json.Unmarshal(data, &entries) == nil {
+		h.dirty = connection.HasLegacyToken(data)
 		// Replay oldest first to retain the most recent unique projects.
 		for i := len(entries) - 1; i >= 0; i-- {
 			if entries[i].Path != "" {
@@ -70,7 +72,10 @@ func loadPencodeRecentProjects(directory string) *pencodeRecentProjects {
 			}
 		}
 	}
-	h.file, h.dirty = file, false
+	h.file = file
+	if h.dirty {
+		_ = h.save()
+	}
 	return h
 }
 
@@ -112,24 +117,7 @@ func (h *pencodeRecentProjects) save() error {
 	if err != nil {
 		return err
 	}
-	directory := filepath.Dir(h.file)
-	if err := os.MkdirAll(directory, 0o700); err != nil {
-		return err
-	}
-	file, err := os.CreateTemp(directory, ".recent-projects-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	_, err = file.Write(data)
-	closeErr := file.Close()
-	if err != nil {
-		return err
-	}
-	if closeErr != nil {
-		return closeErr
-	}
-	err = os.Rename(file.Name(), h.file)
+	err = localstate.Write(h.file, data)
 	h.dirty = err != nil
 	return err
 }
@@ -144,6 +132,9 @@ func (m *workspaceModel) rememberRecentProject(workspace protocol.Workspace) {
 	entry := pencodeRecentProject{Path: workspace.Path, Name: workspace.Name}
 	if c := m.session.connection; c != nil {
 		entry.Profile = c.workspaceProfile
+		if runtime.GOOS == "js" {
+			entry.Profile = entry.Profile.WithoutTokens()
+		}
 	}
 	entry.prepare()
 	if err := m.session.recentProjects.remember(entry); err != nil {
@@ -226,6 +217,10 @@ func (m *workspaceModel) openRecentProject(entry pencodeRecentProject) {
 	}
 	c := m.session.connection
 	if entry.Profile.Remote() && c != nil {
+		if m.requestBrowserUnlock() {
+			c.vaultRecent = &entry
+			return
+		}
 		entry.Profile = c.savedProfile(entry.Profile)
 	}
 	if m.needsProjectWindow(entry.Profile) {

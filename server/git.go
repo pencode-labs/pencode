@@ -46,8 +46,9 @@ func runGit(ctx context.Context, root string, args []string, input []byte, outpu
 	hideServiceWindow(cmd)
 	cmd.WaitDelay = 200 * time.Millisecond
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_PAGER=cat")
-	if (args[0] == "status" || args[0] == "-c") && slices.Contains(args, "--porcelain=v1") {
-		// The workbench uses stderr to identify a missing submodule worktree.
+	if args[0] == "branch" && len(args) > 1 && args[1] == "--delete" ||
+		(args[0] == "status" || args[0] == "-c") && slices.Contains(args, "--porcelain=v1") {
+		// The workbench recognizes unmerged branches and missing submodule worktrees in stderr.
 		cmd.Env = append(cmd.Env, "LC_ALL=C")
 	}
 	var stderr limitedOutput

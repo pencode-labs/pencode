@@ -52,7 +52,7 @@ func TestInputContextSelectionRemainsVisible(t *testing.T) {
 			markPencodeRootDirtyByModel(world, model)
 			languageInteractionStep(t, app)
 			copied := ""
-			state.SetClipboard(func(value string) bool { copied = value; return true }, nil)
+			state.SetClipboard(testClipboardWriter(&copied), nil)
 			assertSelection := func(visible bool) {
 				t.Helper()
 				found := false
@@ -129,7 +129,7 @@ func TestInputContextExtensionOverlaysAndMultiline(t *testing.T) {
 			for range 3 {
 				languageInteractionStep(t, app)
 			}
-			state.SetClipboard(func(string) bool { return true }, func() (string, bool) { return "中\r\n🙂", true })
+			state.SetClipboard(nil, func() (string, bool) { return "中\r\n🙂", true })
 			openInputContext(t, app, model, state, "pencode-extension-context-test-input", 3, 1)
 			editorContextClick(t, app, model, state, "input-context-paste")
 			languageInteractionStep(t, app)
@@ -153,11 +153,17 @@ func TestInputContextClipboardAndInputEvents(t *testing.T) {
 	markPencodeRootDirtyByModel(model.fontResources, model)
 	languageInteractionStep(t, app)
 	clipboard, writeOK := "", true
-	state.SetClipboard(func(value string) bool {
+	var pending func(bool)
+	deferWrite := false
+	state.SetClipboard(func(value string, complete func(bool)) {
 		if writeOK {
 			clipboard = value
 		}
-		return writeOK
+		if deferWrite {
+			pending = complete
+		} else if complete != nil {
+			complete(writeOK)
+		}
 	}, func() (string, bool) { return clipboard, true })
 
 	openInputContext(t, app, model, state, "find-query", 3, 1)
@@ -165,8 +171,15 @@ func TestInputContextClipboardAndInputEvents(t *testing.T) {
 	if clipboard != "乙🙂" || model.findQuery != "甲乙🙂尾" {
 		t.Fatalf("copy: clipboard=%q query=%q", clipboard, model.findQuery)
 	}
+	deferWrite = true
 	openInputContext(t, app, model, state, "find-query", 1, 3)
 	editorContextClick(t, app, model, state, "input-context-cut")
+	languageInteractionStep(t, app)
+	if pending == nil || model.findQuery != "甲乙🙂尾" {
+		t.Fatal("cut did not wait for the clipboard")
+	}
+	pending(true)
+	deferWrite = false
 	languageInteractionStep(t, app)
 	if clipboard != "乙🙂" || model.findQuery != "甲尾" {
 		t.Fatalf("cut did not dispatch input: clipboard=%q query=%q", clipboard, model.findQuery)

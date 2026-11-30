@@ -146,7 +146,7 @@ func TestPencodeTerminalNativeInputAndLifecycle(t *testing.T) {
 	}
 	// Copy uses the native selection; Ctrl+C remains a PTY interrupt.
 	var copied string
-	state.SetClipboard(func(value string) bool { copied = value; return true }, func() (string, bool) { return "", false })
+	state.SetClipboard(testClipboardWriter(&copied), func() (string, bool) { return "", false })
 	field := world.Mut[engineui.TextField](control)
 	start := strings.Index(field.Text().String(), "PEN_中文")
 	field.Anchor = utf8.RuneCountInString(field.Text().String()[:start])
@@ -299,7 +299,7 @@ func TestPencodeTerminalTabsContextAndExit(t *testing.T) {
 	field.Anchor = utf8.RuneCountInString(field.Text().String()[:start])
 	field.Caret = field.Anchor + len("CONTEXT_COPY")
 	var copied string
-	state.SetClipboard(func(value string) bool { copied = value; return true }, func() (string, bool) {
+	state.SetClipboard(testClipboardWriter(&copied), func() (string, bool) {
 		return "printf '\\120\\101\\123\\124\\105_OK'\n", true
 	})
 	openMenu := func() {

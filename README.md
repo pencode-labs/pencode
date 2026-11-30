@@ -8,15 +8,33 @@ A code editor written in Go, with an Onix-powered desktop interface and a shared
 
 [Homepage](https://pencode-labs.github.io/) · [Downloads](https://github.com/pencode-labs/pencode/releases)
 
-![Pencode running on Linux with Go source code, the project tree and the integrated terminal](docs/images/pencode-workbench.png)
+[Platforms](#platforms) · [Performance](#performance) · [Features](#features) · [Development setup](#development-setup) · [Architecture](#architecture) · [Extensions](#extensions) · [Contributing](#contributing)
+
+## Platforms
+
+| Windows | macOS | Linux | Web browser |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/images/platforms/windows.svg" width="32" height="32" alt=""> | <img src="docs/images/platforms/macos.svg" width="32" height="32" alt=""> | <img src="docs/images/platforms/linux.png" width="32" height="32" alt=""> | <img src="docs/images/platforms/browser.svg" width="32" height="32" alt=""> |
+
+Desktop releases provide Windows and macOS installers and Linux `.deb` packages, each for x86-64 and ARM64. The browser build uses WebAssembly and WebGL 2 and connects to a Pencode workspace server over WebSocket. [Build and hosting instructions](#development-setup)
+
+## Performance
+
+Memory usage was measured on a Mac mini with an M4 chip and 16 GB of RAM. Both editors opened the same project and file.
+
+| Memory usage | Installer size |
+| --- | --- |
+| <img src="docs/images/memory-usage.svg" width="440" height="214" alt="Zed and Pencode memory usage in MB, respectively. Startup idle 106 and 75, opening a project at peak 200 and 155, project idle 148 and 106, opening a file 168 and 135, and file idle 148 and 122."> | <img src="docs/images/installer-size.svg" width="254" height="214" alt="Installer size. Pencode 13 MB and Zed 84 MB."> |
+
+## Workbench
+
+![Pencode on macOS showing Go source code and the project tree with Material Icons](docs/images/pencode-workbench.png)
 
 Pencode brings editing, language tools, a terminal, Git, and native process extensions into one workbench. Its client/server design keeps the interface on your machine while file operations and development tools run where your project lives.
 
-**Status: early development.** Pencode is being extracted from the Onix repository into a standalone project. The source includes the features below and uses Onix's public HTML APIs. Read [development setup](#development-setup) before building.
+The source includes the features below and uses Onix's public HTML APIs. Read [development setup](#development-setup) before building.
 
 UI languages: change **Settings → Appearance → Display language** for Chinese, English, Japanese, Korean, German, French or Spanish. Extensions can add JSON language packs; see the [language pack guide](docs/localization.zh-CN.md). Missing translations fall back to English.
-
-[Features](#features) · [Development setup](#development-setup) · [Architecture](#architecture) · [Extensions](#extensions) · [Contributing](#contributing)
 
 ## Features
 
@@ -89,7 +107,9 @@ Build a native desktop installer for the current host with `make release VERSION
 
 Launch with `pencode [--] <file-or-directory> ...` to open local files or folders. Each file opens as an editable, pinned tab using its parent directory as the workspace. Multiple files in the same directory share a workspace. Local paths cannot be combined with remote connection options. You can also drop files or folders onto the launcher or editor; existing unsaved tabs are retained. Dropping local files into a remote session opens a separate local window. Native installers register Pencode in Windows, macOS and Linux Open With menus without changing existing default apps. Finder document events work both when launching Pencode and while it is running.
 
-Pushing a `v*` tag triggers [the release workflow](.github/workflows/release.yml), which builds Linux, Windows and macOS for both amd64 and arm64, verifies checksums, and uploads six native installers, six standalone servers and `SHA256SUMS` to the GitHub Release. Server assets are named `pencode-server-<version>-<os>-<arch>` (with `.exe` on Windows), are built with `CGO_ENABLED=0`, and can be downloaded independently for remote hosts. Set the repository Actions variable `ONIX_REF` to the compatible Onix commit or tag before releasing; it defaults to `main`. Manual workflow runs and release-related changes on `main` build downloadable artifacts without publishing a release. Builds need the native libraries described by Onix; Windows uses MinGW-w64 (LLVM MinGW also supports arm64). macOS bundles receive ad-hoc signatures; Developer ID signing and notarization are not configured.
+Pushing a `v*` tag triggers [the release workflow](.github/workflows/release.yml), which builds Linux, Windows and macOS for both amd64 and arm64, verifies checksums, and uploads six native installers, six standalone servers, the browser WASM ZIP, and `SHA256SUMS` to the GitHub Release. Server assets are named `pencode-server-<version>-<os>-<arch>` (with `.exe` on Windows), are built with `CGO_ENABLED=0`, and can be downloaded independently for remote hosts. The workflow pins Onix to a compatible commit. The repository Actions variable `ONIX_REF` can override that pin. Manual workflow runs and release-related changes on `main` build downloadable artifacts without publishing a release. Builds need the native libraries described by Onix; Windows uses MinGW-w64 (LLVM MinGW also supports arm64). macOS bundles receive ad-hoc signatures; Developer ID signing and notarization are not configured.
+
+Build the browser release with `make release-wasm VERSION=v0.1.0` after installing `brotli` and the host build dependencies. The GitHub Actions release workflow runs the same target and publishes `pencode-<version>-web-wasm.zip`. The ZIP and its SHA-256 file go to `dist/` by default. The ZIP contains `index.html`, the matching Go runtime, the WebAssembly module, the Onix resources, and the Noto Sans Mono CJK SC font and its license. Unpack it and serve the directory over HTTP or HTTPS with `.wasm` mapped to `application/wasm`. The browser loads the bundled font from the same site without font permissions or internet access. To preview locally, run `python3 -m http.server 8000 --bind 127.0.0.1 --directory dist/web` and open `http://127.0.0.1:8000/`.
 
 Settings → About provides a single button that changes from Check for updates to Download update, then Install and restart as the update progresses. Updates resolve GitHub tags to published releases, select the native installer for the current OS/architecture, and verify SHA-256 before staging it in a temporary directory. Restart follows the unsaved-file confirmation flow. After the editor exits, a helper runs the native installer and restarts Pencode; cancellation or installer failure also attempts to restart the installed editor. Windows updates keep the existing installation path. macOS opens Installer; Debian/Ubuntu use `pkexec` and `apt-get` with system authorization. Native installers manage package registration and uninstall metadata. Stable installations skip prereleases. Update detection requires an installed package containing `pencode-version`; existing archive distributions need one manual installation to switch to this flow.
 
@@ -99,9 +119,13 @@ For a direct WebSocket connection, start the server on the remote host:
 pencode-server --listen 0.0.0.0:8080 --token 'your-secret-token'
 ```
 
-In **Remote management → Add**, select **WebSocket**, enter `ws://server-address:8080/ws` and the same token (the display name is optional). Save, connect from the connection menu, and choose a remote project directory. Profiles and tokens are stored in the local user configuration directory under `pencode/resources/connection.json` with `0600` permissions. The client also supports `wss://` endpoints served by a TLS reverse proxy.
+In **Remote management → Add**, select **WebSocket**, enter `ws://server-address:8080/ws` and the same token (the display name is optional). Save, connect from the connection menu, and choose a remote project directory. The client also supports `wss://` endpoints served by a TLS reverse proxy.
 
-`--listen` requires a nonempty token, checked through the HTTP `Authorization: Bearer` header. Without `--listen`, the server uses stdio. `ws://` sends traffic in plaintext; use a TLS reverse proxy with `wss://` across public networks.
+On desktop, Pencode encrypts saved WebSocket and TCP tokens with AES-256-GCM using a separate per-user key under `pencode/credentials/` in the user configuration directory. This covers connection profiles, recent projects, window recovery and the desktop listener token. Previously saved plaintext tokens are migrated when Pencode reads those records.
+
+`--listen` requires a nonempty token. Desktop clients send it in the HTTP `Authorization: Bearer` header. Use a server built from a revision with browser authentication support. It accepts browser tokens in a WebSocket subprotocol offer, including from a separately hosted editor. A TLS reverse proxy must forward the WebSocket upgrade and the `Sec-WebSocket-Protocol` header. Use `wss://` when the editor is served over HTTPS. The server uses stdio when launched without `--listen`.
+
+The browser stores editor settings, recent projects, project state and encrypted connection profiles in Onix's IndexedDB filesystem for the site's origin. Set a connection passphrase the first time you save a profile. Re-enter it after reopening the page to unlock the profiles. Pencode derives the AES-256-GCM key from the passphrase using PBKDF2, so unlocking also works over HTTP.
 
 Release builds can enable **pprof mode** in **Settings → About** (restart required). Development builds record by default. Recording captures CPU, Go heap, process/system memory, and available GPU metrics in `~/.pencode/profiles/`. Set `PENCODE_DEBUG=0` to disable recording or `PENCODE_PROFILE_DIR` to choose a directory. See [profiling and pprof analysis](docs/profiling.zh-CN.md) for sampling, retention, and metric definitions (Chinese).
 
@@ -206,5 +230,7 @@ Keep changes focused, run checks for the packages you touch, and describe what y
 ## License and acknowledgments
 
 Pencode is licensed under the [MIT License](LICENSE).
+
+The desktop platform logos come from Devicon. [Devicon license](docs/images/platforms/LICENSE-DEVICON.txt)
 
 Pencode builds on Onix, [textmate-go](https://github.com/eugenioenko/textmate-go), and other Go libraries. TextMate grammar notices are embedded in Onix’s syntax resources. Bundled third-party assets retain their own licenses, including [Codicons](resources/icons/CODICONS-LICENSE.txt), [Lucide](resources/icons/LUCIDE-LICENSE.txt), [Symbols Nerd Font Mono](workbench/fonts/NERD-FONTS-LICENSE.txt), and [Material file icons](extensions/material-icons/resources/LICENSE.txt). Preserve the corresponding notices when redistributing those assets.

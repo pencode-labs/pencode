@@ -175,6 +175,55 @@ func TestExternalPathsNativeDropUpdatesEditor(t *testing.T) {
 	}
 }
 
+func TestDroppedFileTabsStayInTheirProject(t *testing.T) {
+	for _, scope := range []string{"standalone", "project"} {
+		t.Run(scope, func(t *testing.T) {
+			app, m, _, state := languageInteractionFixture(t)
+			m.languages = nil
+			app.AddInputHandler(input.PhaseGlobal, m.session.HandleFileDrop)
+			other, originalFile := m.activeProjectState(), m.activeFile()
+			root := t.TempDir()
+			if scope == "project" {
+				if err := loadProjectAndWait(t, m, root); err != nil {
+					t.Fatal(err)
+				}
+			}
+			const name = "dropped.txt"
+			resourceTestWrite(t, &pencodeProject{Path: root}, name, "original")
+			state.Enqueue(input.Event{Kind: input.EventFilesDropped, File: filepath.Join(root, name)})
+			deadline := time.Now().Add(5 * time.Second)
+			for m.activePath != name {
+				languageInteractionStep(t, app)
+				if time.Now().After(deadline) {
+					t.Fatal("native drop did not open the file")
+				}
+				time.Sleep(time.Millisecond)
+			}
+			owner, dropped := m.activeProjectState(), m.activeFile()
+			if owner == other || owner.Loose != (scope == "standalone") {
+				t.Fatal("drop selected the wrong project")
+			}
+			m.updateActiveContent("unsaved")
+			languageInteractionStep(t, app)
+
+			droppedCloseID := "file-tab-close:" + owner.Path + ":" + name
+			originalCloseID := "file-tab-close:" + other.Path + ":" + originalFile.Path
+			editorContextBounds(t, m, droppedCloseID)
+			editorContextClick(t, app, m, state, "project-tab-select:"+other.Path)
+			editorContextBounds(t, m, originalCloseID)
+			if _, mounted := m.fontResources.HTMLNode(m.surface, droppedCloseID); mounted || m.activeFile() != originalFile {
+				t.Fatal("switching projects leaked the dropped tab or changed the other project's selection")
+			}
+
+			editorContextClick(t, app, m, state, "project-tab-select:"+owner.Path)
+			editorContextBounds(t, m, droppedCloseID)
+			if _, mounted := m.fontResources.HTMLNode(m.surface, originalCloseID); mounted || m.activeFile() != dropped || !dropped.Dirty || m.activeContent() != "unsaved" {
+				t.Fatal("switching back leaked the other project's tab or lost the dropped file's edit")
+			}
+		})
+	}
+}
+
 func TestExternalPathsLauncherDropEntersWorkspace(t *testing.T) {
 	app, s := newPencodeTestLauncher(t)
 	app.AddInputHandler(input.PhaseGlobal, s.HandleFileDrop)
@@ -240,23 +289,20 @@ func TestExternalFileKeepsParentClosed(t *testing.T) {
 	}
 }
 
-func TestExternalFilesRemainInTabStrip(t *testing.T) {
+func TestStandaloneFileTabsAreScopedToTheirWorkspace(t *testing.T) {
 	s, m := externalTestSession(t)
-	for range 2 {
+	for _, content := range []string{"first", "second"} {
 		root := t.TempDir()
-		resourceTestWrite(t, &pencodeProject{Path: root}, "same.txt", "text")
+		resourceTestWrite(t, &pencodeProject{Path: root}, "same.txt", content)
 		s.OpenPaths(filepath.Join(root, "same.txt"))
 	}
 	settleExternalPaths(t, s, m)
-	var tabs []pencodeEditorTab
-	for tab := range m.editorTabs() {
-		tabs = append(tabs, tab)
-	}
-	if len(tabs) != 2 || tabs[0].project == tabs[1].project || fileTabID(tabs[0].project, tabs[0].path) == fileTabID(tabs[1].project, tabs[1].path) {
-		t.Fatal("standalone files are missing from the tab strip or share an ID")
-	}
-	m.selectProjectTab(tabs[0].project, tabs[0].path)
-	if m.activeProjectState() != tabs[0].project {
-		t.Fatal("could not switch standalone files")
+	for i, content := range []string{"first", "second"} {
+		p := m.projects[i]
+		m.activateProject(p)
+		want := []pencodeEditorTab{{project: p, path: "same.txt"}}
+		if got := slices.Collect(m.editorTabs()); !slices.Equal(got, want) || m.activeContent() != content {
+			t.Fatalf("workspace %d has wrong tabs or file content: %v, %q", i, got, m.activeContent())
+		}
 	}
 }

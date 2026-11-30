@@ -26,3 +26,7 @@
 	path = extensions/quick-commands
 	url = git@github.com:pencode-labs/quick-commands.git
 	branch = main
+[submodule "extensions/web-server"]
+	path = extensions/web-server
+	url = https://github.com/pencode-labs/web-server.git
+	branch = main

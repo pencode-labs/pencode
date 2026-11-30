@@ -72,14 +72,20 @@ func Directory() (string, error) {
 }
 
 func Read(ctx context.Context, directory string) (Snapshot, error) {
-	s := Snapshot{Directory: directory, Files: make(map[string][]byte)}
+	snapshot, err := ReadFS(ctx, os.DirFS(directory))
+	snapshot.Directory = directory
+	return snapshot, err
+}
+
+func ReadFS(ctx context.Context, source fs.FS) (Snapshot, error) {
+	s := Snapshot{Files: make(map[string][]byte)}
 	total := 0
 	entries := 0
 	read := func(name string) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		file, err := os.Open(filepath.Join(directory, filepath.FromSlash(name)))
+		file, err := source.Open(name)
 		if os.IsNotExist(err) {
 			return nil
 		}
@@ -110,7 +116,7 @@ func Read(ctx context.Context, directory string) (Snapshot, error) {
 			return s, err
 		}
 	}
-	err := filepath.WalkDir(filepath.Join(directory, "themes"), func(name string, entry fs.DirEntry, err error) error {
+	err := fs.WalkDir(source, "themes", func(name string, entry fs.DirEntry, err error) error {
 		if os.IsNotExist(err) {
 			return nil
 		}
@@ -133,11 +139,7 @@ func Read(ctx context.Context, directory string) (Snapshot, error) {
 		if ext := filepath.Ext(name); ext != ".json" && ext != ".jsonc" {
 			return nil
 		}
-		relative, err := filepath.Rel(directory, name)
-		if err != nil {
-			return err
-		}
-		return read(filepath.ToSlash(relative))
+		return read(name)
 	})
 	return s, err
 }

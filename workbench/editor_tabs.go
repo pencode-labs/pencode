@@ -17,7 +17,6 @@ type pencodeEditorTab struct {
 	path    string
 }
 
-// Loose files from different projects can share the same tab strip.
 var editorTabSequence atomic.Uint64
 
 func appendFileTab(paths []string, file *openFile) []string {
@@ -44,19 +43,13 @@ func (m *workspaceModel) editorTabs() iter.Seq[pencodeEditorTab] {
 			sorted = sorted && (len(tabs) == 0 || tabs[len(tabs)-1].order <= order)
 			tabs = append(tabs, orderedEditorTab{tab, order})
 		}
-		appendFiles := func(p *pencodeProject, paths []string, files map[string]*openFile) {
-			for _, path := range paths {
-				if file := files[path]; file != nil {
-					appendTab(pencodeEditorTab{project: p, path: path}, file.tabOrder)
-				}
-			}
+		paths, files := m.tabs, m.files
+		if project != nil {
+			paths, files = project.Tabs, project.Files
 		}
-		if project == nil {
-			appendFiles(nil, m.tabs, m.files)
-		}
-		for _, p := range m.projects {
-			if p == project || p.Loose {
-				appendFiles(p, p.Tabs, p.Files)
+		for _, path := range paths {
+			if file := files[path]; file != nil {
+				appendTab(pencodeEditorTab{project: project, path: path}, file.tabOrder)
 			}
 		}
 		for _, surface := range m.actions.ui.surfaces {
@@ -118,10 +111,7 @@ func (m *workspaceModel) selectEditorTab(tab pencodeEditorTab) {
 	case tab.surface != nil:
 		m.selectExtensionTab(tab.surface)
 	case tab.source != nil:
-		if current := m.actions.ui.editor; current != nil {
-			current.saveScrollPositions()
-		}
-		m.actions.ui.editor = nil
+		m.actions.ui.setEditor(nil)
 		s := m.sourceState()
 		s.Active, s.RestoreScroll = tab.source.Key, true
 		s.Selection++
@@ -130,7 +120,7 @@ func (m *workspaceModel) selectEditorTab(tab pencodeEditorTab) {
 	case tab.path != "":
 		m.selectTab(tab.path)
 	default:
-		m.actions.ui.editor = nil
+		m.actions.ui.setEditor(nil)
 	}
 }
 

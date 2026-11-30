@@ -69,6 +69,8 @@ type EditorReply struct {
 // In a searchable/selectable grid, data-pencode-highlight-cells highlights the
 // clicked cell and data-pencode-highlight-rows highlights a row when its header
 // is clicked. Highlighted cells expose aria-selected="true".
+// data-pencode-autofit-rows lets cells with explicit line breaks or pre-wrap
+// increase their row's height after native layout. Saved row heights are minimums.
 // An optional grid source string defers cell transfer. The host sends internal
 // EditorEvent{Kind:"grid",Ref:source,Value:JSON} requests with integer request,
 // offset (UTF-8 bytes), firstRow/endRow and firstColumn/endColumn (half-open,

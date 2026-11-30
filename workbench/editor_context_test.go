@@ -10,6 +10,15 @@ import (
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
 
+func testClipboardWriter(dst *string) func(string, func(bool)) {
+	return func(value string, complete func(bool)) {
+		*dst = value
+		if complete != nil {
+			complete(true)
+		}
+	}
+}
+
 func editorContextBounds(t *testing.T, model *workspaceModel, ref string) htmlui.Rect {
 	t.Helper()
 	node, ok := model.fontResources.HTMLNode(model.surface, ref)
@@ -51,11 +60,17 @@ func TestEditorContextClipboardWithoutLanguageServer(t *testing.T) {
 	model.languages = nil
 	clipboard := ""
 	writeOK := true
-	state.SetClipboard(func(value string) bool {
+	var pending func(bool)
+	deferWrite := false
+	state.SetClipboard(func(value string, complete func(bool)) {
 		if writeOK {
 			clipboard = value
 		}
-		return writeOK
+		if deferWrite {
+			pending = complete
+		} else if complete != nil {
+			complete(writeOK)
+		}
 	}, func() (string, bool) { return clipboard, true })
 	const original = "甲乙🙂尾\n"
 	model.updateActiveContent(original)
@@ -67,8 +82,14 @@ func TestEditorContextClipboardWithoutLanguageServer(t *testing.T) {
 		t.Fatalf("copy did not preserve Unicode selection: clipboard=%q field=%+v", clipboard, field)
 	}
 
+	deferWrite = true
 	editorContextOpen(t, app, model, 1, 3, 150, 20)
 	editorContextClick(t, app, model, state, "editor-context-cut")
+	if pending == nil || model.activeContent() != original {
+		t.Fatal("cut did not wait for the clipboard")
+	}
+	pending(true)
+	deferWrite = false
 	if clipboard != "乙🙂" || model.activeContent() != "甲尾\n" {
 		t.Fatalf("cut: clipboard=%q content=%q", clipboard, model.activeContent())
 	}
@@ -111,6 +132,18 @@ func TestEditorContextClipboardWithoutLanguageServer(t *testing.T) {
 	model.runEditorContextEdit(model.fontResources, "editor-context-paste")
 	if model.activeContent() != "changed" || model.languageUI.contextOpen {
 		t.Fatal("stale context menu edited a different document snapshot")
+	}
+
+	pending, deferWrite = nil, true
+	editorContextOpen(t, app, model, 3, 1, 150, 20)
+	editorContextClick(t, app, model, state, "editor-context-cut")
+	if pending == nil {
+		t.Fatal("cut did not request a clipboard write")
+	}
+	model.updateActiveContent("edited while writing")
+	pending(true)
+	if model.activeContent() != "edited while writing" {
+		t.Fatal("completed cut edited a newer document snapshot")
 	}
 }
 

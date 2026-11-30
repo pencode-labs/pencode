@@ -282,20 +282,27 @@ func TestSourceControlBranchDeletion(t *testing.T) {
 	sourceTestGit(t, r, "commit", "--allow-empty", "-m", "base")
 	sourceTestGit(t, r, "branch", "merged/topic")
 	local := sourceBranch{Ref: "refs/heads/merged/topic", Name: "merged/topic"}
-	if err := r.deleteBranch(local); err != nil {
+	if err := r.deleteBranch(local, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.command("show-ref", "--verify", local.Ref); err == nil {
 		t.Fatal("local branch still exists")
 	}
-	if err := r.deleteBranch(sourceBranch{Ref: "refs/heads/main", Name: "main"}); err == nil {
-		t.Fatal("deleted the checked out branch")
+	for _, force := range []bool{false, true} {
+		err := r.deleteBranch(sourceBranch{Ref: "refs/heads/main", Name: "main"}, force)
+		if _, unmerged := err.(sourceUnmergedBranch); err == nil || unmerged {
+			t.Fatalf("unexpected result deleting the checked out branch with force=%v: %v", force, err)
+		}
 	}
+	sourceTestGit(t, r, "branch", "upstream-base")
 	sourceTestGit(t, r, "switch", "-c", "unmerged")
 	sourceTestGit(t, r, "commit", "--allow-empty", "-m", "keep this commit")
 	sourceTestGit(t, r, "switch", "main")
-	if err := r.deleteBranch(sourceBranch{Ref: "refs/heads/unmerged", Name: "unmerged"}); err == nil {
-		t.Fatal("deleted unmerged commits without consent")
+	sourceTestGit(t, r, "merge", "--ff-only", "unmerged")
+	sourceTestGit(t, r, "branch", "--set-upstream-to=upstream-base", "unmerged")
+	unmerged := sourceBranch{Ref: "refs/heads/unmerged", Name: "unmerged"}
+	if err := r.deleteBranch(unmerged, false); err != sourceUnmergedBranch(unmerged) {
+		t.Fatalf("expected an unmerged branch error, got %v", err)
 	}
 
 	remote := sourceTestRepository(t)
@@ -307,7 +314,7 @@ func TestSourceControlBranchDeletion(t *testing.T) {
 	sourceTestGit(t, r, "remote", "add", "origin/team", remote.Root)
 	sourceTestGit(t, r, "fetch", "origin/team")
 	branch := sourceBranch{Ref: "refs/remotes/origin/team/feature/topic", Name: "origin/team/feature/topic", Remote: true}
-	if err := r.deleteBranch(branch); err != nil {
+	if err := r.deleteBranch(branch, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := remote.command("show-ref", "--verify", "refs/heads/feature/topic"); err == nil {
@@ -327,6 +334,9 @@ func TestSourceControlBranchSubmenuDeletion(t *testing.T) {
 	sourceTestGit(t, r, "add", "--all")
 	sourceTestGit(t, r, "commit", "-m", "base")
 	sourceTestGit(t, r, "branch", "topic")
+	sourceTestGit(t, r, "switch", "-c", "unmerged")
+	sourceTestGit(t, r, "commit", "--allow-empty", "-m", "unmerged commit")
+	sourceTestGit(t, r, "switch", "main")
 	t.Setenv("ONIX_PENCODE_PROFILE_PROJECT", r.Root)
 	t.Setenv("ONIX_PENCODE_PROFILE_FILE", "resources/main.go")
 	app, m, _, state := languageInteractionFixture(t)
@@ -383,6 +393,27 @@ func TestSourceControlBranchSubmenuDeletion(t *testing.T) {
 	sourceWait(t, app, m)
 	if _, ok := s.Snapshot.branchPicker().branch("refs/heads/topic"); ok {
 		t.Fatal("deleted branch remained in the refreshed menu")
+	}
+	const unmergedRef = "refs/heads/unmerged"
+	confirmUnmerged := func() {
+		t.Helper()
+		open(unmergedRef)
+		editorContextClick(t, app, m, state, "sc-branch-delete")
+		editorContextClick(t, app, m, state, "sc-prompt-confirm")
+		sourceWait(t, app, m)
+		if s.Prompt != "force-delete-branch" || s.PromptHash != unmergedRef || s.promptBranches().Root != r.Root || s.FocusedModal != s.Prompt {
+			t.Fatalf("expected a second confirmation for %s, got %q for %q", unmergedRef, s.Prompt, s.PromptHash)
+		}
+		sourceTestGit(t, r, "show-ref", "--verify", unmergedRef)
+	}
+	confirmUnmerged()
+	editorContextClick(t, app, m, state, "sc-prompt-cancel")
+	sourceTestGit(t, r, "show-ref", "--verify", unmergedRef)
+	confirmUnmerged()
+	editorContextClick(t, app, m, state, "sc-prompt-confirm")
+	sourceWait(t, app, m)
+	if _, ok := s.Snapshot.branchPicker().branch(unmergedRef); ok || s.Prompt != "" {
+		t.Fatal("confirmed force deletion did not remove the branch and close the dialog")
 	}
 	open("refs/heads/main")
 	editorContextClick(t, app, m, state, "sc-branch-delete")

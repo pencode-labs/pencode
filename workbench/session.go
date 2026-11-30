@@ -3,6 +3,7 @@ package workbench
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/onix-engine/onix/ecs"
@@ -14,6 +15,7 @@ import (
 	"github.com/pencode-labs/pencode/client"
 	"github.com/pencode-labs/pencode/connection"
 	"github.com/pencode-labs/pencode/extensions"
+	"github.com/pencode-labs/pencode/internal/remotelisten"
 	"github.com/pencode-labs/pencode/output"
 )
 
@@ -34,6 +36,7 @@ type Session struct {
 	fonts             map[string]pencodeFont
 	settingsWriters   map[*client.Client]*pencodeSettingsWriter
 	window            *pencodeWindow
+	remoteListeners   *remotelisten.Controller
 	focusOtherProject func(*Session, connection.Profile, string) bool
 	openWindow        func([]string, connection.Profile) error
 	remoteProjects    []string
@@ -44,7 +47,14 @@ type Session struct {
 	Output  output.Store
 }
 
+func (s *Session) SetRemoteListeners(listeners *remotelisten.Controller) {
+	s.remoteListeners = listeners
+}
+
 func NewSession(backend *client.Client) *Session {
+	if runtime.GOOS == "js" {
+		return newSession(backend, "", ".")
+	}
 	cacheDirectory := ""
 	if home, err := os.UserHomeDir(); err == nil {
 		cacheDirectory = filepath.Join(home, ".pencode", "cache")

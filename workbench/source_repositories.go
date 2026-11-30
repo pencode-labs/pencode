@@ -319,15 +319,15 @@ func (m *workspaceModel) followSourceRepository() bool {
 }
 
 type sourceRepositoryListKey struct {
-	Theme                                    *pencodeTheme
-	Roots, Refs                              *string
-	Counts                                   *sourceSyncStatus
-	Current, Branch, WidthStyle              string
-	BranchTrigger, JobRoot                   string
-	Sync                                     sourceSyncStatus
-	SyncRevision                             uint64
-	Count                                    int
-	Busy, SwitchBlocked, Collapsed, Resizing bool
+	Theme                                      *pencodeTheme
+	Roots, Refs                                *string
+	Counts                                     *sourceSyncStatus
+	Current, Branch, WidthStyle                string
+	BranchTrigger, JobRoot                     string
+	Sync                                       sourceSyncStatus
+	SyncRevision                               uint64
+	Count                                      int
+	Busy, RefreshDisabled, Collapsed, Resizing bool
 }
 
 func (m *workspaceModel) sourceRepositoryKey() sourceRepositoryListKey {
@@ -336,7 +336,7 @@ func (m *workspaceModel) sourceRepositoryKey() sourceRepositoryListKey {
 		Theme: m.workbenchTheme, Roots: sourceFirst(s.Repositories), Refs: sourceFirst(s.RepositoryRefs),
 		Counts: sourceFirst(s.RepositorySync), Sync: s.Snapshot.Sync,
 		Current: s.Snapshot.Repository.Root, Branch: s.Snapshot.Branch, Count: len(s.Repositories),
-		WidthStyle: s.RepositoriesWidthStyle, Busy: s.Done != nil && s.JobKind != sourceRefresh, SwitchBlocked: s.repositorySwitchBlocked(), SyncRevision: s.syncRevision,
+		WidthStyle: s.RepositoriesWidthStyle, Busy: s.repositorySwitchBlocked(), RefreshDisabled: s.busy(), SyncRevision: s.syncRevision,
 		Collapsed: s.RepositoriesCollapsed, Resizing: m.resize.target == pencodeResizeSourceRepositories,
 	}
 	if key.Busy {
@@ -361,6 +361,7 @@ func (m *workspaceModel) renderSourceRepositories(panel *sourceVNodeView, key so
 		b.open("header", "header", "class", "sc-repositories-header")
 		if !key.Collapsed {
 			b.text("h2", "title", "Git Repositories", "class", "sc-heading")
+			m.sourceIconButton(b, "sc-repositories-refresh", "Refresh Git Repositories", "refresh-cw", key.RefreshDisabled, "")
 		}
 		label := "Collapse Git Repositories"
 		if key.Collapsed {
@@ -395,7 +396,7 @@ func (m *workspaceModel) renderSourceRepositories(panel *sourceVNodeView, key so
 			}
 			b.open("div", root, "class", "sc-repository-row", "data-active", strconv.FormatBool(active))
 			b.open("button", root, "id", "sc-repository:"+root, "type", "button", "class", "sc-repository-button", "title", root, "aria-pressed", strconv.FormatBool(active), "aria-controls", "sc-main")
-			if key.SwitchBlocked {
+			if key.Busy {
 				b.attr("disabled", "")
 			}
 			m.sourceIcon(b, "icon", "repo", "")

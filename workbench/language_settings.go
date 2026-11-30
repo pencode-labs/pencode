@@ -17,6 +17,7 @@ const (
 	languageServerSettings
 	debugAdapterSettings
 	diskStorageSettings
+	remoteListenerSettings
 )
 
 func (m *workspaceModel) toolPaths(id string) *map[string]string {

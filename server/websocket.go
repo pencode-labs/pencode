@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -28,10 +29,26 @@ func ServeWebSocket(parent context.Context, listener net.Listener, token string,
 	var sessions sync.WaitGroup
 	stopping := false
 	expected := sha256.Sum256([]byte("Bearer " + token))
+	browserToken := sha256.Sum256([]byte(remote.WebSocketTokenProtocol(token)))
+	// Browser clients explicitly supply a token and can be hosted on another origin.
+	browser := websocket.AcceptOptions{Subprotocols: []string{remote.WebSocketProtocol}, InsecureSkipVerify: true}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
-		authorization := sha256.Sum256([]byte(r.Header.Get("Authorization")))
-		if subtle.ConstantTimeCompare(authorization[:], expected[:]) != 1 {
+		header := r.Header.Get("Authorization")
+		authorization := sha256.Sum256([]byte(header))
+		authenticated := subtle.ConstantTimeCompare(authorization[:], expected[:]) == 1
+		var acceptOptions *websocket.AcceptOptions
+		if header == "" {
+			for _, value := range r.Header.Values("Sec-WebSocket-Protocol") {
+				for offer := range strings.SplitSeq(value, ",") {
+					digest := sha256.Sum256([]byte(strings.TrimSpace(offer)))
+					if subtle.ConstantTimeCompare(digest[:], browserToken[:]) == 1 {
+						authenticated, acceptOptions = true, &browser
+					}
+				}
+			}
+		}
+		if !authenticated {
 			w.Header().Set("WWW-Authenticate", "Bearer")
 			http.Error(w, "Unauthorized", http.StatusUnauthorized)
 			return
@@ -45,7 +62,7 @@ func ServeWebSocket(parent context.Context, listener net.Listener, token string,
 		sessions.Add(1)
 		mu.Unlock()
 		defer sessions.Done()
-		conn, err := websocket.Accept(w, r, nil)
+		conn, err := websocket.Accept(w, r, acceptOptions)
 		if err != nil {
 			return
 		}

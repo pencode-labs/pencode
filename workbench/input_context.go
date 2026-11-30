@@ -231,7 +231,7 @@ func (m *workspaceModel) runInputContextEdit(world *ecs.World, ref string) {
 		return
 	}
 	field := world.GetMut[engineui.TextField](c.target)
-	control, isControl := world.Get[htmlui.Control](c.target)
+	control, _ := world.Get[htmlui.Control](c.target)
 	if !c.open || field == nil || control.Disabled || field.Value != c.value || !scene.IsInteractive(world, c.target) {
 		return
 	}
@@ -257,17 +257,33 @@ func (m *workspaceModel) runInputContextEdit(world *ecs.World, ref string) {
 		return
 	}
 	state, _ := world.GetResource[*input.State]()
-	start, end := min(c.caret, c.anchor), max(c.caret, c.anchor)
+	target, caret, anchor, original := c.target, c.caret, c.anchor, field.Value
 	var edit input.TextEdit
 	inputType := "deleteContentBackward"
 	switch index {
 	case 0, 1:
-		begin, finish := pencodeSelectionBytes(field.Value, start, end)
-		if !state.SetClipboardText(field.Value[begin:finish]) || index == 1 {
+		begin, finish := pencodeSelectionBytes(original, min(caret, anchor), max(caret, anchor))
+		text := original[begin:finish]
+		if index == 1 {
+			state.SetClipboardText(text, nil)
 			return
 		}
-		inputType = "deleteByCut"
-		edit.Command = input.TextCommandBackspace
+		state.SetClipboardText(text, func(ok bool) {
+			if !ok || state.Composing() || c.open || c.target != target || !scene.IsInteractive(world, target) {
+				return
+			}
+			if !c.restore && m.fontResources.FocusedControl() != target {
+				return
+			}
+			field := world.GetMut[engineui.TextField](target)
+			control, _ := world.Get[htmlui.Control](target)
+			if field == nil || field.Value != original || field.Caret != caret || field.Anchor != anchor || control.Disabled || control.ReadOnly || field.Password {
+				return
+			}
+			c.applyEdit(world, state, field, input.TextEdit{Command: input.TextCommandBackspace}, "deleteByCut")
+			markPencodeRootDirtyByModel(m.fontResources, m)
+		})
+		return
 	case 2:
 		value, ok := state.ClipboardText()
 		if !ok || value == "" {
@@ -277,17 +293,24 @@ func (m *workspaceModel) runInputContextEdit(world *ecs.World, ref string) {
 	case 3:
 		edit.Command = input.TextCommandBackspace
 	}
-	editable, isEditable := world.Get[htmlui.Editable](c.target)
+	c.applyEdit(world, state, field, edit, inputType)
+}
+
+func (c *pencodeInputContext) applyEdit(world *ecs.World, state *input.State, field *engineui.TextField, edit input.TextEdit, inputType string) {
+	target, anchor, caret := c.target, c.anchor, c.caret
+	control, isControl := world.Get[htmlui.Control](target)
+	start, end := min(caret, anchor), max(caret, anchor)
+	editable, isEditable := world.Get[htmlui.Editable](target)
 	if isEditable {
-		event := htmlui.DispatchAction(world, htmlui.Event{Entity: editable.Owner, Target: c.target, ID: editable.ID,
+		event := htmlui.DispatchAction(world, htmlui.Event{Entity: editable.Owner, Target: target, ID: editable.ID,
 			Kind: htmlui.EventBeforeInput, Value: field.Value, InputType: inputType, Data: edit.Text,
-			Anchor: c.anchor, Focus: c.caret, Bubbles: true, Cancelable: true})
+			Anchor: anchor, Focus: caret, Bubbles: true, Cancelable: true})
 		world.WriteMessage(event)
 		if event.DefaultPrevented {
 			return
 		}
 	}
-	multiline := world.Has[engineui.Textarea](c.target) || isEditable
+	multiline := world.Has[engineui.Textarea](target) || isEditable
 	apply := state.ApplyTextEditsInRange
 	if field.Buffer != nil {
 		apply = field.Buffer.ApplyTextEditsInRange
@@ -300,20 +323,20 @@ func (m *workspaceModel) runInputContextEdit(world *ecs.World, ref string) {
 	field.Value, field.Caret, field.Anchor, field.Composition = value, caret, caret, ""
 	field.RecordEdit(previous)
 	c.caret, c.anchor = caret, caret
-	if number := world.GetMut[engineui.NumberInput](c.target); number != nil {
+	if number := world.GetMut[engineui.NumberInput](target); number != nil {
 		number.Changed = true
 	}
 	if isEditable {
-		htmlui.SetEditableValue(world, c.target, value)
-		htmlui.SetEditableSelection(world, c.target, caret, caret)
-		world.WriteMessage(htmlui.Event{Entity: editable.Owner, Target: c.target, ID: editable.ID,
+		htmlui.SetEditableValue(world, target, value)
+		htmlui.SetEditableSelection(world, target, caret, caret)
+		world.WriteMessage(htmlui.Event{Entity: editable.Owner, Target: target, ID: editable.ID,
 			Kind: htmlui.EventInput, Value: value, InputType: inputType, Data: edit.Text,
 			Anchor: caret, Focus: caret, Bubbles: true})
 	} else {
-		world.WriteMessage(engineui.InputEvent[string]{Entity: c.target, Value: value})
+		world.WriteMessage(engineui.InputEvent[string]{Entity: target, Value: value})
 		if isControl {
-			htmlui.CommitTextEdit(world, c.target)
-			htmlui.PublishEvent(world, htmlui.Event{Entity: control.Owner, Target: c.target, ID: control.ID,
+			htmlui.CommitTextEdit(world, target)
+			htmlui.PublishEvent(world, htmlui.Event{Entity: control.Owner, Target: target, ID: control.ID,
 				FormID: control.FormID, Name: control.Name, Kind: htmlui.EventInput, Value: value, Bubbles: true})
 		}
 	}

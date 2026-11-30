@@ -263,7 +263,7 @@ func (model *workspaceModel) applyProjectExtensionUI(project *pencodeProject, ow
 			if active {
 				model.selectExtensionTab(surface)
 			} else {
-				state.editor = surface
+				state.setEditor(surface)
 				if project != nil {
 					project.sourceControl.Active = ""
 				}
@@ -594,10 +594,17 @@ func (s *pencodeExtensionSurface) setView(view *peb.EditorView) error {
 				}
 				if value, ok := surface.copies[c.Ref]; ok {
 					if state, ok := surface.model.fontResources.Resource[*input.State](); ok {
-						if state.SetClipboardText(value) && surface.copiedRef != c.Ref {
-							surface.copiedRef = c.Ref
-							markPencodeRootDirtyByModel(surface.model.fontResources, surface.model)
+						ref := c.Ref
+						if surface.copiedRef == ref {
+							state.SetClipboardText(value, nil)
+							return
 						}
+						state.SetClipboardText(value, func(ok bool) {
+							if ok && surface.live() && surface.copies[ref] == value && surface.copiedRef != ref {
+								surface.copiedRef = ref
+								markPencodeRootDirtyByModel(surface.model.fontResources, surface.model)
+							}
+						})
 					}
 					return
 				}
@@ -1052,8 +1059,6 @@ func (model *workspaceModel) closeExtensionSurface(s *pencodeExtensionSurface, r
 		if wasLive {
 			state.editor = nil
 			model.selectEditorTabNeighbor(pencodeEditorTab{surface: s})
-			// A neighboring loose file can activate another project.
-			state = &model.projectActions(s.project).ui
 		} else {
 			state.editor = nil
 			for _, other := range state.surfaces {

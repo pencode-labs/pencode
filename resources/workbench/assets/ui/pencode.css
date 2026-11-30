@@ -1894,9 +1894,14 @@ textarea:focus {
     pointer-events: none;
 }
 
-.pencode-setting-switch-thumb.active {
+.pencode-setting-switch-thumb.active,
+.pencode-setting-switch input:checked + .pencode-setting-switch-thumb {
     transform: translateX(14px);
     background: var(--vscode-button-foreground);
+}
+
+.pencode-listener-port {
+    width: 76px;
 }
 
 .pencode-settings-row.pencode-update-row {
@@ -2743,7 +2748,7 @@ textarea:focus {
 .sc-repositories[data-collapsed="true"] { width: 36px; min-width: 36px; max-width: 36px; }
 .sc-repositories-header { display: flex; align-items: center; flex: 0 0 32px; padding: 0 5px; }
 .sc-repositories-header > .sc-heading { flex: 1; min-width: 0; padding: 0 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sc-repositories-toggle { flex: 0 0 24px; width: 24px; height: 24px; }
+.sc-repositories-header > .pencode-icon-button, .sc-repositories-toggle { flex: 0 0 24px; width: 24px; height: 24px; }
 .sc-repositories-toggle[aria-expanded="true"] .sc-icon { transform: rotate(180deg); }
 .sc-repositories-list { flex: 1; min-height: 0; overflow: auto; padding: 0 4px 4px; }
 .sc-repository-row { display: flex; align-items: stretch; min-height: 34px; min-width: 0; border-radius: 6px; }
@@ -2823,12 +2828,12 @@ textarea:focus {
     outline-offset: -1px;
 }
 .sc-file-group { min-width: 0; }
-.sc-group-heading { display: flex; align-items: center; height: 32px; padding: 0; }
-.sc-group-toggle { height: 32px; display: flex; flex: 1; min-width: 0; align-items: center; gap: 5px; padding: 7px 0; text-align: left; }
+.sc-group-heading { display: flex; align-items: center; height: 32px; padding: 0 4px 0 0; border-radius: 8px; }
+.sc-group-heading:hover, .sc-group-heading:focus-within { background: var(--vscode-list-hoverBackground); }
+.sc-group-toggle { height: 32px; display: flex; flex: 1; min-width: 0; align-items: center; gap: 5px; padding: 0; border: 0; text-align: left; }
 .sc-group-label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .sc-group-action { flex: 0 0 22px; width: 22px; height: 22px; min-height: 22px; visibility: hidden; }
-.sc-group-heading:hover > .sc-group-action { visibility: visible; }
-.sc-group-toggle:hover { background: var(--vscode-list-hoverBackground); }
+.sc-group-heading:hover > .sc-group-action, .sc-group-heading:focus-within > .sc-group-action { visibility: visible; }
 .sc-panel .muted, .sc-editor .muted { padding: 6px; color: var(--vscode-descriptionForeground); }
 .sc-code-panel { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; }
 .sc-submodule-summary { flex: 1; min-height: 0; margin: 0; padding: 16px; overflow: auto; color: var(--vscode-editor-foreground); background: var(--vscode-editor-background); font-family: monospace; font-size: 13px; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -3442,9 +3447,12 @@ textarea:focus {
 }
 
 .pencode-titlebar.native-controls .pencode-project-switcher {
-    left: 81px;
     right: calc(50% + 192px);
     width: auto;
+}
+
+.pencode-titlebar.macos-controls .pencode-project-switcher {
+    left: 81px;
 }
 
 .pencode-project-tabs {
@@ -3485,16 +3493,15 @@ textarea:focus {
     color: var(--vscode-titleBar-activeForeground);
 }
 
-.pencode-project-tab[data-drag="source"] {
-    opacity: .55;
+.pencode-project-tab[data-placeholder] {
+    background: var(--vscode-toolbar-hoverBackground);
+    outline: 1px solid var(--vscode-focusBorder);
+    outline-offset: -1px;
+    pointer-events: none;
 }
 
-.pencode-project-tab[data-drag="before"] {
-    box-shadow: inset 2px 0 0 var(--vscode-focusBorder);
-}
-
-.pencode-project-tab[data-drag="after"] {
-    box-shadow: inset -2px 0 0 var(--vscode-focusBorder);
+.pencode-project-tab[data-placeholder] > button {
+    display: none;
 }
 
 .pencode-project-tab-preview {

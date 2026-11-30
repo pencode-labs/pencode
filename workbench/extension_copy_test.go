@@ -12,7 +12,7 @@ import (
 func TestExtensionCopyButtonUsesLocalClipboardAndRegionUpdates(t *testing.T) {
 	app, m, _, state := languageInteractionFixture(t)
 	var copied string
-	state.SetClipboard(func(value string) bool { copied = value; return true }, nil)
+	state.SetClipboard(testClipboardWriter(&copied), nil)
 	show := func(value string) {
 		t.Helper()
 		if err := m.applyExtensionUI("test", &extensions.ActionSession{}, peb.UI{ID: "copy", Kind: peb.EditorTab, View: &peb.EditorView{
@@ -41,14 +41,14 @@ func TestExtensionCopyButtonUsesLocalClipboardAndRegionUpdates(t *testing.T) {
 		t.Fatalf("copied %q, want exact source %q", copied, original)
 	}
 	s.copiedRef = ""
-	state.SetClipboard(func(string) bool { return false }, nil)
+	state.SetClipboard(func(_ string, complete func(bool)) { complete(false) }, nil)
 	propsFailed := pencodeExtensionSurfaceProps{Surface: s}
 	failed := htmlui.ComponentEventContext[pencodeExtensionSurfaceProps, struct{}]{Props: &propsFailed, Ref: "copy", Event: htmlui.Event{Kind: htmlui.EventClick}}
 	s.definition.Behavior.HandleEvent(&failed)
 	if s.copiedRef != "" {
 		t.Fatal("failed copy enabled check icon")
 	}
-	state.SetClipboard(func(value string) bool { copied = value; return true }, nil)
+	state.SetClipboard(testClipboardWriter(&copied), nil)
 	show("changed\nmessage")
 	s = m.actions.ui.editor
 	props := pencodeExtensionSurfaceProps{Surface: s}

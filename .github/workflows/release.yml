@@ -4,15 +4,6 @@ on:
   push:
     branches: [main]
     tags: ['v*']
-    paths:
-      - '.github/workflows/release.yml'
-      - 'Makefile'
-      - 'cmd/pencode-release/**'
-      - 'cmd/pencode-build-servers/**'
-      - 'cmd/pencode-server/**'
-      - 'internal/version/**'
-      - 'internal/ripgrep/**'
-      - 'packaging/**'
   workflow_dispatch:
 
 permissions:
@@ -178,6 +169,13 @@ jobs:
           make release-wasm VERSION="$RELEASE_VERSION"
           cd dist
           sha256sum --check pencode-*-web-wasm.zip.sha256
+      - name: Unpack verified browser distribution for GitHub Pages
+        if: github.repository == 'pencode-labs/pencode' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        run: unzip -q "dist/pencode-$RELEASE_VERSION-web-wasm.zip" -d "$RUNNER_TEMP/pencode-pages"
+      - uses: actions/upload-pages-artifact@v4
+        if: github.repository == 'pencode-labs/pencode' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        with:
+          path: ${{ runner.temp }}/pencode-pages
       - uses: actions/upload-artifact@v4
         with:
           name: pencode-web-wasm
@@ -185,6 +183,39 @@ jobs:
             pencode/dist/pencode-*-web-wasm.zip
             pencode/dist/pencode-*-web-wasm.zip.sha256
           if-no-files-found: error
+
+  deploy_browser:
+    name: Deploy browser to GitHub Pages
+    if: github.repository == 'pencode-labs/pencode' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    needs: browser
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: browser-pages
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Check that the build is for the latest main commit
+        id: current
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          main_sha=$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq '.object.sha')
+          if [[ "$GITHUB_SHA" == "$main_sha" ]]; then
+            echo 'deploy=true' >> "$GITHUB_OUTPUT"
+          else
+            echo "Skipping Pages deployment for $GITHUB_SHA because main is now at $main_sha."
+          fi
+      - name: Deploy verified browser build
+        id: deployment
+        if: steps.current.outputs.deploy == 'true'
+        uses: actions/deploy-pages@v4
 
   publish:
     if: github.ref_type == 'tag'

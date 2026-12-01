@@ -109,7 +109,9 @@ make run
 
 可使用 `pencode [--] <文件或目录> ...` 打开本地文件或文件夹。单文件以父目录作为工作区，直接打开为固定的可编辑标签页；同一目录的多个文件共用工作区。本地路径不能与远程连接参数同时使用。也可以将文件或文件夹拖到启动页或编辑器中打开，重复打开会保留标签页中的未保存内容；在远程会话中拖入本地文件会另开本地窗口。原生安装包会将 Pencode 注册到 Windows、macOS、Linux 的“打开方式”中，并保留现有默认应用。macOS 支持 Finder 在首次启动和程序已运行时发送的文档打开事件。
 
-推送 `v*` tag 会触发[发布工作流](.github/workflows/release.yml)，分别构建 Linux、Windows、macOS 的 amd64 和 arm64 版本，校验后将六个原生安装包、六个独立服务端程序、浏览器 WASM ZIP 及 `SHA256SUMS` 上传到 GitHub Release。服务端附件名为 `pencode-server-<版本>-<系统>-<架构>`（Windows 附带 `.exe`），使用 `CGO_ENABLED=0` 编译，可单独下载并部署到远程主机。工作流固定使用兼容的 Onix 提交，可通过仓库的 Actions 变量 `ONIX_REF` 覆盖。手动运行工作流或在 `main` 上修改发布相关文件时，只生成可下载的构建产物，不创建 Release。构建依赖 Onix 文档列出的原生开发库；Windows 使用 MinGW-w64（LLVM MinGW 支持 arm64）。macOS 应用使用临时签名，尚未配置 Developer ID 签名和公证。
+推送 `v*` tag 会触发[发布工作流](.github/workflows/release.yml)，分别构建 Linux、Windows、macOS 的 amd64 和 arm64 版本，校验后将六个原生安装包、六个独立服务端程序、浏览器 WASM ZIP 及 `SHA256SUMS` 上传到 GitHub Release。服务端附件名为 `pencode-server-<版本>-<系统>-<架构>`（Windows 附带 `.exe`），使用 `CGO_ENABLED=0` 编译，可单独下载并部署到远程主机。工作流固定使用兼容的 Onix 提交，可通过仓库的 Actions 变量 `ONIX_REF` 覆盖。推送到 `main` 或手动构建分支时，也会生成可下载的构建产物。构建依赖 Onix 文档列出的原生开发库；Windows 使用 MinGW-w64（LLVM MinGW 支持 arm64）。macOS 应用使用临时签名，尚未配置 Developer ID 签名和公证。
+
+[官网网页版](https://pencode-labs.github.io/pencode/)会自动部署 `main` 当前提交的成功浏览器构建，包括指向同一提交的 `v*` 标签构建。使用官网网页版时，通过 `wss://` 连接 Pencode 工作区服务器。
 
 安装 `brotli` 和当前主机的编译依赖后，运行 `make release-wasm VERSION=v0.1.0` 构建浏览器版本。GitHub Actions 发布工作流使用同一命令，并发布 `pencode-<版本>-web-wasm.zip`。ZIP 和 SHA-256 文件默认输出到 `dist/`。ZIP 包含 `index.html`、配套的 Go 运行时、WASM、Onix 资源和 Noto Sans Mono CJK SC 字体及其许可证。解包后通过 HTTP 或 HTTPS 托管整个目录，并为 `.wasm` 使用 `application/wasm`。浏览器从同一站点加载字体，无需字体授权或访问外网。本地预览可运行 `python3 -m http.server 8000 --bind 127.0.0.1 --directory dist/web`，再访问 `http://127.0.0.1:8000/`。
 

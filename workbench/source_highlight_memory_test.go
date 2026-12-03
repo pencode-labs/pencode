@@ -87,6 +87,12 @@ func TestSourceDiffReusesFilePaintWithoutSkippingAlignment(t *testing.T) {
 	if tab.DiffContent != tab.Result || len(tab.Blocks) != 1 {
 		t.Fatal("cached edited text retained stale diff geometry")
 	}
+	revision := m.highlightRevision
+	m.releaseIdleSyntaxMemory(m.syntaxMemoryDue)
+	m.renderSourceHighlight()
+	if m.highlightRevision != revision+1 || m.highlightRequest.sourceDoc != nil || !tab.Highlight[1].ready {
+		t.Fatal("releasing the idle diff parser lost its paint or submitted a new parse")
+	}
 	m.syntaxTheme, _ = syntax.BuiltinTheme("light-plus")
 	m.renderSourceHighlight()
 	if m.highlightRequest.sourceDoc != &tab.Highlight[0] || !m.highlightRequest.snapshot {

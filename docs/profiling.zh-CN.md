@@ -20,7 +20,7 @@ PENCODE_PROFILE_CPU_DURATION=0 PENCODE_PROFILE_HEAP_INTERVAL=0 make run
 PENCODE_PROFILE_CPU_INTERVAL=1m PENCODE_PROFILE_CPU_DURATION=10s PENCODE_PROFILE_HEAP_INTERVAL=10m make run
 ```
 
-默认在启动时采样 CPU 5 秒，之后每 5 分钟再次采样 5 秒；窗口之间完全停止 CPU profiler。`PENCODE_PROFILE_CPU_INTERVAL` 控制窗口启动间隔（默认 `5m`），`PENCODE_PROFILE_CPU_DURATION` 控制窗口长度（默认 `5s`，`0` 关闭 CPU 采样）。窗口长度不能超过启动间隔。`PENCODE_PROFILE_HEAP_INTERVAL` 独立控制 heap/resources 快照间隔（默认 `5m`，`0` 关闭所有 heap/resources 快照，包括基线和最终快照）。这些设置使用 Go duration 格式，如 `10s`、`5m`；只作用于已启用的记录器。
+默认在启动时采样 CPU 5 秒，之后每 5 分钟再次采样 5 秒；窗口之间完全停止 CPU profiler。`PENCODE_PROFILE_CPU_INTERVAL` 控制窗口启动间隔（默认 `5m`），`PENCODE_PROFILE_CPU_DURATION` 控制窗口长度（默认 `5s`，`0` 关闭 CPU 采样）。窗口长度不能超过启动间隔。`PENCODE_PROFILE_HEAP_INTERVAL` 独立控制 heap/resources 快照间隔（服务端默认 `15m`，桌面端默认 `5m`，`0` 关闭所有 heap/resources 快照，包括基线和最终快照）。这些设置使用 Go duration 格式，如 `10s`、`5m`；只作用于已启用的记录器。
 
 设置与当前工作区所在设备保持一致：在远程工作区更改开关会保存到远端配置，仅在远端服务端重启后生效，不改变本地桌面进程的记录。SSH 上的独立服务端使用远端设置、环境变量及目录。外部扩展、语言服务器和终端子进程不包含在当前进程的 CPU/堆采样中。
 
@@ -28,7 +28,7 @@ PENCODE_PROFILE_CPU_INTERVAL=1m PENCODE_PROFILE_CPU_DURATION=10s PENCODE_PROFILE
 | --- | --- |
 | `session.json` | 时间、角色、PID、版本、系统及架构 |
 | `cpu-000000.pprof` | 每个 CPU 采样窗口结束后封存，默认每 5 分钟采样 5 秒，保留最近 60 段 |
-| `heap-000001.pprof` | 默认每 5 分钟的 Go 采样堆，包含 `inuse_space` 和累计 `alloc_space`，保留最近 60 份 |
+| `heap-000001.pprof` | Go 采样堆，服务端默认每 15 分钟、桌面端默认每 5 分钟采样，包含 `inuse_space` 和累计 `alloc_space`，保留最近 60 份 |
 | `resources-000001.pprof` | 与堆快照同一时刻的资源指标，保留最近 60 份 |
 | `heap-baseline.pprof`、`resources-baseline.pprof` | 启用堆快照时保存启动基线，始终保留 |
 | `heap-final.pprof`、`resources-final.pprof` | 启用堆快照时保存正常退出的最终快照 |

@@ -46,6 +46,23 @@ func TestGitRebasingWorktreeIsolation(t *testing.T) {
 		}
 		check(opened.Path, false)
 	}
+	// An already open checkout can be redirected by replacing its gitfile.
+	marker := filepath.Join(linked, ".git")
+	replacement := marker + ".new"
+	if err := os.WriteFile(replacement, []byte("gitdir: "+filepath.Join(workspace.Path, ".git")+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(replacement, marker); err != nil {
+		t.Fatal(err)
+	}
+	state := filepath.Join(workspace.Path, ".git", "rebase-merge")
+	if err := os.Mkdir(state, 0755); err != nil {
+		t.Fatal(err)
+	}
+	check(opened.Path, true)
+	if err := os.Remove(state); err != nil {
+		t.Fatal(err)
+	}
 	// REBASE_HEAD can remain after rebase completion and is not a state flag.
 	git(workspace.Path, "update-ref", "REBASE_HEAD", "HEAD")
 	check(workspace.Path, false)

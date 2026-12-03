@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path"
 	"strings"
+	"time"
 	"unsafe"
 
 	"github.com/onix-engine/onix/scene"
@@ -211,6 +212,7 @@ func (model *workspaceModel) submitHighlightJob(job pencodeHighlightJob) {
 			document.Close()
 		}, model.backgroundWake())
 	}
+	model.syntaxMemoryDue = time.Time{}
 	model.highlightRevision++
 	job.lineInfoFormat = model.tr("行 %d · %d 字符")
 	job.backend = model.backend

@@ -9,16 +9,20 @@ import (
 	"github.com/onix-engine/onix/syntax"
 )
 
-func TestPencodeIdleKeepsActiveLexicalState(t *testing.T) {
+func TestPencodeIdleReleasesParserAndKeepsPaint(t *testing.T) {
 	file := &openFile{Path: "main.go", contentSnapshot: snapshotText("package demo\nvar Before = 1\n")}
 	model := workspaceModel{files: map[string]*openFile{file.Path: file}, tabs: []string{file.Path}, activePath: file.Path}
 	defer model.closeHighlightWorker()
 	settlePencodeHighlight(t, &model)
 	spans := slices.Clone(model.highlightScratch)
 	revision := model.highlightRevision
+	model.releaseIdleSyntaxMemory(time.Now().Add(2 * time.Second))
+	if model.highlightRevision != revision {
+		t.Fatal("a short typing pause released the incremental parser")
+	}
 	model.releaseIdleSyntaxMemory(model.syntaxMemoryDue)
-	if model.highlightRevision != revision || !slices.Equal(model.highlightScratch, spans) {
-		t.Fatal("idle maintenance discarded active lexical state or lost paint spans")
+	if model.highlightRevision != revision+1 || !slices.Equal(model.highlightScratch, spans) {
+		t.Fatal("idle parser release did not preserve paint spans")
 	}
 	if allocs := testing.AllocsPerRun(50, func() {
 		model.highlighted = false

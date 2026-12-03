@@ -115,6 +115,18 @@ func TestLanguageHistoryDiffTargetsDisplayedSide(t *testing.T) {
 			t.Fatal("closed diff retained document")
 		}
 	}
+	for pane := 1; pane <= 2; pane++ {
+		key := pencodeLanguageKey{m.projectPath, normal.key.id, pane}
+		session := m.languages.sessions[key]
+		if session == nil || session.idleUntil.IsZero() {
+			t.Fatal("closed comparison did not schedule LSP shutdown")
+		}
+		session.idleUntil = time.Now().Add(-time.Second)
+	}
+	m.syncLanguageDocuments()
+	if len(m.languages.sessions) != 1 || m.languages.sessions[normal.key] != normal {
+		t.Fatal("idle comparison processes outlived their documents")
+	}
 	if file.snapshot() != original || m.languages.documents[file].uri != uri {
 		t.Fatal("diff changed the workspace document")
 	}

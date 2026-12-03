@@ -1744,7 +1744,11 @@ func (model *workspaceModel) resetHighlight() {
 }
 
 func (model *workspaceModel) scheduleSyntaxMemoryRelease() {
-	model.syntaxMemoryDue = time.Now().Add(2 * time.Second)
+	delay := 2 * time.Second
+	if model.sourceState().visible() || model.activeFile() != nil && model.textEditorActive() {
+		delay = 2 * time.Minute
+	}
+	model.syntaxMemoryDue = time.Now().Add(delay)
 	if model.app != nil && model.app.WakeAt != nil {
 		model.app.WakeAt(model.syntaxMemoryDue)
 	}
@@ -1763,10 +1767,16 @@ func (model *workspaceModel) releaseIdleSyntaxMemory(now time.Time) {
 		return
 	}
 	model.syntaxMemoryDue = time.Time{}
-	// Keep lightweight line states for the active document across pauses in
-	// typing. Releasing them here would turn the next edit into a full scan.
-	if model.sourceState().visible() || model.activeFile() != nil && model.textEditorActive() {
+	if model.highlightRequest.file != nil || model.highlightRequest.sourceDoc != nil {
 		return
+	}
+	if file := model.activeFile(); file != nil && !model.sourceState().visible() && model.textEditorActive() {
+		if model.highlightPending {
+			return
+		}
+		if _, ok := model.highlightCache.get(file, model.syntaxTheme, model.syntaxDefinitions); !ok {
+			return
+		}
 	}
 	model.releaseSyntaxWorker()
 }

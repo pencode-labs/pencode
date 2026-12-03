@@ -165,10 +165,11 @@ func TestPencodeIconsRasterizeThemeColorsAndReuseTextures(t *testing.T) {
 		if x, y := texture.RasterScale(); x != 1 || y != 1 {
 			t.Fatalf("%s raster scale = %gx%g, want 1x1", source, x, y)
 		}
-		if descriptor := driver.descriptors[texture.RenderHandle()]; descriptor.Filter != render.TextureFilterLinearMipmapLinear {
+		handle := texture.RenderHandleFor(device)
+		if descriptor := driver.descriptors[handle]; descriptor.Filter != render.TextureFilterLinearMipmapLinear {
 			t.Fatalf("%s uploaded without mipmap filtering: %v", source, descriptor.Filter)
 		}
-		pixels := driver.pixels[texture.RenderHandle()]
+		pixels := driver.pixels[handle]
 		expected, ok := theme.LookupColor(key.foreground)
 		if !ok {
 			t.Fatalf("test theme is missing %q for %s", key.foreground, key.source)

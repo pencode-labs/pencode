@@ -5,15 +5,29 @@ import (
 	"encoding/binary"
 	"io"
 	"sync"
+	"weak"
 
 	"github.com/pencode-labs/pencode/protocol"
 )
 
+type streamBuffer [protocol.ChunkSize]byte
+
 type serviceChunk struct {
-	err  error
-	n    int
-	data [protocol.ChunkSize]byte
+	err    error
+	data   *streamBuffer
+	buffer weak.Pointer[streamBuffer]
+	n      int
 }
+
+func acquireChunk(buffer weak.Pointer[streamBuffer]) serviceChunk {
+	data := buffer.Value()
+	if data == nil {
+		data = new(streamBuffer)
+		buffer = weak.Make(data)
+	}
+	return serviceChunk{data: data, buffer: buffer}
+}
+
 type readOnlyStream struct{ io.ReadCloser }
 
 func (readOnlyStream) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
@@ -23,8 +37,8 @@ type serviceStream struct {
 	process              io.ReadWriteCloser
 	readerDone, waitDone chan struct{}
 	related              *serviceStream
-	ready                chan *serviceChunk
-	free                 chan *serviceChunk
+	ready                chan serviceChunk
+	available            chan weak.Pointer[streamBuffer]
 	done                 chan struct{}
 	root                 string
 	extension            uint64
@@ -35,7 +49,7 @@ type serviceStream struct {
 
 func newServiceStream(ctx context.Context, p io.ReadWriteCloser, related *serviceStream) *serviceStream {
 	const chunks = protocol.StreamWindow / protocol.ChunkSize
-	s := &serviceStream{process: p, related: related, ready: make(chan *serviceChunk, chunks), free: make(chan *serviceChunk, chunks), done: make(chan struct{}), readerDone: make(chan struct{}), waitDone: make(chan struct{})}
+	s := &serviceStream{process: p, related: related, ready: make(chan serviceChunk, chunks), available: make(chan weak.Pointer[streamBuffer], chunks), done: make(chan struct{}), readerDone: make(chan struct{}), waitDone: make(chan struct{})}
 	if p, ok := p.(interface{ Wait() error }); ok {
 		go func() { defer close(s.waitDone); s.waitErr = p.Wait() }()
 	} else {
@@ -47,27 +61,19 @@ func newServiceStream(ctx context.Context, p io.ReadWriteCloser, related *servic
 		defer stop()
 		allocated := 0
 		for {
-			var chunk *serviceChunk
-			select {
-			case <-s.done:
-				_, _ = io.Copy(io.Discard, p)
-				return
-			case chunk = <-s.free:
-			default:
-				// Idle streams need only the block used by the pending read.
-				// Grow on backlog, keeping the same bounded transfer window.
-				if allocated < chunks {
-					chunk = new(serviceChunk)
-					allocated++
-				} else {
-					select {
-					case <-s.done:
-						_, _ = io.Copy(io.Discard, p)
-						return
-					case chunk = <-s.free:
-					}
+			var buffer weak.Pointer[streamBuffer]
+			// Grow only on backlog. Returned buffers remain reusable until GC.
+			if allocated < chunks && len(s.available) == 0 {
+				allocated++
+			} else {
+				select {
+				case <-s.done:
+					_, _ = io.Copy(io.Discard, p)
+					return
+				case buffer = <-s.available:
 				}
 			}
+			chunk := acquireChunk(buffer)
 			chunk.n, chunk.err = p.Read(chunk.data[:])
 			if chunk.n == 0 && chunk.err == nil {
 				chunk.err = io.ErrNoProgress
@@ -96,7 +102,7 @@ func (s *serviceStream) read(ctx context.Context, e *protocol.Encoder) error {
 	}
 	// Wait for the first bytes only. Drain already available chunks without
 	// delaying interactive shell output to fill the bulk transfer window.
-	var chunk *serviceChunk
+	var chunk serviceChunk
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
@@ -113,9 +119,7 @@ func (s *serviceStream) read(ctx context.Context, e *protocol.Encoder) error {
 	for {
 		s.ended = chunk.err != nil
 		e.Buffer = append(e.Buffer, chunk.data[:chunk.n]...)
-		chunk.n = 0
-		chunk.err = nil
-		s.free <- chunk
+		s.available <- chunk.buffer
 		if s.ended || len(e.Buffer)+protocol.ChunkSize > end {
 			break
 		}

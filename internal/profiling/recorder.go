@@ -37,8 +37,11 @@ var defaults = options{
 	profileInterval: 5 * time.Minute, metricsInterval: time.Hour, profiles: 60, metricsFiles: 24,
 }
 
-func configuredOptions() (options, error) {
+func configuredOptions(role string) (options, error) {
 	value := defaults
+	if role == "server" {
+		value.profileInterval = 15 * time.Minute
+	}
 	for _, setting := range [...]struct {
 		duration *time.Duration
 		name     string
@@ -146,7 +149,7 @@ func Start(role string) (*Recorder, error) {
 		}
 		directory = filepath.Join(home, ".pencode", "profiles")
 	}
-	options, err := configuredOptions()
+	options, err := configuredOptions(role)
 	if err != nil {
 		return nil, err
 	}

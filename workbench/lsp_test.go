@@ -167,9 +167,34 @@ func TestLanguageWorkbenchGoplsAndExtensionUnload(t *testing.T) {
 		doc := model.languages.documents[file]
 		return doc != nil && doc.servers[session].saveRevision == file.saveRevision
 	})
-	model.removeLanguageServers("extensions/go/")
+	delete(project.Files, file.Path)
+	model.syncLanguageDocuments()
+	if session.idleUntil.IsZero() {
+		t.Fatal("closing the last document did not schedule shutdown")
+	}
+	project.Files[file.Path] = file
+	model.syncLanguageDocuments()
+	if !session.idleUntil.IsZero() || model.languages.sessions[session.key] != session {
+		t.Fatal("reopening during the grace period lost the language session")
+	}
+	delete(project.Files, file.Path)
+	model.syncLanguageDocuments()
+	session.idleUntil = time.Now().Add(-time.Second)
+	model.syncLanguageDocuments()
 	select {
 	case <-session.done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("idle language server failed to shut down")
+	}
+	project.Files[file.Path] = file
+	wait(func() bool { doc := model.languages.documents[file]; return doc != nil && len(doc.servers) == 1 })
+	restarted := model.languages.sessions[session.key]
+	if restarted == session {
+		t.Fatal("reopened document reused the retired session")
+	}
+	model.removeLanguageServers("extensions/go/")
+	select {
+	case <-restarted.done:
 	case <-time.After(3 * time.Second):
 		t.Fatal("unloaded language server process leaked")
 	}

@@ -16,6 +16,7 @@ import (
 type services struct {
 	ctx                    context.Context
 	watches                map[string]*workspaceWatch
+	rebasePaths            map[string]gitRebasePaths
 	roots                  map[string]bool
 	projects               map[uint64]string
 	derived                map[string]string
@@ -192,7 +193,7 @@ func (s *services) dispatch(ctx context.Context, payload []byte, e *protocol.Enc
 		if err := d.Done(); err != nil {
 			return err
 		}
-		return gitRebasing(ctx, root, e)
+		return s.gitRebasing(ctx, root, e)
 	case protocol.FileHistoryList, protocol.FileHistoryRestore, protocol.FileHistoryRead:
 		return s.fileHistory(ctx, op, root, &d, e)
 	case protocol.FileRead, protocol.FileSave:
@@ -222,6 +223,7 @@ func (s *services) closeWorkspace(id uint64) {
 	root := s.projects[id]
 	delete(s.projects, id)
 	delete(s.roots, root)
+	delete(s.rebasePaths, root)
 	if watch := s.watches[root]; watch != nil {
 		watch.cancel()
 		delete(s.watches, root)
@@ -241,6 +243,7 @@ func (s *services) closeWorkspace(id uint64) {
 				s.derived[derived] = replacement
 			} else {
 				delete(s.roots, derived)
+				delete(s.rebasePaths, derived)
 				delete(s.derived, derived)
 			}
 		}

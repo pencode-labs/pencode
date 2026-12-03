@@ -23,7 +23,17 @@ func (p *observedStreamReader) Read(data []byte) (int, error) {
 }
 
 func TestIdleServiceStreamsMemory(t *testing.T) {
+	for _, burst := range []bool{false, true} {
+		t.Run(map[bool]string{false: "fresh", true: "after-burst"}[burst], func(t *testing.T) {
+			testIdleServiceStreamsMemory(t, burst)
+		})
+	}
+}
+
+func testIdleServiceStreamsMemory(t *testing.T, burst bool) {
 	ctx := t.Context()
+	var payload [protocol.StreamWindow]byte
+	e := protocol.Encoder{Buffer: make([]byte, 0, protocol.StreamWindow+8)}
 	runtime.GC()
 	runtime.GC()
 	var before, after runtime.MemStats
@@ -40,6 +50,18 @@ func TestIdleServiceStreamsMemory(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatal("stream reader did not start")
 		}
+		if burst {
+			if _, err := writer.Write(payload[:]); err != nil {
+				t.Fatal(err)
+			}
+			for received := 0; received < len(payload); {
+				e.Reset()
+				if err := s.read(ctx, &e); err != nil {
+					t.Fatal(err)
+				}
+				received += len(e.Buffer) - 8
+			}
+		}
 	}
 	runtime.GC()
 	runtime.GC()
@@ -50,6 +72,8 @@ func TestIdleServiceStreamsMemory(t *testing.T) {
 	}
 	t.Logf("16 idle streams retain %.3f MiB", float64(used)/(1<<20))
 	runtime.KeepAlive(streams)
+	runtime.KeepAlive(&payload)
+	runtime.KeepAlive(&e)
 }
 
 func TestServiceStreamBacklogGrowsToBoundedWindow(t *testing.T) {

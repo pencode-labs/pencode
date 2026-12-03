@@ -171,20 +171,20 @@ func TestConfiguredIntervals(t *testing.T) {
 	t.Setenv("PENCODE_PROFILE_CPU_DURATION", "2s")
 	t.Setenv("PENCODE_PROFILE_CPU_INTERVAL", "10s")
 	t.Setenv("PENCODE_PROFILE_HEAP_INTERVAL", "20s")
-	value, err := configuredOptions()
+	value, err := configuredOptions("server")
 	if err != nil || value.cpuDuration != 2*time.Second || value.cpuInterval != 10*time.Second || value.profileInterval != 20*time.Second {
 		t.Fatalf("configured intervals: %+v, %v", value, err)
 	}
 	for _, invalid := range []string{"-1s", "bad", "11s"} {
 		t.Setenv("PENCODE_PROFILE_CPU_DURATION", invalid)
-		if _, err := configuredOptions(); err == nil {
+		if _, err := configuredOptions("server"); err == nil {
 			t.Fatalf("invalid duration accepted: %s", invalid)
 		}
 	}
 	t.Setenv("PENCODE_PROFILE_CPU_DURATION", "0")
 	t.Setenv("PENCODE_PROFILE_CPU_INTERVAL", "0")
 	t.Setenv("PENCODE_PROFILE_HEAP_INTERVAL", "0")
-	if value, err := configuredOptions(); err != nil || value.cpuDuration != 0 || value.profileInterval != 0 {
+	if value, err := configuredOptions("server"); err != nil || value.cpuDuration != 0 || value.profileInterval != 0 {
 		t.Fatalf("metrics-only configuration: %+v, %v", value, err)
 	}
 }

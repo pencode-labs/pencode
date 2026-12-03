@@ -55,13 +55,14 @@ type pencodeLanguageSynced struct {
 	saveRevision uint64
 }
 type pencodeLanguageSession struct {
-	server *extensions.LanguageServer
-	client *lsp.Client // published on UI thread by ready event
-	jobs   chan pencodeLanguageJob
-	cancel context.CancelFunc
-	done   chan struct{}
-	key    pencodeLanguageKey
-	failed bool
+	server       *extensions.LanguageServer
+	client       *lsp.Client // published on UI thread by ready event
+	jobs         chan pencodeLanguageJob
+	cancel       context.CancelFunc
+	done         chan struct{}
+	idleUntil    time.Time
+	key          pencodeLanguageKey
+	used, failed bool
 }
 
 // At most one queued snapshot per document is retained while a request runs.
@@ -468,6 +469,7 @@ func (model *workspaceModel) syncLanguageDocuments() {
 			return
 		}
 		session := model.startLanguageSession(pencodeLanguageKey{root, server.ID, pane}, server)
+		session.used = true
 		if session.client == nil || session.failed {
 			return
 		}
@@ -514,7 +516,7 @@ func (model *workspaceModel) syncLanguageDocuments() {
 		}
 		closed := true
 		for session := range doc.servers {
-			if session.failed {
+			if session.failed || state.sessions[session.key] != session {
 				delete(doc.servers, session)
 				continue
 			}
@@ -539,20 +541,29 @@ func (model *workspaceModel) syncLanguageDocuments() {
 			}
 		}
 	}
-	// Removing a root closes every process, including servers that failed to start.
+	// Keep each pane's document versions isolated. A short grace period
+	// lets a newly opened comparison reuse the process and its project index.
 	for key, session := range state.sessions {
-		present := key.root == model.projectPath
-		for _, project := range model.projects {
-			if project.Path == key.root {
-				present = true
-				break
+		if session.used {
+			session.used = false
+			session.idleUntil = time.Time{}
+			continue
+		}
+		if key.root == model.projectPath || model.projectIndex(key.root) >= 0 {
+			now := time.Now()
+			if session.idleUntil.IsZero() {
+				session.idleUntil = now.Add(30 * time.Second)
+			}
+			if now.Before(session.idleUntil) {
+				if model.app != nil && model.app.WakeAt != nil {
+					model.app.WakeAt(session.idleUntil)
+				}
+				continue
 			}
 		}
-		if !present {
-			session.cancel()
-			delete(state.sessions, key)
-			model.clearSessionProblems(session)
-		}
+		session.cancel()
+		delete(state.sessions, key)
+		model.clearSessionProblems(session)
 	}
 }
 func (model *workspaceModel) languageDocument() *pencodeLanguageDocument {

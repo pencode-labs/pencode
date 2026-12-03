@@ -69,30 +69,51 @@ func TestNativeInstaller(t *testing.T) {
 		if err != nil || !strings.Contains(string(output), "public.data") || !strings.Contains(string(output), "public.plain-text") || !strings.Contains(string(output), "<string>go</string>") || !strings.Contains(string(output), "public.folder") || !strings.Contains(string(output), "Alternate") {
 			t.Fatalf("missing macOS document handlers: %v: %s", err, output)
 		}
-		// The fixture lives outside /Applications. Register this copy and query
-		// Launch Services for the same candidates that Finder can offer.
+		// Launch Services excludes bundles in the system temporary directory
+		// from Open With. Register a copy in the user's Applications directory.
+		userHome, err := os.UserHomeDir()
+		if err != nil {
+			t.Fatal(err)
+		}
+		applications := filepath.Join(userHome, "Applications")
+		if err := os.MkdirAll(applications, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		installDir, err := os.MkdirTemp(applications, "pencode-installer-test-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := os.RemoveAll(installDir); err != nil {
+				t.Error(err)
+			}
+		})
+		installed := filepath.Join(installDir, "Pencode.app")
+		if output, err := exec.Command("ditto", bundle, installed).CombinedOutput(); err != nil {
+			t.Fatalf("copy test bundle: %v: %s", err, output)
+		}
 		register := "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
-		if output, err := exec.Command(register, "-f", bundle).CombinedOutput(); err != nil {
+		if output, err := exec.Command(register, "-f", installed).CombinedOutput(); err != nil {
 			t.Fatalf("register test bundle: %v: %s", err, output)
 		}
-		t.Cleanup(func() { _ = exec.Command(register, "-u", bundle).Run() })
+		t.Cleanup(func() { _ = exec.Command(register, "-u", installed).Run() })
 		files := []string{filepath.Join(stage, "main.go"), filepath.Join(stage, "notes.txt")}
 		for _, file := range files {
 			writeTestFile(t, file, "sample", 0o644)
 		}
-		check := exec.Command("swift", append([]string{"-", bundle}, files...)...)
+		check := exec.Command("swift", append([]string{"-", installed}, files...)...)
 		check.Stdin = strings.NewReader(`import AppKit
 let bundle = URL(fileURLWithPath: CommandLine.arguments[1]).resolvingSymlinksInPath().path
 for file in CommandLine.arguments.dropFirst(2) {
     let apps = NSWorkspace.shared.urlsForApplications(toOpen: URL(fileURLWithPath: file))
     guard apps.contains(where: { $0.resolvingSymlinksInPath().path == bundle }) else {
-        fatalError("Missing test bundle in Open With for \(file)")
+        print("Missing test bundle in Open With for \(file). Candidates: \(apps.map(\.path))")
+        exit(1)
     }
 }`)
 		if output, err := check.CombinedOutput(); err != nil {
 			t.Fatalf("query macOS document handlers: %v: %s", err, output)
 		}
-
 	}
 	if runtime.GOOS == "linux" {
 		listing, err := exec.Command("dpkg-deb", "--contents", destination).CombinedOutput()

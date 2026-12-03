@@ -16,8 +16,7 @@ type LifecycleEvent struct {
 	Kind        LifecycleKind
 }
 
-// LifecycleReply asks the host to confirm closure before proceeding. Empty
-// Message allows closure. ProjectClosed replies cannot prevent closure.
+// LifecycleReply carries an optional message for the extension output channel.
 type LifecycleReply struct{ Message string }
 
 func EncodeLifecycleEvent(dst []byte, v LifecycleEvent) ([]byte, error) {

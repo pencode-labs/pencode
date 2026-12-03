@@ -53,7 +53,9 @@ func (s *Session) SetRemoteListeners(listeners *remotelisten.Controller) {
 
 func NewSession(backend *client.Client) *Session {
 	if runtime.GOOS == "js" {
-		return newSession(backend, "", ".")
+		session := newSession(backend, "", ".")
+		session.market.cacheDirectory = "."
+		return session
 	}
 	cacheDirectory := ""
 	if home, err := os.UserHomeDir(); err == nil {
@@ -67,7 +69,7 @@ func NewSession(backend *client.Client) *Session {
 }
 
 func newSession(backend *client.Client, cacheDirectory, configDirectory string) *Session {
-	return &Session{backend: backend, localBackend: backend, views: make(map[*Mod]struct{}), fonts: make(map[string]pencodeFont), market: &pencodeMarketplace{}, quickHistory: loadPencodeQuickHistory(cacheDirectory), recentProjects: loadPencodeRecentProjects(configDirectory), stateDirectory: configDirectory}
+	return &Session{backend: backend, localBackend: backend, views: make(map[*Mod]struct{}), fonts: make(map[string]pencodeFont), market: &pencodeMarketplace{cacheDirectory: cacheDirectory}, quickHistory: loadPencodeQuickHistory(cacheDirectory), recentProjects: loadPencodeRecentProjects(configDirectory), stateDirectory: configDirectory}
 }
 
 func (s *Session) Close() {
@@ -89,6 +91,7 @@ func (s *Session) Close() {
 	if s.connection != nil {
 		s.connection.stop()
 	}
+	s.market.stop()
 	if s.backend != nil {
 		_ = s.backend.Close()
 	}
@@ -132,6 +135,17 @@ func (s *Session) LayoutSystem() ecs.SystemConfig {
 		System: func(context *ecs.SystemContext) error {
 			state, _ := context.World.GetResource[*input.State]()
 			previousRevision := state.TextInputConfig().Revision
+			diagnosticLayoutChanged := false
+			if s.active != nil && s.active.screen == pencodeWorkspace {
+				model := s.active.model
+				world, editor := model.fontResources, &model.editor
+				diagnosticLayoutChanged = editor.syncDiagnosticLayout(world, model, world.Mut[scene.Text2D](editor.text))
+				if diagnosticLayoutChanged {
+					if err := engineui.SyncAfterLayout(context.World); err != nil {
+						return err
+					}
+				}
+			}
 			changed := s.syncLayout(state)
 			if s.active != nil && s.active.model.syncImagePreview(s.active.model.fontResources) {
 				if err := s.active.model.fontResources.SyncHTML(); err != nil {
@@ -151,8 +165,8 @@ func (s *Session) LayoutSystem() ecs.SystemConfig {
 				world := model.fontResources
 				// A focus change after the regular IME pass resets the candidate
 				// rectangle. Publish the final caret before the window reads it.
-				if config := state.TextInputConfig(); config.Active && (changed || config.Revision != previousRevision) {
-					if changed {
+				if config := state.TextInputConfig(); config.Active && (changed || diagnosticLayoutChanged || config.Revision != previousRevision) {
+					if changed || diagnosticLayoutChanged {
 						if err := scene.SyncUIGlobalTransformSystem("").System(context); err != nil {
 							return err
 						}

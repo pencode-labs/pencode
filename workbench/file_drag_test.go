@@ -159,7 +159,7 @@ func TestFileDragUpdatesTreeBeforeWatchConfirmation(t *testing.T) {
 	if project.tree.revision != revision || sourceFirst(project.Entries) != before {
 		t.Fatal("watch confirmation rebuilt the tree")
 	}
-	matches, err := project.backend.SearchPaths(t.Context(), project.index, "nested/a.go", nil)
+	matches, err := project.backend.SearchPaths(t.Context(), project.index, "nested/a.go", false, nil)
 	if err != nil || !slices.Equal(matches, []string{"to/nested/a.go"}) {
 		t.Fatalf("file search after move: %v, %v", matches, err)
 	}

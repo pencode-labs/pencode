@@ -27,7 +27,7 @@ func defaultLanguageTool(ctx context.Context, tool *languagetool.Tool) (string, 
 	case languagetool.LLDB, "clangd", "sourcekit-lsp":
 		command, err := discoverLLVMTool(ctx, tool.ID)
 		return command, "", err
-	case "rust-analyzer":
+	case languagetool.RustAnalyzer:
 		command, err := rustAnalyzerCommand(ctx)
 		return command, "", err
 	case languagetool.Delve:
@@ -44,11 +44,11 @@ func defaultLanguageTool(ctx context.Context, tool *languagetool.Tool) (string, 
 		return "", "", err
 	case languagetool.Xdebug:
 		if script := os.Getenv("PENCODE_PHP_XDEBUG_PATH"); script != "" {
-			return xdebugCommand(script)
+			return nodeAdapterCommand(script)
 		}
 		cache := workspaceToolCache("PENCODE_PHP_TOOLS_DIR", "php")
 		if cache != "" {
-			command, entry, err := xdebugCommand(filepath.Join(cache, "xdebug", phpDebugScript))
+			command, entry, err := nodeAdapterCommand(filepath.Join(cache, "xdebug", phpDebugScript))
 			if !errors.Is(err, fs.ErrNotExist) {
 				return command, entry, err
 			}
@@ -90,9 +90,9 @@ func workspaceToolCache(env, subdir string) string {
 	return filepath.Join(cache, "pencode", subdir)
 }
 
-func xdebugCommand(script string) (string, string, error) {
+func nodeAdapterCommand(script string) (string, string, error) {
 	if !filepath.IsAbs(script) {
-		return "", "", fmt.Errorf("expected an absolute path to phpDebug.js: %s", script)
+		return "", "", fmt.Errorf("expected an absolute adapter script path: %s", script)
 	}
 	info, err := os.Stat(script)
 	if err != nil {
@@ -105,7 +105,7 @@ func xdebugCommand(script string) (string, string, error) {
 	return node, script, err
 }
 
-func getDebugAsset(ctx context.Context, address string) (io.ReadCloser, error) {
+func getToolAsset(ctx context.Context, address string) (io.ReadCloser, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return nil, err
@@ -125,7 +125,7 @@ func installXdebug(ctx context.Context, build string) error {
 	if _, err := exec.LookPath("node"); err != nil {
 		return fmt.Errorf("Xdebug adapter requires Node.js: %w", err)
 	}
-	body, err := getDebugAsset(ctx, "https://api.github.com/repos/xdebug/vscode-php-debug/releases/latest")
+	body, err := getToolAsset(ctx, "https://api.github.com/repos/xdebug/vscode-php-debug/releases/latest")
 	if err != nil {
 		return err
 	}
@@ -150,8 +150,26 @@ func installXdebug(ctx context.Context, build string) error {
 	return fmt.Errorf("Xdebug release has no asset %s", name)
 }
 
+func installOpenVSXAdapter(ctx context.Context, build, pkg string) error {
+	if _, err := exec.LookPath("node"); err != nil {
+		return fmt.Errorf("%s requires Node.js: %w", pkg, err)
+	}
+	body, err := getToolAsset(ctx, "https://open-vsx.org/api/"+pkg+"/latest")
+	if err != nil {
+		return err
+	}
+	defer body.Close()
+	var release struct {
+		Files struct{ Download string }
+	}
+	if err := json.NewDecoder(io.LimitReader(body, 2<<20)).Decode(&release); err != nil {
+		return err
+	}
+	return installDebugVSIX(ctx, build, release.Files.Download)
+}
+
 func installDebugVSIX(ctx context.Context, build, address string) error {
-	body, err := getDebugAsset(ctx, address)
+	body, err := getToolAsset(ctx, address)
 	if err != nil {
 		return err
 	}

@@ -124,30 +124,8 @@ func (s *Session) ActivateProject(profile connection.Profile, directory string) 
 	return c != nil && c.launchProfile.Remote() && (c.launch || c.busy || c.picker.autoOpen) && sameProjectPath(profile, c.launchProfile.Directory, directory)
 }
 
-// LocalProjectRoot returns the most specific workspace containing a local path.
-func (s *Session) LocalProjectRoot(name string) string {
-	if s.windowProfile().Remote() {
-		return ""
-	}
-	var root string
-	consider := func(path string) {
-		if len(path) > len(root) && localPathWithin(path, name) {
-			root = path
-		}
-	}
-	if s.active != nil {
-		for _, p := range s.active.model.projects {
-			consider(p.Path)
-		}
-	}
-	for _, path := range s.externalPaths {
-		consider(path)
-	}
-	if j := s.externalJob; j != nil && !j.finished {
-		consider(j.relative)
-	}
-	return root
-}
+// LocalWindow reports whether local document requests can use this window.
+func (s *Session) LocalWindow() bool { return !s.windowProfile().Remote() }
 
 // Local project identities follow the backend's absolute, symlink-resolved roots.
 func LocalOpenPath(name string) string {

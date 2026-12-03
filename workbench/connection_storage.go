@@ -17,9 +17,7 @@ func (c *pencodeConnection) loadProfiles() {
 		c.vaultExists = err == nil
 	} else {
 		c.profiles, err = connection.ReadProfiles(connection.ProfilePath())
-		if c.profiles == nil {
-			c.profileLoadError = err
-		}
+		c.profileLoadError = err
 	}
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		c.setMessage(err.Error(), true)

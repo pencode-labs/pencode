@@ -389,7 +389,10 @@ func TestWebSocketConnectionDialog(t *testing.T) {
 			// Hidden SSH fields cannot invalidate a direct connection.
 			s.connection.port = "invalid"
 			editorContextClick(t, app, model, state, "connection-save")
-			profiles := connection.LoadProfiles(connection.ProfilePath())
+			profiles, err := connection.ReadProfiles(connection.ProfilePath())
+			if err != nil {
+				t.Fatal(err)
+			}
 			if len(profiles) != 1 || profiles[0].WebSocket.Address != "ws://localhost:8080/ws" || profiles[0].WebSocket.Token != "saved-secret" || profiles[0].SSH != (remote.Target{}) {
 				t.Fatalf("direct connection form did not persist: %s; mode=%v address=%q", s.connection.message, s.connection.kind, s.connection.form.WebSocket.Address)
 			}

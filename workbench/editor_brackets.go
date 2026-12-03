@@ -83,15 +83,15 @@ type pencodeBracketBuilder struct {
 	token int
 }
 
-func (builder *pencodeBracketBuilder) add[V piecetree.Value](value V, tokens []syntax.Token, offset int, character rune) {
+func (builder *pencodeBracketBuilder) add[V piecetree.Value](value V, tokens syntax.TokenSet, offset int, character rune) {
 	source := piecetree.Text(value)
 	if character != '(' && character != ')' && character != '[' && character != ']' && character != '{' && character != '}' {
 		return
 	}
-	for builder.token < len(tokens) && tokens[builder.token].End <= offset {
+	for builder.token < len(tokens.Ranges) && int(tokens.Ranges[builder.token].End) <= offset {
 		builder.token++
 	}
-	if builder.token < len(tokens) && tokens[builder.token].Start <= offset && pencodeBracketIgnored(tokens[builder.token].Capture) {
+	if builder.token < len(tokens.Ranges) && int(tokens.Ranges[builder.token].Start) <= offset && pencodeBracketIgnored(tokens.Kinds[tokens.Ranges[builder.token].Kind].Capture) {
 		return
 	}
 	current := len(builder.items)

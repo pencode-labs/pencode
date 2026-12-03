@@ -123,8 +123,8 @@ func TestExternalPathsDifferentDirectoriesAndSymlink(t *testing.T) {
 	resourceTestWrite(t, &pencodeProject{Path: b}, "b.txt", "b")
 	s.OpenPaths(filepath.Join(a, "a.txt"), filepath.Join(b, "b.txt"))
 	settleExternalPaths(t, s, m)
-	if len(m.projects) != 2 || m.activeFile().content() != "b" {
-		t.Fatal("files from different directories did not get separate workspaces")
+	if len(m.projects) != 1 || len(m.tabs) != 2 || m.activeFile().content() != "b" {
+		t.Fatal("files from different directories did not share the standalone tab strip")
 	}
 	link := filepath.Join(t.TempDir(), "alias.txt")
 	if err := os.Symlink(filepath.Join(a, "a.txt"), link); err != nil {
@@ -132,7 +132,7 @@ func TestExternalPathsDifferentDirectoriesAndSymlink(t *testing.T) {
 	}
 	s.OpenPaths(link)
 	settleExternalPaths(t, s, m)
-	if len(m.projects) != 2 || m.activeFile().content() != "a" || len(m.activeProjectState().Tabs) != 1 {
+	if len(m.projects) != 1 || m.activeFile().content() != "a" || len(m.tabs) != 2 {
 		t.Fatal("symlink did not resolve to the existing document")
 	}
 }
@@ -176,37 +176,41 @@ func TestExternalPathsNativeDropUpdatesEditor(t *testing.T) {
 }
 
 func TestDroppedFileTabsStayInTheirProject(t *testing.T) {
-	for _, scope := range []string{"standalone", "project"} {
+	for _, scope := range []string{"outside", "other-project"} {
 		t.Run(scope, func(t *testing.T) {
 			app, m, _, state := languageInteractionFixture(t)
 			m.languages = nil
 			app.AddInputHandler(input.PhaseGlobal, m.session.HandleFileDrop)
 			other, originalFile := m.activeProjectState(), m.activeFile()
+			if err := loadProjectAndWait(t, m, t.TempDir()); err != nil {
+				t.Fatal(err)
+			}
+			owner := m.activeProjectState()
 			root := t.TempDir()
-			if scope == "project" {
-				if err := loadProjectAndWait(t, m, root); err != nil {
-					t.Fatal(err)
-				}
+			if scope == "other-project" {
+				root = other.Path
 			}
 			const name = "dropped.txt"
 			resourceTestWrite(t, &pencodeProject{Path: root}, name, "original")
-			state.Enqueue(input.Event{Kind: input.EventFilesDropped, File: filepath.Join(root, name)})
+			filename := LocalOpenPath(filepath.Join(root, name))
+			key := filepath.ToSlash(filename)
+			state.Enqueue(input.Event{Kind: input.EventFilesDropped, File: filename})
 			deadline := time.Now().Add(5 * time.Second)
-			for m.activePath != name {
+			for m.activePath != key {
 				languageInteractionStep(t, app)
 				if time.Now().After(deadline) {
 					t.Fatal("native drop did not open the file")
 				}
 				time.Sleep(time.Millisecond)
 			}
-			owner, dropped := m.activeProjectState(), m.activeFile()
-			if owner == other || owner.Loose != (scope == "standalone") {
+			dropped := m.activeFile()
+			if m.activeProjectState() != owner || len(m.projects) != 2 || m.revealProject != nil {
 				t.Fatal("drop selected the wrong project")
 			}
 			m.updateActiveContent("unsaved")
 			languageInteractionStep(t, app)
 
-			droppedCloseID := "file-tab-close:" + owner.Path + ":" + name
+			droppedCloseID := "file-tab-close:" + owner.Path + ":" + key
 			originalCloseID := "file-tab-close:" + other.Path + ":" + originalFile.Path
 			editorContextBounds(t, m, droppedCloseID)
 			editorContextClick(t, app, m, state, "project-tab-select:"+other.Path)
@@ -243,7 +247,7 @@ func TestExternalPathsLauncherDropEntersWorkspace(t *testing.T) {
 				t.Fatal("scene switch lost a dropped file")
 			}
 			languageInteractionStep(t, app)
-			for _, ref := range []string{"sidebar", "sidebar-resize", "sidebar-collapsed"} {
+			for _, ref := range []string{"project-tabs", "active-project-tab", "sidebar", "sidebar-resize", "sidebar-collapsed"} {
 				node, _ := m.fontResources.HTMLNode(m.surface, ref)
 				if _, visible := node.Bounds(); visible {
 					t.Fatalf("%s still occupies layout in a standalone file workspace", ref)
@@ -289,7 +293,7 @@ func TestExternalFileKeepsParentClosed(t *testing.T) {
 	}
 }
 
-func TestStandaloneFileTabsAreScopedToTheirWorkspace(t *testing.T) {
+func TestStandaloneFilesWithMatchingNames(t *testing.T) {
 	s, m := externalTestSession(t)
 	for _, content := range []string{"first", "second"} {
 		root := t.TempDir()
@@ -297,12 +301,14 @@ func TestStandaloneFileTabsAreScopedToTheirWorkspace(t *testing.T) {
 		s.OpenPaths(filepath.Join(root, "same.txt"))
 	}
 	settleExternalPaths(t, s, m)
+	p := m.activeProjectState()
+	if len(m.projects) != 1 || !p.Loose || len(p.Tabs) != 2 {
+		t.Fatalf("expected two standalone file tabs, got %v", p.Tabs)
+	}
 	for i, content := range []string{"first", "second"} {
-		p := m.projects[i]
-		m.activateProject(p)
-		want := []pencodeEditorTab{{project: p, path: "same.txt"}}
-		if got := slices.Collect(m.editorTabs()); !slices.Equal(got, want) || m.activeContent() != content {
-			t.Fatalf("workspace %d has wrong tabs or file content: %v, %q", i, got, m.activeContent())
+		m.selectProjectTab(p, p.Tabs[i])
+		if m.activeContent() != content || m.activeFile().Name != "same.txt" {
+			t.Fatalf("tab %d has wrong file: %q, %q", i, m.activePath, m.activeContent())
 		}
 	}
 }

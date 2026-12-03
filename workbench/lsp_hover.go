@@ -41,17 +41,19 @@ func (model *workspaceModel) pollHoverMarkup() bool {
 		}
 		model.hoverApplied = result.job.revision
 		h.nodes = result.nodes
-		h.positioned = false
+		h.resetPosition(h.viewport)
 		changed = true
 	})
 	return changed
 }
-func (model *workspaceModel) highlightLanguageHover() {
+
+// highlightLanguageHover reports when the formatted nodes are ready for layout.
+func (model *workspaceModel) highlightLanguageHover() bool {
 	model.pollHoverMarkup()
 	h := &model.languageUI.hover
 	model.ensureSyntaxTheme()
 	if h.theme == model.syntaxTheme && h.definitions == model.syntaxDefinitions {
-		return
+		return len(h.nodes) > 0
 	}
 	if model.hoverWorker == nil {
 		ctx, cancel := context.WithCancel(context.Background())
@@ -67,14 +69,14 @@ func (model *workspaceModel) highlightLanguageHover() {
 		}, func(result *pencodeHoverResult) { *result = pencodeHoverResult{} }, document.Close, model.backgroundWake())
 	}
 	h.theme, h.definitions = model.syntaxTheme, model.syntaxDefinitions
-	h.nodes = []htmlui.VNode{htmlui.TextVNode(1, "pre", h.body)}
-	h.positioned = false
+	h.nodes = nil
 	model.hoverRevision++
 	job := pencodeHoverJob{result: h.result, body: h.body, theme: model.syntaxTheme, definitions: model.syntaxDefinitions, revision: model.hoverRevision, token: h.token}
 	if h.file != nil {
 		job.path = h.file.Path
 	}
 	model.hoverWorker.submit(job)
+	return false
 }
 func (model *workspaceModel) closeHoverWorker() {
 	if model.hoverWorker != nil {

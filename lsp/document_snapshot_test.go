@@ -162,3 +162,79 @@ func TestDocumentSnapshotsKeepRangesAndVersions(t *testing.T) {
 		}
 	}
 }
+
+// Limit every transport write, including writes that cross the stream buffer.
+type partialDocumentWriter struct{ io.Writer }
+
+func (w partialDocumentWriter) Write(p []byte) (int, error) {
+	return w.Writer.Write(p[:min(len(p), 997)])
+}
+
+func TestStreamedDocumentFramesKeepOrderAndContent(t *testing.T) {
+	local, peer := net.Pipe()
+	defer peer.Close()
+	peer.SetDeadline(time.Now().Add(5 * time.Second))
+	conn := NewConn(local, partialDocumentWriter{local}, func() { local.Close() }, nil)
+	defer conn.Close()
+	c := &Client{Conn: conn, documents: make(map[URI]document), syncKind: 2, Encoding: UTF16, openClose: true, save: true, saveText: true}
+	const uri = "file:///tmp/stream"
+	left := strings.Repeat("a", documentStreamBuffer-1)
+	right := strings.Repeat("字", 100)
+	initial := left + "\n" + right
+	part := strings.Repeat("界\r\n🙂\t<>&\"\\\x00\u2028\u2029", 3000)
+	base := piecetree.FromString(initial)
+	edited := base.Replace(len(left), len(left), part)
+	if err := c.SyncDocument(t.Context(), uri, "go", base, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SyncDocument(t.Context(), uri, "go", edited, 2); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.DidSaveText(t.Context(), uri, edited); err != nil {
+		t.Fatal(err)
+	}
+	r := NewReader(peer)
+	for _, method := range []string{"textDocument/didOpen", "textDocument/didChange", "textDocument/didSave"} {
+		payload, err := r.Read()
+		var message Message
+		if err != nil || json.Unmarshal(payload, &message) != nil || message.Method != method {
+			t.Fatalf("reading %s: method=%s err=%v", method, message.Method, err)
+		}
+		var params struct {
+			Text         string
+			TextDocument struct {
+				Text    string
+				Version int
+			}
+			ContentChanges []struct {
+				Text  string
+				Range Range
+			}
+		}
+		if err := json.Unmarshal(message.Params, &params); err != nil {
+			t.Fatal(err)
+		}
+		switch method {
+		case "textDocument/didOpen":
+			if params.TextDocument.Text != initial || params.TextDocument.Version != 1 {
+				t.Fatal("open snapshot changed")
+			}
+		case "textDocument/didChange":
+			if len(params.ContentChanges) != 1 || params.TextDocument.Version != 2 {
+				t.Fatal("bad change envelope")
+			}
+			change := params.ContentChanges[0]
+			pos := Position{Character: len(left)}
+			if change.Text != part || change.Range != (Range{Start: pos, End: pos}) {
+				t.Fatal("bad incremental edit")
+			}
+		case "textDocument/didSave":
+			if params.Text != left+part+"\n"+right {
+				t.Fatal("saved text differs")
+			}
+		}
+	}
+	if edited.Materialized() {
+		t.Fatal("streaming materialized the snapshot")
+	}
+}

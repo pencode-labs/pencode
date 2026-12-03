@@ -249,8 +249,35 @@ func TestSourceControlBackgroundStatusOutsideRepository(t *testing.T) {
 	m.sourceAction("sc-toggle")
 	wait()
 	checkPanel()
+	checkRefreshButtons := func(active string) {
+		t.Helper()
+		m.renderSourceControl(&s.panelView)
+		for _, button := range []struct {
+			view *sourceVNodeView
+			id   string
+		}{
+			{&s.repositoryView, "sc-repositories-refresh"},
+			{&s.toolsView, "sc-refresh"},
+		} {
+			index := slices.IndexFunc(button.view.groups[:button.view.used], func(group sourceVNodeGroup) bool {
+				return slices.Contains(group.attrs, htmlui.VNodeAttribute{Name: "id", Value: button.id})
+			})
+			if index < 0 {
+				t.Fatalf("missing refresh button %s", button.id)
+			}
+			node := button.view.groups[index].node
+			busy := slices.Contains(node.Attributes, htmlui.VNodeAttribute{Name: "aria-busy", Value: "true"})
+			spinning := slices.Contains(node.Children[0].Attributes, htmlui.VNodeAttribute{Name: "class", Value: "sc-icon sc-sync-spinning"})
+			if want := active == button.id; busy != want || spinning != want {
+				t.Fatalf("%s: busy=%v, spinning=%v, want both %v", button.id, busy, spinning, want)
+			}
+		}
+	}
+	checkRefreshButtons("")
 	m.sourceAction("sc-refresh")
+	checkRefreshButtons("sc-refresh")
 	wait()
+	checkRefreshButtons("")
 	checkPanel()
 	r := sourceRepository{Root: m.projectPath, Backend: m.backend}
 	sourceTestGit(t, r, "init", "-b", "main")
@@ -258,22 +285,36 @@ func TestSourceControlBackgroundStatusOutsideRepository(t *testing.T) {
 		t.Fatal("missing repository list refresh button")
 	}
 	m.sourceAction("sc-repositories-refresh")
+	checkRefreshButtons("sc-repositories-refresh")
 	wait()
-	m.renderSourceControl(&s.panelView)
+	checkRefreshButtons("")
 	if s.RepositoryError != "" || s.modal() || s.Snapshot.Repository.Root == "" || !slices.Contains(s.panelView.clicks, "sc-create-commit") {
 		t.Fatal("initializing a repository did not restore the source control panel")
 	}
 	sourceTestWrite(t, r, "file.txt", "content")
 	m.sourceAction("sc-refresh")
+	checkRefreshButtons("sc-refresh")
 	wait()
+	checkRefreshButtons("")
 	if len(s.Snapshot.Files) == 0 {
 		t.Fatal("repository changes were not loaded")
 	}
+	m.refreshSourceControl()
+	checkRefreshButtons("")
+	wait()
+	m.sourceAction("sc-refresh")
+	checkRefreshButtons("sc-refresh")
+	m.sourceAction("sc-repositories-refresh")
+	checkRefreshButtons("sc-repositories-refresh")
+	wait()
+	checkRefreshButtons("")
 	if err := os.Rename(filepath.Join(r.Root, ".git"), filepath.Join(r.Root, "git-backup")); err != nil {
 		t.Fatal(err)
 	}
 	m.sourceAction("sc-repositories-refresh")
+	checkRefreshButtons("sc-repositories-refresh")
 	wait()
+	checkRefreshButtons("")
 	checkPanel()
 	if len(s.Repositories) != 0 || len(s.Snapshot.Files) != 0 || s.Snapshot.Repository.Root != "" {
 		t.Fatal("repository detection failure retained stale repository state")

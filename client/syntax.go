@@ -19,8 +19,9 @@ type Syntax struct {
 	source      piecetree.Snapshot
 	language    string
 	painter     syntax.Painter
-	captures    []syntax.Token
-	names       []syntax.Capture
+	captures    []syntax.TokenRange
+	names       []syntax.Token
+	tokens      []syntax.Token
 	id, version uint64
 	initialized bool
 }
@@ -69,7 +70,12 @@ func (s *Syntax) UpdateSnapshot(path string, source piecetree.Snapshot) error {
 }
 
 func (s *Syntax) Tokens(theme *syntax.Theme, definitions *syntax.Definitions) []syntax.Token {
-	return s.painter.Tokens(s.language, s.captures, theme, definitions)
+	s.tokens = s.PaintedTokens(theme, definitions).AppendTo(s.tokens[:0])
+	return s.tokens
+}
+
+func (s *Syntax) PaintedTokens(theme *syntax.Theme, definitions *syntax.Definitions) syntax.TokenSet {
+	return syntax.TokenSet{Ranges: s.captures, Kinds: s.painter.Tokens(s.language, s.names, theme, definitions)}
 }
 func (s *Syntax) Close() {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -81,6 +87,7 @@ func (s *Syntax) Close() {
 	s.source = piecetree.Snapshot{}
 	s.path, s.language, s.initialized = "", "", false
 	s.captures = nil
+	s.tokens = nil
 	s.names = nil
 	s.painter = syntax.Painter{}
 }
@@ -90,7 +97,7 @@ func (s *Syntax) Language() string { return s.language }
 func (s *Syntax) applyCaptureDelta[V piecetree.Value](d *protocol.Decoder, value V) error {
 	source := piecetree.Text(value)
 	prefix, removed, count := int(d.U32()), int(d.U32()), int(d.U32())
-	if d.Err != nil || prefix > len(s.captures) || removed > len(s.captures)-prefix || count > len(d.Buffer)/12 {
+	if d.Err != nil || prefix < 0 || prefix > len(s.captures) || removed < 0 || removed > len(s.captures)-prefix || count < 0 || count > len(d.Buffer)/12 {
 		return protocol.ErrProtocol
 	}
 	oldEnd := prefix + removed
@@ -104,44 +111,49 @@ func (s *Syntax) applyCaptureDelta[V piecetree.Value](d *protocol.Decoder, value
 	s.captures = s.captures[:max(total, oldLen)]
 	copy(s.captures[prefix+count:], s.captures[oldEnd:oldLen])
 	s.captures = s.captures[:total]
-	last := 0
-	for _, token := range s.captures[:prefix] {
-		if token.Start < last || token.End > source.Len() || token.End <= token.Start {
+	limit := int64(source.Len())
+	last := uint32(0)
+	if prefix != 0 {
+		last = s.captures[prefix-1].End
+		if int64(last) > limit {
 			return protocol.ErrProtocol
 		}
-		last = token.End
 	}
 	for i := prefix; i < prefix+count; i++ {
-		token := syntax.Token{Start: int(d.U32()), End: int(d.U32())}
-		id := int(d.U32())
-		if id > len(s.names) {
+		r := syntax.TokenRange{Start: d.U32(), End: d.U32(), Kind: d.U32()}
+		if uint64(r.Kind) > uint64(len(s.names)) || r.Start < last || r.End <= r.Start || int64(r.End) > limit {
 			return protocol.ErrProtocol
 		}
-		if id == len(s.names) {
-			s.names = append(s.names, syntax.Capture{Capture: d.String(), Scopes: d.String()})
+		if uint64(r.Kind) == uint64(len(s.names)) {
+			s.names = append(s.names, syntax.Token{Capture: d.String(), Scopes: d.String()})
 		}
-		token.Capture, token.Scopes = s.names[id].Capture, s.names[id].Scopes
-		if token.Start < last || token.Start >= token.End || token.End > source.Len() {
-			return protocol.ErrProtocol
-		}
-		last = token.End
-		s.captures[i] = token
+		last = r.End
+		s.captures[i] = r
 	}
 	if err := d.Done(); err != nil {
 		return err
 	}
-	for i := prefix + count; i < total; i++ {
-		token := &s.captures[i]
-		token.Start += shift
-		token.End += shift
-		if token.Start < last || token.End > source.Len() || token.End <= token.Start {
+	tail := s.captures[prefix+count:]
+	if len(tail) != 0 {
+		// The retained ranges were validated on receipt. A uniform shift
+		// preserves their ordering, so only the two outer bounds can fail.
+		if int64(tail[0].Start)+int64(shift) < int64(last) || int64(tail[len(tail)-1].End)+int64(shift) > limit {
 			return protocol.ErrProtocol
 		}
-		last = token.End
+		if shift != 0 {
+			for i := range tail {
+				tail[i].Start += uint32(shift)
+				tail[i].End += uint32(shift)
+			}
+		}
 	}
-	clear(s.captures[total:max(total, oldLen)])
 	if cap(s.captures) > max(4096, total*4) {
-		s.captures = append([]syntax.Token(nil), s.captures...)
+		s.captures = slices.Clone(s.captures)
+	}
+	clear(s.tokens)
+	s.tokens = s.tokens[:0]
+	if cap(s.tokens) > max(4096, total*4) {
+		s.tokens = nil
 	}
 	return nil
 }

@@ -181,7 +181,7 @@ func Restore(ctx context.Context, backend *client.Client, projects []Project) []
 		}
 		r.Files = make([]RestoredFile, len(project.Files))
 		for j, file := range project.Files {
-			r.Files[j].Document, r.Files[j].Disk, r.Files[j].Err = backend.OpenDocument(ctx, r.Workspace.ID, file.Path, file.Mode)
+			r.Files[j].Document, r.Files[j].Disk, r.Files[j].Err = backend.OpenEditorDocument(ctx, r.Workspace.ID, file.Path, file.Mode)
 		}
 	}
 	return results

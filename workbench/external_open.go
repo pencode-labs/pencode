@@ -3,6 +3,7 @@ package workbench
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -46,7 +47,7 @@ func (s *Session) pollExternalPaths(m *workspaceModel) bool {
 		s.externalPaths = nil
 		return true
 	}
-	if c := s.connection; c != nil && c.busy {
+	if s.window != nil && s.window.restore != nil || s.connection != nil && s.connection.busy {
 		return false
 	}
 	name, err := filepath.Abs(s.externalPaths[0])
@@ -59,23 +60,13 @@ func (s *Session) pollExternalPaths(m *workspaceModel) bool {
 		m.app.RequestRender()
 	}
 	if err == nil {
-		if m.focusOpenProject(connection.Profile{}, name) {
-			return true
-		}
-		job := &fileIOJob{kind: fileOpenExternal, relative: name}
-		// Prefer the deepest open workspace containing the requested file.
-		for _, p := range m.projects {
-			if len(p.Path) > len(job.root) && localPathWithin(p.Path, name) {
-				job.root = p.Path
-				job.project = p
-			}
-		}
+		job := &fileIOJob{kind: fileOpenExternal, relative: name, project: m.activeProjectState()}
 		if p := job.project; p != nil {
-			relative, _ := filepath.Rel(p.Path, name)
-			relative = filepath.ToSlash(relative)
-			if p.Files[relative] != nil {
-				m.selectProjectTab(p, relative)
-				pinProjectFile(p, relative)
+			job.root, job.workspace = p.Path, p.workspace.ID
+			key := externalTabPath(p.Path, name)
+			if p.Files[key] != nil {
+				m.selectProjectTab(p, key)
+				pinProjectFile(p, key)
 				return true
 			}
 		}
@@ -90,9 +81,25 @@ func (s *Session) pollExternalPaths(m *workspaceModel) bool {
 	return true
 }
 
-func localPathWithin(root, name string) bool {
+// Keep ordinary explorer keys for files inside the project. Absolute keys
+// distinguish external files even when their basenames match an existing tab.
+func externalTabPath(root, name string) string {
 	relative, err := filepath.Rel(root, name)
-	return err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
+	if err == nil && filepath.IsLocal(relative) {
+		return filepath.ToSlash(relative)
+	}
+	return filepath.ToSlash(name)
+}
+
+// Editor keys use slashes, including absolute paths on another Windows volume.
+func editorFilePath(root, key string) string {
+	if filepath.IsAbs(key) {
+		return key
+	}
+	if filepath.IsAbs(root) {
+		return filepath.ToSlash(filepath.Join(root, filepath.FromSlash(key)))
+	}
+	return path.Join(strings.ReplaceAll(root, "\\", "/"), key)
 }
 
 func executeExternalOpen(j *fileIOJob) (r fileIOResult) {
@@ -107,55 +114,57 @@ func executeExternalOpen(j *fileIOJob) (r fileIOResult) {
 		r.err = err
 		return
 	}
-	root := j.root
-	switch {
-	case info.IsDir():
-		root = name
-	case !info.Mode().IsRegular():
+	if info.IsDir() {
+		r.workspace, r.err = j.backend.OpenWorkspace(j.ctx, name)
+		return
+	}
+	if !info.Mode().IsRegular() {
 		r.err = fmt.Errorf("不是普通文件：%s", name)
 		return
-	case root == "" || !localPathWithin(root, name):
-		root = filepath.Dir(name)
 	}
-	r.workspace, r.err = j.backend.OpenWorkspace(j.ctx, root)
-	if r.err != nil || info.IsDir() {
-		return
+	root, workspace := j.root, j.workspace
+	if root == "" {
+		r.workspace, r.err = j.backend.OpenWorkspace(j.ctx, filepath.Dir(name))
+		if r.err != nil {
+			return
+		}
+		root, workspace = r.workspace.Path, r.workspace.ID
 	}
-	r.destination, r.err = filepath.Rel(r.workspace.Path, name)
-	if r.err == nil {
-		r.destination = filepath.ToSlash(r.destination)
-		r.document, r.content, r.err = j.backend.OpenDocument(j.ctx, r.workspace.ID, r.destination, protocol.FileMode(r.destination))
-	}
+	r.destination = externalTabPath(root, name)
+	r.document, r.content, r.err = j.backend.OpenEditorDocument(j.ctx, workspace, r.destination, protocol.FileMode(r.destination))
 	return
 }
 
 func (m *workspaceModel) acceptExternalOpen(r *fileIOResult) {
-	if r.job.ctx.Err() != nil || r.job.project != nil && !m.projectLive(r.job.project) {
-		return
-	}
-	if r.err != nil {
-		m.setActiveStatus(m.tr("打开文件失败：") + r.err.Error())
+	j := r.job
+	if j.ctx.Err() != nil || r.err != nil || j.project != nil && !m.projectLive(j.project) {
 		if r.workspace.ID != 0 && m.projectIndex(r.workspace.Path) < 0 {
-			m.queueWorkspaceRelease(r.job.backend, r.workspace.ID)
+			m.queueWorkspaceRelease(j.backend, r.workspace.ID)
+		}
+		if r.err != nil && j.ctx.Err() == nil {
+			m.setActiveStatus(m.tr("打开文件失败：") + r.err.Error())
 		}
 		return
 	}
-	// A file's parent is only an editing workspace, not an opened project.
 	if r.destination == "" {
 		if m.focusOpenProject(connection.Profile{}, r.workspace.Path) {
 			if m.projectIndex(r.workspace.Path) < 0 {
-				m.queueWorkspaceRelease(r.job.backend, r.workspace.ID)
+				m.queueWorkspaceRelease(j.backend, r.workspace.ID)
 			}
-			return
+		} else {
+			m.rememberRecentProject(r.workspace)
+			m.acceptWorkspace(j.backend, r.workspace, false)
 		}
-		m.rememberRecentProject(r.workspace)
-	}
-	m.acceptWorkspace(r.job.backend, r.workspace, r.destination != "")
-	if r.destination == "" {
 		return
 	}
-	p := m.activeProjectState()
-	m.cancelFileOpens()
-	r.job.project, r.job.relative, r.job.reveal = p, r.destination, true
+	if j.project == nil {
+		m.acceptWorkspace(j.backend, r.workspace, true)
+		j.project = m.activeProjectState()
+	}
+	if j.project == m.activeProjectState() {
+		m.cancelFileOpens()
+		m.actions.ui.setEditor(nil)
+	}
+	j.relative, j.reveal = r.destination, j.project == m.activeProjectState()
 	m.acceptFileOpen(r)
 }

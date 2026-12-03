@@ -72,6 +72,7 @@ type serviceIndex struct {
 	root           string
 	entries        []indexEntry
 	gitDirs        []string // Non-nil when this snapshot covers repository discovery.
+	patch          indexDelta
 	scannedEntries int
 	mu             sync.Mutex
 	done           bool
@@ -87,6 +88,7 @@ func (p *serviceIndex) walkSnapshot(ctx context.Context, previous *serviceIndex,
 		// Completed snapshots are immutable, so a clean refresh can share them.
 		p.mu.Lock()
 		p.entries, p.gitDirs = previous.entries, previous.gitDirs
+		p.patch.keep(0, 0, len(p.entries))
 		p.err, p.done = ctx.Err(), true
 		p.signal()
 		p.mu.Unlock()
@@ -103,7 +105,8 @@ func (p *serviceIndex) walkSnapshot(ctx context.Context, previous *serviceIndex,
 			p.mu.Lock()
 			p.entries = make([]indexEntry, 0, len(previous.entries))
 			p.mu.Unlock()
-			err = p.reconcile(ctx, root, &indexRootDirectory, previous.entries, &delta)
+			err = p.reconcile(ctx, root, &indexRootDirectory, previous.entries, 0, &delta)
+			p.patch.keep(len(previous.entries), len(p.entries), 0)
 		}
 	}
 	p.mu.Lock()
@@ -129,7 +132,8 @@ func (p *serviceIndex) append(entries ...indexEntry) error {
 	return nil
 }
 
-func (p *serviceIndex) reuse(ctx context.Context, entries []indexEntry) error {
+func (p *serviceIndex) reuse(ctx context.Context, entries []indexEntry, oldOffset int) error {
+	p.patch.keep(oldOffset, len(p.entries), len(entries))
 	for len(entries) != 0 {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -165,7 +169,7 @@ func compareIndexNames(a string, aDir bool, b string, bDir bool) int {
 
 // Reconcile direct children of dirty directories. Existing subtrees retain
 // their paths and entries; only newly discovered directories require a walk.
-func (p *serviceIndex) reconcile(ctx context.Context, root *os.Root, dir *indexDirectory, previous []indexEntry, delta *workspaceTreeDelta) error {
+func (p *serviceIndex) reconcile(ctx context.Context, root *os.Root, dir *indexDirectory, previous []indexEntry, oldOffset int, delta *workspaceTreeDelta) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -178,18 +182,18 @@ func (p *serviceIndex) reconcile(ctx context.Context, root *os.Root, dir *indexD
 		for i := 0; i < len(previous); i++ {
 			entry := previous[i]
 			if entry.isDir() && delta.contains(entry.directory.path()) {
-				if err := p.reuse(ctx, previous[start:i+1]); err != nil {
+				if err := p.reuse(ctx, previous[start:i+1], oldOffset+start); err != nil {
 					return err
 				}
 				end := indexSubtreeEnd(previous, i)
-				if err := p.reconcile(ctx, root, entry.directory, previous[i+1:end], delta); err != nil {
+				if err := p.reconcile(ctx, root, entry.directory, previous[i+1:end], oldOffset+i+1, delta); err != nil {
 					return err
 				}
 				start = end
 				i = end - 1
 			}
 		}
-		return p.reuse(ctx, previous[start:])
+		return p.reuse(ctx, previous[start:], oldOffset+start)
 	}
 	f, err := root.Open(directory)
 	if err != nil {
@@ -250,8 +254,10 @@ func (p *serviceIndex) reconcile(ctx context.Context, root *os.Root, dir *indexD
 		}
 		var entry indexEntry
 		var cached []indexEntry
+		childOffset := oldOffset + offset + 1
 		matched := offset < len(previous) && previous[offset].name() == name && previous[offset].isDir() == child.IsDir()
 		if matched {
+			p.patch.keep(oldOffset+offset, len(p.entries), 1)
 			entry = previous[offset]
 			end := indexSubtreeEnd(previous, offset)
 			cached = previous[offset+1 : end]
@@ -266,7 +272,7 @@ func (p *serviceIndex) reconcile(ctx context.Context, root *os.Root, dir *indexD
 		}
 		if entry.isDir() {
 			if matched {
-				err = p.reconcile(ctx, root, entry.directory, cached, delta)
+				err = p.reconcile(ctx, root, entry.directory, cached, childOffset, delta)
 			} else {
 				err = p.scan(ctx, root, entry.directory)
 			}
@@ -278,7 +284,7 @@ func (p *serviceIndex) reconcile(ctx context.Context, root *os.Root, dir *indexD
 	return nil
 }
 func (p *serviceIndex) scan(ctx context.Context, root *os.Root, dir *indexDirectory) error {
-	return p.reconcile(ctx, root, dir, nil, nil)
+	return p.reconcile(ctx, root, dir, nil, 0, nil)
 }
 func (s *services) index(ctx context.Context, op protocol.Operation, root string, d *protocol.Decoder, e *protocol.Encoder) error {
 	if op == protocol.IndexOpen {
@@ -344,6 +350,9 @@ func (s *services) index(ctx context.Context, op protocol.Operation, root string
 		}
 		scanCtx, cancel := context.WithCancel(s.ctx)
 		p := &serviceIndex{root: root, changed: make(chan struct{}), cancel: cancel, watch: watch}
+		if !delta.full && !delta.decorationsChanged {
+			p.patch.base = previousID
+		}
 		s.indexes[id] = p
 		e.U64(id)
 		s.background.Add(1)
@@ -366,6 +375,8 @@ func (s *services) index(ctx context.Context, op protocol.Operation, root string
 			return err
 		}
 		p.cancel()
+	case protocol.IndexDelta:
+		return p.writeDelta(ctx, d, e)
 	case protocol.IndexNext:
 		offset := int(d.U32())
 		if err := d.Done(); err != nil {
@@ -391,15 +402,7 @@ func (s *services) index(ctx context.Context, op protocol.Operation, root string
 				}
 				e.String(message)
 				e.U32(uint32(end - offset))
-				for _, entry := range p.entries[offset:end] {
-					entry.encodePath(e)
-					e.U32(uint32(entry.depth()))
-					if entry.isDir() {
-						e.U32(1)
-					} else {
-						e.U32(0)
-					}
-				}
+				encodeIndexEntries(e, p.entries[offset:end])
 				p.mu.Unlock()
 				return nil
 			}

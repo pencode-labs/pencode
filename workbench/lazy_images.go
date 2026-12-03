@@ -3,7 +3,6 @@ package workbench
 import (
 	"context"
 	"fmt"
-	"path"
 	"strconv"
 	"strings"
 
@@ -164,12 +163,9 @@ func (d *pencodeCustomDocument) startLazyReads() {
 		l.queue[0] = nil
 		l.queue = l.queue[1:]
 		l.running++
-		root := d.model.projectPath
-		if d.project != nil {
-			root = d.project.Path
-		}
-		filename := path.Join(strings.ReplaceAll(root, "\\", "/"), d.file.Path)
-		editor, wake := d.provider, d.model.backgroundWake()
+		root := d.workspacePath()
+		filename := editorFilePath(root, d.file.Path)
+		editor, wake := d.scopedEditor(), d.model.backgroundWake()
 		go func() {
 			ctx, cancel := context.WithTimeout(l.ctx, extensions.StartupTimeout)
 			asset, err := editor.ReadDocumentImage(ctx, root, filename, img.source)

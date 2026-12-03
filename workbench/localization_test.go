@@ -54,7 +54,7 @@ func TestDisplayLanguageSwitchAndPersistence(t *testing.T) {
 	}
 	if node, ok := m.fontResources.HTMLNode(m.surface, "quick-open-query"); !ok {
 		t.Fatal("missing search input")
-	} else if placeholder, _ := node.Attribute("placeholder"); placeholder != "Search files (filename:line)" {
+	} else if placeholder, _ := node.Attribute("placeholder"); placeholder != "Search files or folders (filename:line)" {
 		t.Fatalf("placeholder: %q", placeholder)
 	}
 	for id, want := range map[string]string{"ja": "外観", "ko": "모양", "de": "Darstellung", "fr": "Apparence", "es": "Apariencia", "zh-CN": "外观"} {

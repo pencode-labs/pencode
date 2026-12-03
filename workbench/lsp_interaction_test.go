@@ -220,13 +220,10 @@ func TestLanguageHoverAndControlClickUseRenderedSymbols(t *testing.T) {
 				t.Fatalf("hover sent rune offset as bytes: %d", job.offset)
 			}
 			model.languages.events <- pencodeLanguageEvent{session: provider, method: "result", job: job, result: json.RawMessage(`{"contents":{"kind":"plaintext","value":"var symbol int"}}`)}
-			languageInteractionStep(t, app)
-			languageInteractionStep(t, app)
+			hoverRect, _ := firstVisibleLanguageHover(t, app, model)
 			if !model.languageUI.hover.open || model.languageUI.hover.body != "var symbol int" {
 				t.Fatal("plain hover did not show content")
 			}
-			hoverNode, _ := world.HTMLNode(model.surface, "lsp-hover")
-			hoverRect, _ := hoverNode.Bounds()
 			if hoverRect.Width <= 0 || hoverRect.Width > 240 {
 				t.Fatalf("short hover expanded beyond its content at zoom %d: %+v", zoom, hoverRect)
 			}

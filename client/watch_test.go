@@ -277,7 +277,7 @@ func TestWorkspaceIndexRefreshUsesNativeDirectoryChanges(t *testing.T) {
 			t.Fatal(err)
 		}
 		if refresh && previous != 0 {
-			if _, err := c.SearchPaths(ctx, previous, "", nil); err != nil {
+			if _, err := c.SearchPaths(ctx, previous, "", false, nil); err != nil {
 				t.Fatalf("refresh closed the visible index before commit: %v", err)
 			}
 		}
@@ -310,7 +310,7 @@ func TestWorkspaceIndexRefreshUsesNativeDirectoryChanges(t *testing.T) {
 			t.Fatal(err)
 		}
 		id, refreshed := read(true)
-		paths, err := c.SearchPaths(ctx, id, name, nil)
+		paths, err := c.SearchPaths(ctx, id, name, false, nil)
 		if err != nil || !slices.Equal(paths, []string{name}) {
 			t.Fatalf("refreshed path search = %v, %v", paths, err)
 		}

@@ -51,17 +51,18 @@ func TestProfilesPublicationAndInvalidData(t *testing.T) {
 		{Name: "开发机", SSH: remote.Target{Host: "devbox", Port: 2222, IdentityFile: "/keys/development"}, Directory: "~/中文 project"},
 		{Name: "构建机", SSH: remote.Target{Host: "builder"}},
 		{Name: "直连", WebSocket: remote.WebSocketTarget{Address: "wss://dev.example/ws", Token: "secret"}},
+		{Name: "TCP", TCP: remote.TCPTarget{Address: "tcp://dev.example:9000", Token: "tcp-secret"}},
 	}
 	if err := SaveProfiles(name, profiles); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(name)
-	if err != nil || bytes.Contains(data, []byte("secret")) || HasLegacyToken(data) {
+	if err != nil || bytes.Contains(data, []byte("secret")) || bytes.Contains(data, []byte(`"token":`)) {
 		t.Fatal("profile contains plaintext credentials", err)
 	}
-	got := LoadProfiles(name)
-	if !slices.Equal(got, profiles) {
-		t.Fatal("profiles did not round trip", got)
+	got, err := ReadProfiles(name)
+	if err != nil || !slices.Equal(got, profiles) {
+		t.Fatal("profiles did not round trip", err)
 	}
 	if info, err := os.Stat(name); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatal("connection profile permissions", info, err)
@@ -71,16 +72,16 @@ func TestProfilesPublicationAndInvalidData(t *testing.T) {
 	if err := SaveProfiles(name, oversized); err == nil {
 		t.Fatal("oversized publication was accepted")
 	}
-	got = LoadProfiles(name)
-	if !slices.Equal(got, profiles) {
-		t.Fatal("rejected publication replaced the prior profiles", got)
+	got, err = ReadProfiles(name)
+	if err != nil || !slices.Equal(got, profiles) {
+		t.Fatal("rejected publication replaced the prior profiles", err)
 	}
 	for _, data := range []string{`{"connections":[{"ssh":{"host":"partial"}}`, strings.Repeat(" ", (64<<10)+1)} {
 		if err := os.WriteFile(name, []byte(data), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if got := LoadProfiles(name); len(got) != 0 {
-			t.Fatal("invalid data returned partially decoded settings", got)
+		if got, err := ReadProfiles(name); err == nil || len(got) != 0 {
+			t.Fatal("expected a read error without partial settings", err)
 		}
 	}
 	entries, err := os.ReadDir(filepath.Dir(name))
@@ -89,27 +90,23 @@ func TestProfilesPublicationAndInvalidData(t *testing.T) {
 	}
 }
 
-func TestProfilesMigratePlaintext(t *testing.T) {
-	config := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", config)
-	t.Setenv("APPDATA", config)
-	t.Setenv("HOME", config)
-	path := filepath.Join(config, "connection.json")
-	const legacy = `{"connections":[{"tcp":{"address":"tcp://dev.example:9000","token":"legacy-credential"}}]}`
-	if err := os.WriteFile(path, []byte(legacy), 0o600); err != nil {
+func TestProfilesIgnorePlaintextTokens(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "connection.json")
+	const data = `{"connections":[{"tcp":{"address":"tcp://dev.example:9000","token":"plaintext"}},{"websocket":{"address":"wss://dev.example/ws","token":"plaintext"}}]}`
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	profiles, err := ReadProfiles(path)
-	if err != nil || len(profiles) != 1 || profiles[0].TCP.Token != "legacy-credential" {
-		t.Fatal("legacy connection did not migrate", err)
+	want := []Profile{
+		{TCP: remote.TCPTarget{Address: "tcp://dev.example:9000"}},
+		{WebSocket: remote.WebSocketTarget{Address: "wss://dev.example/ws"}},
 	}
-	encrypted, err := os.ReadFile(path)
-	if err != nil || bytes.Contains(encrypted, []byte("legacy-credential")) || HasLegacyToken(encrypted) {
-		t.Fatal("migration retained plaintext", err)
+	if err != nil || !slices.Equal(profiles, want) {
+		t.Fatal("unexpected profiles after reading plaintext fields", err)
 	}
-	reopened, err := ReadProfiles(path)
-	if err != nil || !slices.Equal(reopened, profiles) {
-		t.Fatal("encrypted connection did not reload", err)
+	saved, err := os.ReadFile(path)
+	if err != nil || string(saved) != data {
+		t.Fatal("reading profiles modified the file", err)
 	}
 }
 

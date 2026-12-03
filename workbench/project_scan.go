@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io/fs"
@@ -23,6 +24,7 @@ const (
 // through two reusable buffers, bounding both memory and work per frame.
 type pencodeTreeBatch struct {
 	err     error
+	edits   []protocol.IndexEdit
 	entries [pencodeTreeBatchSize]treeEntry
 	index   uint64
 	count   int
@@ -37,13 +39,15 @@ type pencodeProjectScan struct {
 	entries      []treeEntry
 	repositories []string
 	previous     uint64
-	loaded       int
+	loaded       int // Initial indexed rows, or consumed rows of the previous tree during refresh.
+	first, last  int
 	initial      bool
 	staged       bool
+	rowsChanged  bool
 	preview      bool
 }
 
-func newBackendProjectScan(backend *client.Client, workspace protocol.Workspace, initial bool, previous uint64, repositories []string, wake func(), ready <-chan struct{}) *pencodeProjectScan {
+func newBackendProjectScan(backend *client.Client, workspace protocol.Workspace, initial bool, previous uint64, previousRows int, repositories []string, wake func(), ready <-chan struct{}) *pencodeProjectScan {
 	ctx, cancel := context.WithCancel(context.Background())
 	scan := &pencodeProjectScan{cancel: cancel, initial: initial, previous: previous, results: make(chan *pencodeTreeBatch, 2), buffers: make(chan *pencodeTreeBatch, 2)}
 	for range 2 {
@@ -83,9 +87,13 @@ func newBackendProjectScan(backend *client.Client, workspace protocol.Workspace,
 		if repositories == nil {
 			repositories, _ = backend.IndexRepositories(ctx, workspace.Path, id)
 		}
-		scan.repositories = repositories
+		ignore := newTreeIgnoreRoots(workspace.Path, repositories)
 		offset := 0
 		var entries []protocol.IndexEntry
+		var edits []protocol.IndexEdit
+		if err == nil && previousRows >= 0 && previous != 0 {
+			edits, entries, err = backend.IndexDelta(ctx, id, previous, previousRows)
+		}
 		for {
 			var batch *pencodeTreeBatch
 			select {
@@ -93,22 +101,28 @@ func newBackendProjectScan(backend *client.Client, workspace protocol.Workspace,
 				return
 			case batch = <-scan.buffers:
 			}
-			done, message := false, ""
-			if err == nil {
+			done, message := edits != nil, ""
+			if !done && err == nil {
 				entries, done, message, err = backend.IndexPage(ctx, id, offset, entries[:0])
 			}
-			batch.index = id
+			batch.index, batch.edits = id, edits
 			for _, entry := range entries {
 				batch.entries[batch.count] = treeEntry{Path: entry.Path, Depth: entry.Depth, IsDir: entry.Directory, Openable: !entry.Directory && isTextFile(entry.Name())}
 				batch.count++
 			}
-			markTreeGitIgnored(ctx, backend, workspace.Path, repositories, batch.entries[:batch.count])
+			if !markTreeGitIgnored(ctx, backend, ignore, batch.entries[:batch.count]) {
+				// Retry decorations for the entire tree after an incomplete Git query.
+				repositories = nil
+			}
 			offset += len(entries)
 			if message != "" && err == nil {
 				err = fmt.Errorf("%s", message)
 			}
 			batch.done, batch.err = done || err != nil, err
 			finished := batch.done
+			if finished {
+				scan.repositories = repositories
+			}
 			success := finished && batch.err == nil
 			select {
 			case <-ctx.Done():
@@ -125,50 +139,6 @@ func newBackendProjectScan(backend *client.Client, workspace protocol.Workspace,
 		}
 	}()
 	return scan
-}
-
-// Decorations are resolved once per published page, never during rendering.
-// The closest repository owns each entry, including submodules and worktrees.
-func markTreeGitIgnored(ctx context.Context, backend *client.Client, root string, repositories []string, entries []treeEntry) {
-	if len(repositories) == 0 || len(entries) == 0 {
-		return
-	}
-	var names, owners, paths [pencodeTreeBatchSize]string
-	var indices [pencodeTreeBatchSize]int
-	var ignored [pencodeTreeBatchSize]bool
-	workspaceRepo := len(repositories) == 1 && repositories[0] == root
-	root = strings.TrimRight(root, "/")
-	for i, entry := range entries {
-		if workspaceRepo {
-			owners[i], names[i] = repositories[0], entry.Path
-			// A leading colon is pathspec syntax when Git receives a relative name.
-			if strings.HasPrefix(entry.Path, ":") {
-				names[i] = "./" + entry.Path
-			}
-			continue
-		}
-		names[i] = root + "/" + entry.Path
-		owners[i] = sourceRepositoryForPath(repositories, names[i])
-	}
-	for _, repository := range repositories {
-		count := 0
-		for i := range entries {
-			if owners[i] == repository {
-				paths[count], indices[count] = names[i], i
-				count++
-			}
-		}
-		if count == 0 {
-			continue
-		}
-		matches, err := backend.CheckGitIgnore(ctx, repository, paths[:count], ignored[:0])
-		if err != nil {
-			continue // Missing Git or invalid metadata must not hide the file tree.
-		}
-		for i, match := range matches {
-			entries[indices[i]].Ignored = match
-		}
-	}
 }
 
 func compareTreeNames(a string, aDir bool, b string, bDir bool) int {
@@ -258,26 +228,125 @@ func (project *pencodeProject) stopScan() {
 	}
 }
 
-// Watch notifications also confirm moves already applied by the explorer.
-// Preserve the visible rows and their cached directory boundaries when the
-// snapshot only updates Git decorations.
-func (project *pencodeProject) reconcileTreeSnapshot(entries []treeEntry) bool {
-	sameRows := project.tree.moved && slices.EqualFunc(project.Entries, entries, func(a, b treeEntry) bool {
-		return a.Path == b.Path && a.IsDir == b.IsDir && a.Depth == b.Depth
-	})
-	if !sameRows {
-		project.Entries = entries
-		project.tree.entriesChanged()
-		return true
+// Match the indexer's preorder: directories precede files among siblings, and
+// each directory precedes its descendants. Paths have slash separators on every host.
+func compareTreeEntries(a, b treeEntry) int {
+	if a.Path == b.Path && a.IsDir == b.IsDir {
+		return 0
 	}
-	changed := false
-	for i := range entries {
-		if project.Entries[i].Ignored != entries[i].Ignored {
-			project.Entries[i].Ignored = entries[i].Ignored
-			changed = true
+	left, right := a.Path, b.Path
+	for {
+		x, xs, xChild := strings.Cut(left, "/")
+		y, ys, yChild := strings.Cut(right, "/")
+		if order := compareTreeNames(x, xChild || a.IsDir, y, yChild || b.IsDir); order != 0 {
+			return order
+		}
+		if !xChild || !yChild {
+			return cmp.Compare(len(xs), len(ys))
+		}
+		left, right = xs, ys
+	}
+}
+
+// Merge successive pages against the visible tree. Buffer only the replacement
+// interval; insertions and deletions do not copy the unchanged tail.
+func (scan *pencodeProjectScan) stage(previous, page []treeEntry) {
+	for _, entry := range page {
+		start := scan.loaded
+		order := -1
+		for scan.loaded < len(previous) {
+			order = compareTreeEntries(previous[scan.loaded], entry)
+			if order >= 0 {
+				break
+			}
+			scan.loaded++
+		}
+		sameRow := false
+		if order == 0 {
+			old := previous[scan.loaded]
+			sameRow = start == scan.loaded && old.Depth == entry.Depth
+			scan.loaded++
+			if sameRow && old.Ignored == entry.Ignored && old.Openable == entry.Openable {
+				continue
+			}
+			entry.Path = old.Path
+		}
+		scan.rowsChanged = scan.rowsChanged || !sameRow
+		scan.replace(previous, start, scan.loaded)
+		scan.entries = append(scan.entries, entry)
+	}
+}
+
+// Join disjoint edits by borrowing the original rows between them.
+func (scan *pencodeProjectScan) replace(previous []treeEntry, start, end int) {
+	if scan.first == scan.last && len(scan.entries) == 0 {
+		scan.first = start
+	} else {
+		scan.entries = append(scan.entries, previous[scan.last:start]...)
+	}
+	scan.last = end
+}
+
+func (scan *pencodeProjectScan) commit(project *pencodeProject) bool {
+	rows := project.Entries
+	if scan.loaded < len(rows) {
+		scan.rowsChanged = true
+		scan.replace(rows, scan.loaded, len(rows))
+	}
+	if !scan.rowsChanged {
+		// Preserve directory boundaries populated by layout while scanning.
+		for i, entry := range scan.entries {
+			rows[scan.first+i].Ignored = entry.Ignored
+			rows[scan.first+i].Openable = entry.Openable
+		}
+		return len(scan.entries) != 0
+	}
+	rows = slices.Replace(rows, scan.first, scan.last, scan.entries...)
+	if cap(rows) > max(pencodeTreeBatchSize, 2*len(rows)) {
+		rows = slices.Clone(rows)
+	}
+	project.Entries = rows
+	project.tree.entriesChanged()
+	return true
+}
+
+// Apply disjoint replacements in place. First close all removed ranges, then
+// expand backwards to insert the new rows without overwriting unread rows.
+func (project *pencodeProject) applyIndexEdits(edits []protocol.IndexEdit, added []treeEntry) {
+	rows := project.Entries
+	if len(edits) == 1 {
+		edit := edits[0]
+		rows = slices.Replace(rows, edit.Start, edit.Start+edit.Removed, added...)
+	} else {
+		read, write := edits[0].Start, edits[0].Start
+		for _, edit := range edits {
+			write += copy(rows[write:], rows[read:edit.Start])
+			read = edit.Start + edit.Removed
+		}
+		kept := write + copy(rows[write:], rows[read:])
+		removed := len(rows) - kept
+		size := kept + len(added)
+		if size < len(rows) {
+			clear(rows[size:])
+		}
+		rows = slices.Grow(rows[:kept], len(added))[:size]
+		for i := len(edits) - 1; i >= 0; i-- {
+			edit := edits[i]
+			removed -= edit.Removed
+			start := edit.Start - removed
+			// The retained suffix moves right by the remaining insertions.
+			copy(rows[start+len(added):], rows[start:kept])
+			kept = start
+			cut := len(added) - edit.Inserted
+			copy(rows[start+cut:], added[cut:])
+			added = added[:cut]
 		}
 	}
-	return changed
+	if cap(rows) > max(pencodeTreeBatchSize, 2*len(rows)) {
+		rows = slices.Clone(rows)
+	}
+	project.Entries = rows
+	project.tree.entriesChanged()
 }
 
 func (model *workspaceModel) startProjectScan(project *pencodeProject, initial bool) {
@@ -288,12 +357,17 @@ func (model *workspaceModel) startProjectSnapshot(project *pencodeProject, initi
 	if project.Loose {
 		return
 	}
+	previousRows := -1
+	if refresh && project.scan == nil && !project.tree.moved && project.treeRepositories != nil {
+		previousRows = len(project.Entries)
+	}
 	project.stopScan()
 	var previous uint64
 	if refresh {
 		previous = project.index
 	} else {
 		project.index = 0
+		project.treeRepositories = nil
 	}
 	if !refresh {
 		model.quickRevision++
@@ -327,7 +401,7 @@ func (model *workspaceModel) startProjectSnapshot(project *pencodeProject, initi
 	if !refresh {
 		repositories = nil
 	}
-	project.scan = newBackendProjectScan(project.backend, project.workspace, initial, previous, repositories, wake, ready)
+	project.scan = newBackendProjectScan(project.backend, project.workspace, initial, previous, previousRows, repositories, wake, ready)
 	project.scan.staged = refresh
 }
 
@@ -346,8 +420,8 @@ func (model *workspaceModel) pollProjectScans() bool {
 					break read
 				}
 				if scan.staged {
-					if !batch.preview {
-						scan.entries = append(scan.entries, batch.entries[:batch.count]...)
+					if !batch.preview && batch.edits == nil {
+						scan.stage(project.Entries, batch.entries[:batch.count])
 					}
 				} else {
 					scan.appendBatch(project, batch)
@@ -362,11 +436,16 @@ func (model *workspaceModel) pollProjectScans() bool {
 				}
 				if batch.done {
 					changed = changed || !project.tree.moved
-					if batch.err == nil && !project.treePending {
+					if batch.err == nil && (!project.treePending || scan.repositories == nil) {
 						project.treeRepositories = scan.repositories
 					}
 					if scan.staged && batch.err == nil {
-						changed = project.reconcileTreeSnapshot(scan.entries) || changed
+						if batch.edits == nil {
+							changed = scan.commit(project) || changed
+						} else if len(batch.edits) != 0 {
+							project.applyIndexEdits(batch.edits, batch.entries[:batch.count])
+							changed = true
+						}
 						project.index = batch.index
 						if project == model.activeProjectState() {
 							model.quickRevision++

@@ -43,7 +43,7 @@ func (m *workspaceModel) newUntitled() {
 
 func (m *workspaceModel) namingUntitled() bool {
 	r := &m.closing
-	return r.action != pencodeCloseNone && r.index < len(r.targets) && !r.lifecycle && r.targets[r.index].file.untitled()
+	return r.index < len(r.targets) && r.targets[r.index].file.untitled()
 }
 
 func (m *workspaceModel) saveUntitled(target pencodeCloseTarget, name string) (*fileIOJob, error) {

@@ -78,7 +78,7 @@ func buildInstaller(stage, destination, project, version string) error {
 				return err
 			}
 		}
-		if err := configureMacOSBundle(bundle); err != nil {
+		if err := configureMacOSBundle(bundle, packageVersion); err != nil {
 			return err
 		}
 		return runPackaging("productbuild", "--identifier", "dev.pencode.desktop", "--version", packageVersion,

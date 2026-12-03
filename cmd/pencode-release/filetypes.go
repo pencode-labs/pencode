@@ -20,17 +20,31 @@ StartupWMClass=pencode
 MimeType=text/plain;text/markdown;text/x-rst;text/x-go;text/x-rust;text/x-c;text/x-c++;text/x-csrc;text/x-chdr;text/x-c++src;text/x-c++hdr;text/x-csharp;text/x-java;text/x-kotlin;text/x-swift;text/x-objcsrc;text/x-python;text/x-ruby;text/x-php;text/javascript;application/javascript;application/typescript;text/x-typescript;text/html;text/css;text/x-scss;text/x-sass;text/x-less;application/json;application/x-ipynb+json;application/xml;text/xml;image/svg+xml;application/yaml;application/x-yaml;text/yaml;text/x-yaml;application/toml;text/x-toml;text/x-ini;text/x-log;text/x-sql;application/sql;application/x-shellscript;text/x-shellscript;text/x-script.python;text/x-makefile;text/x-cmake;text/x-dockerfile;text/x-diff;text/x-patch;text/csv;text/tab-separated-values;image/png;image/jpeg;image/gif;image/webp;image/bmp;image/vnd.microsoft.icon;application/pdf;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.oasis.opendocument.text;application/vnd.oasis.opendocument.spreadsheet;application/vnd.oasis.opendocument.presentation;inode/directory;
 `
 
-const macOSDocumentTypes = `<array><dict>
+func macOSDocumentTypes() string {
+	var extensions strings.Builder
+	for ext := range strings.FieldsSeq(fileExtensions) {
+		fmt.Fprintf(&extensions, "<string>%s</string>", ext[1:])
+	}
+	return `<array><dict>
+<key>CFBundleTypeName</key><string>Pencode documents</string>
+<key>CFBundleTypeRole</key><string>Editor</string>
+<key>LSHandlerRank</key><string>Alternate</string>
+<key>CFBundleTypeExtensions</key><array>` + extensions.String() + `</array>
+</dict><dict>
 <key>CFBundleTypeName</key><string>Documents</string>
 <key>CFBundleTypeRole</key><string>Editor</string>
 <key>LSHandlerRank</key><string>Alternate</string>
-<key>LSItemContentTypes</key><array><string>public.data</string></array>
+<key>LSItemContentTypes</key><array>
+<string>public.plain-text</string><string>public.text</string><string>public.source-code</string>
+<string>public.json</string><string>public.xml</string><string>public.content</string><string>public.data</string>
+</array>
 </dict><dict>
 <key>CFBundleTypeName</key><string>Folder</string>
 <key>CFBundleTypeRole</key><string>Viewer</string>
 <key>LSHandlerRank</key><string>Alternate</string>
 <key>LSItemContentTypes</key><array><string>public.folder</string></array>
 </dict></array>`
+}
 
 func windowsFileAssociations() string {
 	var b strings.Builder

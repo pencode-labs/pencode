@@ -1,7 +1,6 @@
 package workbench
 
 import (
-	"math"
 	"path"
 	"slices"
 	"strings"
@@ -42,8 +41,8 @@ func (m *workspaceModel) updateDebugPointer(world *module.Content, state *input.
 		return false
 	}
 	transform, _ := world.Get[scene.UITransform](m.editor.text)
-	visual := int(math.Floor(float64((y - float32(bounds.Y) - transform.Translation.Y.Value) / text.LineHeight)))
-	if visual < 0 || visual >= scene.TextLineCount2D(text) {
+	visual := editorLineAtY(text, y-float32(bounds.Y)-transform.Translation.Y.Value)
+	if visual < 0 {
 		return false
 	}
 	start, _, _, _ := scene.TextLineRange2D(text, visual)
@@ -76,11 +75,12 @@ func (paint *pencodeDebugPaint) sync(world *module.Content, m *workspaceModel) {
 		world.SetIfChanged(paint.execution, scene.Visibility{})
 	}
 	if !visible || m.workbenchTheme == nil {
+		paint.file, paint.project, paint.filename = nil, nil, ""
 		return
 	}
 	if paint.file != file || paint.project != project {
 		paint.file, paint.project = file, project
-		paint.filename = path.Join(project.Path, file.Path)
+		paint.filename = editorFilePath(project.Path, file.Path)
 	}
 	text := world.Mut[scene.Text2D](m.editor.text)
 	if text == nil || text.LineHeight <= 0 || text.Text() != file.snapshot() || !world.IsAlive(m.editor.gutter) {
@@ -104,7 +104,8 @@ func (paint *pencodeDebugPaint) sync(world *module.Content, m *workspaceModel) {
 		if line == 0 {
 			continue
 		}
-		y := transform.Translation.Y.Value + float32(visual)*text.LineHeight
+		_, _, row, _ := scene.TextLineRange2D(text, visual)
+		y := transform.Translation.Y.Value + row.Y
 		if index, exists := slices.BinarySearchFunc(bps, line, func(bp pencodeBreakpoint, line int) int { return bp.line - line }); exists {
 			shape := scene.RoundedRectShape2D(color, 4)
 			if m.debug.project == project && m.debug.session != nil && m.debug.view.State < debugger.Ended {

@@ -63,7 +63,6 @@ func loadPencodeRecentProjects(directory string) *pencodeRecentProjects {
 	data, err := localstate.Read(file)
 	var entries []pencodeRecentProject
 	if err == nil && json.Unmarshal(data, &entries) == nil {
-		h.dirty = connection.HasLegacyToken(data)
 		// Replay oldest first to retain the most recent unique projects.
 		for i := len(entries) - 1; i >= 0; i-- {
 			if entries[i].Path != "" {
@@ -73,9 +72,6 @@ func loadPencodeRecentProjects(directory string) *pencodeRecentProjects {
 		}
 	}
 	h.file = file
-	if h.dirty {
-		_ = h.save()
-	}
 	return h
 }
 

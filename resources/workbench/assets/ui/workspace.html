@@ -4,7 +4,7 @@
   <fieldset data-ref="content" class="pencode-content">
   <header class="pencode-titlebar" data-ref="titlebar">
     <div id="file-search" data-ref="open-quick-search" class="pencode-titlebar-search">
-      <input id="quick-open-query" data-ref="quick-open-query" type="text" role="combobox" aria-label="搜索项目文件" aria-autocomplete="list" aria-controls="quick-open-panel" aria-expanded="false" placeholder="搜索文件（文件名:行号）" autocomplete="off" spellcheck="false">
+      <input id="quick-open-query" data-ref="quick-open-query" type="text" role="combobox" aria-label="搜索项目文件和文件夹" aria-autocomplete="list" aria-controls="quick-open-panel" aria-expanded="false" placeholder="搜索文件或文件夹（文件名:行号）" autocomplete="off" spellcheck="false">
       <kbd data-ref="quick-search-shortcut" class="pencode-titlebar-search-shortcut" aria-hidden="true"></kbd>
     </div>
     <div id="project-switcher" data-ref="project-switcher" class="pencode-project-switcher">
@@ -144,7 +144,8 @@
       </nav>
       <div id="settings-main" class="pencode-settings-main">
         <header class="pencode-settings-main-header">
-          <h3 data-ref="settings-page-title">外观</h3>
+          <h3 id="settings-page-title" data-ref="settings-page-title">外观</h3>
+          <span id="language-tools-feedback" data-ref="language-tools-feedback" class="pencode-setting-description" role="status" aria-live="polite" hidden></span>
           <button data-ref="language-tools-refresh" class="pencode-settings-reset" type="button" hidden>重新检测</button>
           <button data-ref="reset-extension-settings" class="pencode-settings-reset" type="button" hidden>恢复扩展默认设置</button>
           <button id="reset-shortcuts" data-ref="reset-shortcuts" class="pencode-settings-reset" type="button" hidden>恢复默认快捷键</button>
@@ -203,7 +204,6 @@
           </div>
         </section>
         <section id="settings-language-servers-pane" data-ref="settings-language-servers-pane" hidden>
-          <div data-ref="language-tools-feedback" role="status" aria-live="polite"></div>
           <div data-ref="language-list" class="pencode-language-list"></div>
         </section>
         <section id="settings-remote-pane" data-ref="settings-remote-pane" aria-label="远程" hidden>
@@ -253,6 +253,9 @@
             <p data-ref="update-status" class="pencode-setting-description" role="status" aria-live="polite"></p>
             <button data-ref="update-action" class="pencode-settings-reset" type="button">检查更新</button>
           </div>
+          <div id="update-progress" data-ref="update-progress" class="pencode-update-progress" role="progressbar" aria-label="下载更新" aria-valuemin="0" aria-valuemax="100" hidden>
+            <div id="update-progress-fill" data-ref="update-progress-fill"></div>
+          </div>
         </section>
         <section id="settings-extensions-pane" data-ref="settings-extensions-pane" aria-label="扩展设置" hidden>
           <p data-ref="settings-extensions-empty" class="pencode-setting-description"></p>
@@ -278,8 +281,8 @@
   </section>
 
   <div class="pencode-quick-anchor">
-    <section id="quick-open-panel" data-ref="quick-open" class="pencode-quick-open" role="listbox" aria-label="匹配的项目文件" hidden>
-      <p data-ref="quick-empty" class="pencode-quick-empty" role="status" hidden>没有匹配的文件</p>
+    <section id="quick-open-panel" data-ref="quick-open" class="pencode-quick-open" role="listbox" aria-label="匹配的文件和文件夹" hidden>
+      <p data-ref="quick-empty" class="pencode-quick-empty" role="status" hidden>没有匹配的文件或文件夹</p>
       <div class="pencode-quick-open-list">
         <button id="quick-row-0" data-ref="quick-row-0" role="option" tabindex="-1" type="button" hidden><img id="quick-icon-0" data-ref="quick-icon-0" src="icons/file-text.svg" alt=""><span id="quick-label-0" data-ref="quick-label-0" class="pencode-quick-label"></span><span id="quick-path-0" data-ref="quick-path-0" class="pencode-quick-path"></span></button>
         <button id="quick-row-1" data-ref="quick-row-1" role="option" tabindex="-1" type="button" hidden><img id="quick-icon-1" data-ref="quick-icon-1" src="icons/file-text.svg" alt=""><span id="quick-label-1" data-ref="quick-label-1" class="pencode-quick-label"></span><span id="quick-path-1" data-ref="quick-path-1" class="pencode-quick-path"></span></button>
@@ -596,7 +599,7 @@
   <div id="file-context" data-ref="file-context" class="pencode-editor-context pencode-file-context" role="menu" aria-label="文件操作" hidden>
     <button id="file-context-open" data-ref="file-context-open" type="button" role="menuitem" tabindex="-1"><span id="file-context-open-label" data-ref="file-context-open-label">打开</span><span id="file-context-open-shortcut" data-ref="file-context-open-shortcut" class="pencode-context-hint">Enter</span></button>
     <div class="pencode-context-separator" role="separator"></div>
-    <button id="file-context-new-file" data-ref="file-context-new-file" type="button" role="menuitem" tabindex="-1"><span>新建文件</span><span id="file-context-new-file-shortcut" data-ref="file-context-new-file-shortcut" class="pencode-context-hint">Ctrl+N</span></button>
+    <button id="file-context-new-file" data-ref="file-context-new-file" type="button" role="menuitem" tabindex="-1"><span>新建文件</span><span id="file-context-new-file-shortcut" data-ref="file-context-new-file-shortcut" class="pencode-context-hint"></span></button>
     <button id="file-context-new-folder" data-ref="file-context-new-folder" type="button" role="menuitem" tabindex="-1"><span>新建文件夹</span><span id="file-context-new-folder-shortcut" data-ref="file-context-new-folder-shortcut" class="pencode-context-hint">Ctrl+Alt+N</span></button>
     <button id="file-context-find" data-ref="file-context-find" type="button" role="menuitem" tabindex="-1"><span>Find in Folder...</span><span id="file-context-find-shortcut" data-ref="file-context-find-shortcut" class="pencode-context-hint">Ctrl+Shift+F</span></button>
     <button id="file-context-history" data-ref="file-context-history" type="button" role="menuitem" tabindex="-1"><span id="file-context-history-label" data-ref="file-context-history-label">查看本地历史</span><span id="file-context-history-shortcut" data-ref="file-context-history-shortcut" class="pencode-context-hint"></span></button>

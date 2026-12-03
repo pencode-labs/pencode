@@ -244,8 +244,7 @@ func (model *workspaceModel) renderLanguageEditorPopups(view *htmlui.View) {
 		return
 	}
 	h := &ui.hover
-	if h.open {
-		model.highlightLanguageHover()
+	if h.open && model.highlightLanguageHover() {
 		view.RemoveAttr("lsp-hover", "hidden")
 		class := "pencode-lsp-hover"
 		if !h.positioned {
@@ -569,7 +568,6 @@ func (model *workspaceModel) acceptLanguageResult(world *module.Content, event p
 		h.body = languageText(event.result)
 		h.result = event.result
 		h.theme = nil
-		h.resetPosition(h.viewport)
 		h.open = h.body != "" && h.offset == job.offset
 		return
 	}

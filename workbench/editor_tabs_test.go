@@ -86,7 +86,7 @@ func TestClosingExtensionSelectsFileInTheSameWorkspace(t *testing.T) {
 	open := func() *pencodeProject {
 		root := t.TempDir()
 		resourceTestWrite(t, &pencodeProject{Path: root}, "same.txt", root)
-		s.OpenPaths(filepath.Join(root, "same.txt"))
+		s.OpenPaths(root, filepath.Join(root, "same.txt"))
 		settleExternalPaths(t, s, m)
 		return m.activeProjectState()
 	}

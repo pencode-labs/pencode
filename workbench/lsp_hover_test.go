@@ -7,6 +7,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/onix-engine/onix"
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/scene"
 	"github.com/onix-engine/onix/syntax"
@@ -74,7 +75,7 @@ func TestLanguageHoverCodeUsesThemeAndCaptureDefinitions(t *testing.T) {
 	if style := hoverTokenStyle(h.nodes, "func"); !strings.Contains(style, "#123456") {
 		t.Fatalf("custom capture definitions were ignored: %q", style)
 	}
-	if allocations := testing.AllocsPerRun(100, model.highlightLanguageHover); allocations != 0 {
+	if allocations := testing.AllocsPerRun(100, func() { model.highlightLanguageHover() }); allocations != 0 {
 		t.Fatalf("cached hover highlighting allocated %g times", allocations)
 	}
 }
@@ -122,6 +123,30 @@ func TestLanguageHoverMarkdownResponseReplacesRenderedContent(t *testing.T) {
 	}
 }
 
+func firstVisibleLanguageHover(t *testing.T, app *onix.App, model *workspaceModel) (htmlui.Rect, scene.UIScroll) {
+	t.Helper()
+	node, _ := model.fontResources.HTMLNode(model.surface, "lsp-hover")
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+		languageInteractionStep(t, app)
+		entity, ok := node.ScrollContainer()
+		if !ok {
+			continue
+		}
+		scroll, ok := app.World.Get[scene.UIScroll](entity)
+		if !ok || scroll.DisableInput {
+			continue
+		}
+		if model.hoverApplied != model.hoverRevision {
+			t.Fatal("hover showed provisional content before formatting finished")
+		}
+		if bounds, ok := node.Bounds(); ok {
+			return bounds, scroll
+		}
+	}
+	t.Fatal("measured hover did not become visible")
+	return htmlui.Rect{}, scene.UIScroll{}
+}
+
 func testLanguageHoverRenderedBounds(t *testing.T, indent, zoom, width, lines int) {
 	app, model, provider, state := languageInteractionFixture(t)
 	world := model.fontResources
@@ -151,24 +176,13 @@ func testLanguageHoverRenderedBounds(t *testing.T, indent, zoom, width, lines in
 	h.due = time.Now().Add(-time.Millisecond)
 	languageInteractionStep(t, app)
 	job := languageInteractionJob(t, provider, "textDocument/hover")
-	hoverScroll := func() scene.UIScroll {
-		node, _ := world.HTMLNode(model.surface, "lsp-hover")
-		entity, ok := node.ScrollContainer()
-		if !ok {
-			t.Fatal("hover scroll container is missing")
-		}
-		scroll, ok := app.World.Get[scene.UIScroll](entity)
-		if !ok {
-			t.Fatal("hover scroll state is missing")
-		}
-		return scroll
-	}
 	for _, contents := range []struct {
 		kind, value string
 		lines       int
 		fullWidth   bool
 	}{
 		{kind: "markdown", value: "```go\nfunc Before(u time.Time) bool\n```\nBefore reports whether t is before u."},
+		{kind: "markdown", value: "ErrorCode 错误码\n注意：不能定义 10001-10999 段的错误码，\n此段为客户端使用\n\n```php\n<?php\nnamespace defines;\nclass ErrorCode\n```"},
 		{kind: "markdown", value: "```go\nfunc Before(progress func(string), format string, " + strings.Repeat("argument string, ", 30) + "args ...any)\n```", fullWidth: true},
 		{kind: "markdown", value: "```go\nfunc Before(u time.Time) bool\n```\nWakeAt schedules one update at the earliest requested deadline. It can be called from another goroutine; ECS writes must stay on the app's loop thread.\n\n[(onix.App).WakeAt on pkg.go.dev](https://pkg.go.dev/github.com/onix-engine/onix#App.WakeAt)"},
 		{kind: "markdown", value: "```go\nfunc Before(u time.Time) bool\n```\n" + strings.Repeat("Documentation.\n\n", 10), lines: 10},
@@ -177,23 +191,10 @@ func testLanguageHoverRenderedBounds(t *testing.T, indent, zoom, width, lines in
 	} {
 		result, _ := json.Marshal(map[string]any{"contents": map[string]string{"kind": contents.kind, "value": contents.value}})
 		model.acceptLanguageResult(world, pencodeLanguageEvent{session: provider, job: job, result: result})
-		settleHover(t, model)
 		markPencodeRootDirtyByModel(world, model)
-		languageInteractionStep(t, app)
-		if !hoverScroll().DisableInput {
-			t.Fatal("hover was visible and interactive at its provisional position")
-		}
-		languageInteractionStep(t, app)
-		if hoverScroll().DisableInput {
-			t.Fatal("measured hover did not become visible")
-		}
+		bounds, scroll := firstVisibleLanguageHover(t, app, model)
 		if !h.open || len(h.nodes) == 0 {
 			t.Fatal("hover response was not rendered")
-		}
-		node, ok := world.HTMLNode(model.surface, "lsp-hover")
-		bounds, _ := node.Bounds()
-		if !ok || bounds.Width <= 0 || bounds.Height <= 0 {
-			t.Fatalf("invalid hover bounds: %+v", bounds)
 		}
 		body, _ := world.HTMLNode(model.surface, "editor-body")
 		viewport, _ := body.Bounds()
@@ -207,7 +208,6 @@ func testLanguageHoverRenderedBounds(t *testing.T, indent, zoom, width, lines in
 		if bounds.Y < viewport.Y || bounds.Y+bounds.Height > viewport.Y+viewport.Height || bounds.Height > viewport.Height-8 {
 			t.Fatalf("hover exceeded the editor height: hover=%+v viewport=%+v", bounds, viewport)
 		}
-		scroll := hoverScroll()
 		if scroll.Horizontal || scroll.Vertical != (contents.lines == 100) {
 			t.Fatalf("unexpected hover scrollbars for %d paragraphs: %+v", contents.lines, scroll)
 		}
@@ -226,6 +226,7 @@ func testLanguageHoverRenderedBounds(t *testing.T, indent, zoom, width, lines in
 				t.Fatalf("hover scrollport does not reach the inside border: bounds=%+v scroll=%+v", bounds, scroll)
 			}
 		}
+		node, _ := world.HTMLNode(model.surface, "lsp-hover")
 		for frame := range 16 {
 			languageInteractionStep(t, app)
 			next, _ := node.Bounds()
@@ -237,7 +238,7 @@ func testLanguageHoverRenderedBounds(t *testing.T, indent, zoom, width, lines in
 			t.Fatalf("stationary hover placement allocated %g times", allocations)
 		}
 		if contents.kind == "markdown" {
-			if hoverTokenStyle(h.nodes, "Before") == "" {
+			if hoverTokenStyle(h.nodes, "Before") == "" && hoverTokenStyle(h.nodes, "ErrorCode") == "" {
 				t.Fatal("rendered hover lost its code highlighting")
 			}
 		} else {

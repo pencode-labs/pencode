@@ -54,6 +54,7 @@ const (
 	FileHistoryRestore
 	FileHistoryRead
 	DiskStorage
+	IndexDelta
 )
 
 type WorkspaceChange uint32
@@ -77,6 +78,12 @@ const (
 	IndexEntryLimit = 262144
 	IndexDepthLimit = 256
 )
+
+// IndexEdit replaces Removed rows of the previous snapshot at Start with
+// Inserted consecutive rows from the delta's entry payload.
+type IndexEdit struct {
+	Start, Removed, Inserted int
+}
 
 type IndexEntry struct {
 	Path      string

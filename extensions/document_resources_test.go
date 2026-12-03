@@ -118,6 +118,37 @@ func TestDocumentImagesUseWorkspaceAndNetworkCache(t *testing.T) {
 	}
 }
 
+func TestExternalDocumentImageUsesItsOwnDirectory(t *testing.T) {
+	backend, _ := actionFixture(t)
+	remote, err := backend.LoadExtension(t.Context(), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspace, err := backend.OpenWorkspace(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	editor := Editor{remote: remote, LocalDocumentDir: filepath.Join(t.TempDir(), "docs")}
+	if err := os.Mkdir(editor.LocalDocumentDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="12"/>`
+	if err := os.WriteFile(filepath.Join(editor.LocalDocumentDir, "chart.svg"), []byte(svg), 0600); err != nil {
+		t.Fatal(err)
+	}
+	document := filepath.ToSlash(filepath.Join(editor.LocalDocumentDir, "报告.md"))
+	image, err := editor.ReadDocumentImage(t.Context(), workspace.Path, document, "chart.svg")
+	if err != nil || string(image.Data) != svg {
+		t.Fatalf("external document image: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(filepath.Dir(editor.LocalDocumentDir), "chart.svg"), []byte(svg), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := editor.ReadDocumentImage(t.Context(), workspace.Path, document, "../chart.svg"); err == nil {
+		t.Fatal("accepted a resource outside the document directory")
+	}
+}
+
 func TestBrokenDocumentImagePreservesPreview(t *testing.T) {
 	backend, _ := actionFixture(t)
 	remote, err := backend.LoadExtension(t.Context(), "test")

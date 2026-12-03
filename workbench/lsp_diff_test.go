@@ -69,13 +69,10 @@ func TestLanguageHistoryDiffTargetsDisplayedSide(t *testing.T) {
 		}
 		providerResult := pencodeLanguageEvent{session: provider, method: "result", job: job, result: json.RawMessage(`{"contents":"hover text"}`)}
 		m.languages.events <- providerResult
-		for range 3 {
-			languageInteractionStep(t, app)
-		}
+		firstVisibleLanguageHover(t, app, m)
 		if !hover.open {
 			t.Fatal("hover result was lost when the other pane had focus")
 		}
-		editorContextBounds(t, m, "lsp-hover")
 		state.Enqueue(input.Event{Kind: input.EventMouseDown, Button: input.MouseRight, X: px, Y: py})
 		state.Enqueue(input.Event{Kind: input.EventMouseUp, Button: input.MouseRight, X: px, Y: py})
 		languageInteractionStep(t, app)

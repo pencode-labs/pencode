@@ -1908,6 +1908,19 @@ textarea:focus {
     flex-wrap: nowrap;
 }
 
+.pencode-update-progress {
+    height: 4px;
+    overflow: hidden;
+    border-radius: 2px;
+    background: var(--vscode-button-secondaryBackground);
+}
+
+.pencode-update-progress > div {
+    height: 100%;
+    background: var(--vscode-focusBorder);
+}
+
+.pencode-settings-main-header .pencode-setting-description,
 .pencode-update-row .pencode-setting-description {
     flex: 1;
     min-width: 0;

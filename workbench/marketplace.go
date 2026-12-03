@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,19 +26,20 @@ const (
 	pencodeMarketEnable
 	pencodeMarketDisable
 	pencodeMarketOpenDirectory
+	pencodeMarketRead
 )
 
 type pencodeMarketResult struct {
-	owner       *pencodeProject
-	err         error
-	marketError error
-	listings    []extensions.Listing
-	bundles     map[string]*extensions.Bundle
-	directory   string
-	id          string
-	selected    string // Selection when the task started.
-	items       []extensions.Installed
-	op          pencodeMarketOperation
+	owner     *pencodeProject
+	err       error
+	bundles   map[string]*extensions.Bundle
+	catalog   pencodeMarketCatalog
+	platform  [2]string
+	directory string
+	id        string
+	selected  string // Selection when the task started.
+	items     []extensions.Installed
+	op        pencodeMarketOperation
 }
 
 type pencodeMarketTask struct {
@@ -59,7 +61,12 @@ type pencodeMarketplace struct {
 	rowsDefinition  *htmlui.Definition[pencodeMarketProps, struct{}]
 	selectedItem    *extensions.Installed
 	selectedListing *extensions.Listing
+	catalogTask     *pencodeMarketCatalogTask
+	catalogError    error
 	source          extensions.Marketplace
+	catalogDue      time.Time
+	cacheDirectory  string
+	platform        [2]string
 	listings        []extensions.Listing
 	entries         []extensions.Installed
 	pending         map[string]*pencodeMarketTask // Empty ID reserves a catalog-wide operation.
@@ -69,6 +76,7 @@ type pencodeMarketplace struct {
 	items                  []extensions.Installed
 	rows                   []htmlui.ComponentVNode
 	revision, rowsRevision uint64
+	catalogStarted         bool
 	download               bool
 }
 
@@ -82,6 +90,11 @@ func (m *pencodeMarketplace) stop() {
 	if m == nil {
 		return
 	}
+	if task := m.catalogTask; task != nil {
+		task.cancel()
+		<-task.done
+		m.catalogTask = nil
+	}
 	for _, task := range m.pending {
 		task.cancel()
 	}
@@ -92,6 +105,9 @@ func (m *pencodeMarketplace) stop() {
 		}
 		delete(m.pending, id)
 	}
+	m.items, m.listings, m.directory = nil, nil, ""
+	m.platform, m.catalogDue, m.catalogError = [2]string{}, time.Time{}, nil
+	m.revision++
 }
 
 func (model *workspaceModel) backgroundWake() func() {
@@ -107,6 +123,9 @@ func (model *workspaceModel) backgroundWake() func() {
 func (model *workspaceModel) startMarketOperation(op pencodeMarketOperation, source, id string) {
 	m := model.market
 	if m == nil || m.pending[""] != nil {
+		return
+	}
+	if op == pencodeMarketRefresh && m.catalogTask != nil {
 		return
 	}
 	if op == pencodeMarketOpenDirectory && (model.remoteWorkspace() || m.directory == "") {
@@ -157,7 +176,7 @@ func (model *workspaceModel) startMarketOperation(op pencodeMarketOperation, sou
 	m.pending[id] = task
 	backend, wake := model.session.backend, model.backgroundWake()
 	var known map[string]bool
-	if op == pencodeMarketRefresh {
+	if op == pencodeMarketRead || op == pencodeMarketRefresh {
 		known = make(map[string]bool, len(model.extensionStates))
 		for id, state := range model.extensionStates {
 			known[id] = state == pencodeExtensionLoaded
@@ -165,6 +184,7 @@ func (model *workspaceModel) startMarketOperation(op pencodeMarketOperation, sou
 	}
 	owner, selected := model.activeProjectState(), m.selected
 	marketSource := m.source
+	platform, cacheDirectory := m.platform, m.cacheDirectory
 	var listing extensions.Listing
 	if op == pencodeMarketDownload || op == pencodeMarketUpdate {
 		for i := range m.listings {
@@ -180,7 +200,7 @@ func (model *workspaceModel) startMarketOperation(op pencodeMarketOperation, sou
 		}
 		defer close(task.done)
 		r := &task.result
-		*r = pencodeMarketResult{owner: owner, op: op, id: id, selected: selected, bundles: make(map[string]*extensions.Bundle)}
+		*r = pencodeMarketResult{owner: owner, op: op, id: id, selected: selected}
 		switch op {
 		case pencodeMarketInstall, pencodeMarketDownload, pencodeMarketUpdate:
 			var item extensions.Installed
@@ -192,7 +212,7 @@ func (model *workspaceModel) startMarketOperation(op pencodeMarketOperation, sou
 			}
 			if r.err == nil {
 				r.id, r.items = item.ID, []extensions.Installed{item}
-				r.bundles[item.ID] = bundle
+				r.bundles = map[string]*extensions.Bundle{item.ID: bundle}
 			}
 		case pencodeMarketUninstall:
 			r.err = backend.RemoveExtension(ctx, id)
@@ -201,18 +221,22 @@ func (model *workspaceModel) startMarketOperation(op pencodeMarketOperation, sou
 			var item extensions.Installed
 			item, bundle, r.err = extensions.SetEnabled(ctx, backend, id, op == pencodeMarketEnable)
 			if r.err == nil {
-				r.items, r.bundles[id] = []extensions.Installed{item}, bundle
+				r.items = []extensions.Installed{item}
+				r.bundles = map[string]*extensions.Bundle{id: bundle}
 			}
 		case pencodeMarketOpenDirectory:
 			openCtx, stop := context.WithTimeout(ctx, 5*time.Second)
 			r.err = openExternalCommand(openCtx, source).Run()
 			stop()
-		case pencodeMarketRefresh:
+		case pencodeMarketRead, pencodeMarketRefresh:
 			catalog, err := backend.ListExtensions(ctx)
 			r.err = err
 			r.items, r.directory = catalog.Items, catalog.Directory
 			if r.err == nil {
-				r.listings, r.marketError = marketSource.List(ctx, catalog.OS, catalog.Arch)
+				r.platform = [2]string{catalog.OS, catalog.Arch}
+				if platform != r.platform {
+					r.catalog = readMarketCatalog(marketCatalogPath(cacheDirectory, marketSource, r.platform))
+				}
 				for i := range r.items {
 					item := &r.items[i]
 					if known[item.ID] || item.Disabled || item.Problem != "" {
@@ -222,6 +246,9 @@ func (model *workspaceModel) startMarketOperation(op pencodeMarketOperation, sou
 					if err != nil {
 						item.Problem = err.Error()
 					} else {
+						if r.bundles == nil {
+							r.bundles = make(map[string]*extensions.Bundle)
+						}
 						r.bundles[item.ID] = bundle
 					}
 					if ctx.Err() != nil {
@@ -249,7 +276,7 @@ func (model *workspaceModel) pollMarketplace() bool {
 		default:
 		}
 	}
-	return changed
+	return model.pollMarketCatalog() || changed
 }
 
 func (model *workspaceModel) applyMarketResult(result *pencodeMarketResult) {
@@ -270,10 +297,15 @@ func (model *workspaceModel) applyMarketResult(result *pencodeMarketResult) {
 		view.feedback = ""
 		return
 	}
-	if result.op == pencodeMarketRefresh {
+	read := result.op == pencodeMarketRead || result.op == pencodeMarketRefresh
+	if read {
 		m.items, m.directory = result.items, result.directory
-		if result.listings != nil {
-			m.listings = result.listings
+		if m.platform != result.platform {
+			m.platform, m.listings = result.platform, result.catalog.Listings
+			m.catalogDue = result.catalog.CheckedAt.Add(pencodeMarketRefreshInterval)
+		}
+		if result.op == pencodeMarketRefresh {
+			m.catalogDue = time.Time{}
 		}
 	} else {
 		// Each mutation publishes only its own item. Other tasks can finish in any order.
@@ -296,7 +328,7 @@ func (model *workspaceModel) applyMarketResult(result *pencodeMarketResult) {
 		model.setExtensionState(result.id, 0)
 	}
 	var present map[string]bool
-	if result.op == pencodeMarketRefresh {
+	if read {
 		present = make(map[string]bool, len(result.items))
 	}
 	loadError := ""
@@ -326,19 +358,14 @@ func (model *workspaceModel) applyMarketResult(result *pencodeMarketResult) {
 		}
 	}
 	switch result.op {
-	case pencodeMarketRefresh:
+	case pencodeMarketRead, pencodeMarketRefresh:
 		for id, state := range model.extensionStates {
 			if !present[id] && state != pencodeExtensionRemoved {
 				model.removeExtension(id)
 			}
 		}
 		view.feedback = ""
-		model.logProjectOutput(result.owner, extensions.MarketplaceOutputChannelName, fmt.Sprintf("[Info] Refresh: %d installed, %d available", len(m.items), len(m.listings)))
-		for _, listing := range m.listings {
-			if listing.Problem != "" {
-				model.logProjectOutput(result.owner, extensions.MarketplaceOutputChannelName, "[Error] "+listing.Name+": "+listing.Problem)
-			}
-		}
+		model.logProjectOutput(result.owner, extensions.MarketplaceOutputChannelName, "[Info] Installed extensions: "+strconv.Itoa(len(m.items)))
 	case pencodeMarketUninstall:
 		view.feedback = model.tr("扩展已卸载")
 	case pencodeMarketInstall, pencodeMarketDownload:
@@ -353,18 +380,8 @@ func (model *workspaceModel) applyMarketResult(result *pencodeMarketResult) {
 	case pencodeMarketDisable:
 		view.feedback = model.tr("扩展已禁用")
 	}
-	if result.op == pencodeMarketRefresh || result.op == pencodeMarketUninstall && view.selected == result.id {
-		if !present[view.selected] && !slices.ContainsFunc(m.listings, func(l extensions.Listing) bool { return l.Name == view.selected }) {
-			view.selected = ""
-			if len(m.listings) > 0 {
-				view.selected = m.listings[0].Name
-			} else if len(m.items) > 0 {
-				view.selected = m.items[0].ID
-			}
-		}
-	}
-	if result.marketError != nil {
-		view.feedback = fmt.Sprintf(model.tr("扩展源加载失败：%v"), result.marketError)
+	if read || result.op == pencodeMarketUninstall && view.selected == result.id {
+		m.selectMarketItem(view)
 	}
 	if loadError != "" {
 		view.feedback = loadError
@@ -374,12 +391,29 @@ func (model *workspaceModel) applyMarketResult(result *pencodeMarketResult) {
 			view.feedback = result.id + " · " + view.feedback
 		}
 		level := "[Info] "
-		if result.marketError != nil || loadError != "" {
+		if loadError != "" {
 			level = "[Error] "
 		}
 		model.logProjectOutput(result.owner, extensions.MarketplaceOutputChannelName, level+view.feedback)
 	}
 	m.revision++
+}
+
+func (m *pencodeMarketplace) selectMarketItem(view *pencodeMarketplaceView) {
+	if view.selected != "" {
+		_, installed := slices.BinarySearchFunc(m.items, view.selected, func(item extensions.Installed, id string) int {
+			return strings.Compare(item.ID, id)
+		})
+		if installed || slices.ContainsFunc(m.listings, func(l extensions.Listing) bool { return l.Name == view.selected }) {
+			return
+		}
+	}
+	view.selected = ""
+	if len(m.listings) > 0 {
+		view.selected = m.listings[0].Name
+	} else if len(m.items) > 0 {
+		view.selected = m.items[0].ID
+	}
 }
 
 func (model *workspaceModel) handleMarketplaceEvent(c *module.ContentEventContext[appProps, appState]) bool {
@@ -396,7 +430,15 @@ func (model *workspaceModel) handleMarketplaceEvent(c *module.ContentEventContex
 			if model.session != nil && model.session.connection != nil {
 				model.session.connection.open, model.session.connection.formOpen = false, false
 			}
-			model.startMarketOperation(pencodeMarketRefresh, "", "")
+			m.catalogStarted = true
+			if m.platform[0] == "" {
+				model.startMarketOperation(pencodeMarketRead, "", "")
+			}
+			selected := m.selected
+			m.selectMarketItem(&m.pencodeMarketplaceView)
+			if m.selected != selected {
+				m.revision++
+			}
 		}
 	case "close-marketplace":
 		model.closeMarketplace()
@@ -404,6 +446,7 @@ func (model *workspaceModel) handleMarketplaceEvent(c *module.ContentEventContex
 		m.filter = c.Event.Value
 		m.revision++
 	case "market-refresh":
+		m.catalogStarted = true
 		model.startMarketOperation(pencodeMarketRefresh, "", "")
 	case "market-open-directory":
 		model.startMarketOperation(pencodeMarketOpenDirectory, "", "")
@@ -506,9 +549,17 @@ func (model *workspaceModel) renderMarketplace(view *htmlui.View, definition *ht
 	}
 	view.RemoveAttr("marketplace-panel", "hidden")
 	view.Attr("open-marketplace", "aria-expanded", "true")
-	view.Attr("marketplace-panel", "aria-busy", boolAttribute(m.pending[""] != nil))
+	view.Attr("marketplace-panel", "aria-busy", boolAttribute(m.pending[""] != nil || m.catalogTask != nil))
 	view.Attr("market-search", "value", m.filter)
-	view.Text("market-feedback", m.feedback)
+	feedback := m.feedback
+	if feedback == "" {
+		if m.catalogTask != nil {
+			feedback = model.tr("正在读取扩展…")
+		} else if m.catalogError != nil {
+			feedback = fmt.Sprintf(model.tr("扩展源加载失败：%v"), m.catalogError)
+		}
+	}
+	view.Text("market-feedback", feedback)
 	view.Text("market-directory", m.directory)
 	if model.remoteWorkspace() {
 		view.Attr("market-open-directory", "hidden", "")
@@ -523,7 +574,7 @@ func (model *workspaceModel) renderMarketplace(view *htmlui.View, definition *ht
 		}
 	}
 	setDisabled("market-install", m.pending[""] != nil)
-	setDisabled("market-refresh", len(m.pending) != 0)
+	setDisabled("market-refresh", len(m.pending) != 0 || m.catalogTask != nil)
 	setDisabled("market-open-directory", len(m.pending) != 0 || m.directory == "")
 	if m.rowsModel != model || m.rowsRevision != m.revision || m.rowsDefinition != definition {
 		clear(m.rows[:cap(m.rows)])
@@ -539,7 +590,10 @@ func (model *workspaceModel) renderMarketplace(view *htmlui.View, definition *ht
 				}
 			}
 			if !installed {
-				m.entries = append(m.entries, extensions.Installed{ExtensionManifest: extensions.Manifest{ID: listing.Name, Name: listing.Name, Version: listing.Version, Description: listing.Description}})
+				m.entries = append(m.entries, extensions.Installed{ExtensionManifest: extensions.Manifest{
+					ID: listing.Name, Name: listing.DisplayName, Version: listing.Version,
+					Publisher: listing.Publisher, Description: listing.Description,
+				}})
 			}
 		}
 		filter := strings.ToLower(m.filter)

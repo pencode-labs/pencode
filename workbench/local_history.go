@@ -210,14 +210,11 @@ func (m *workspaceModel) openLocalHistoryDiff(id string) {
 }
 
 func (m *workspaceModel) historyTargetDirty(project *pencodeProject, name string) bool {
-	target := filepath.Join(project.Path, filepath.FromSlash(name))
+	target := filepath.FromSlash(editorFilePath(project.Path, name))
 	for _, p := range m.projects {
-		rel, err := filepath.Rel(p.Path, target)
-		if err == nil && filepath.IsLocal(rel) {
-			relative := filepath.ToSlash(rel)
-			if f := p.Files[relative]; f != nil && (f.Dirty || m.resourceBusy(p, relative)) {
-				return true
-			}
+		key := externalTabPath(p.Path, target)
+		if f := p.Files[key]; f != nil && (f.Dirty || m.resourceBusy(p, key)) {
+			return true
 		}
 		s := &p.sourceControl
 		if dirtyHistoryTab(s.Snapshot.Repository.Root, target, s.Tabs) {
@@ -234,7 +231,7 @@ func (m *workspaceModel) historyTargetDirty(project *pencodeProject, name string
 
 func dirtyHistoryTab(root, target string, tabs []*sourceTab) bool {
 	for _, tab := range tabs {
-		if tab.Result != tab.Saved && filepath.Join(root, filepath.FromSlash(tab.Path)) == target {
+		if tab.Result != tab.Saved && filepath.FromSlash(editorFilePath(root, tab.Path)) == target {
 			return true
 		}
 	}

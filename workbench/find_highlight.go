@@ -74,10 +74,7 @@ func (paint *pencodeFindPaint) syncEditor(world *module.Content, m *workspaceMod
 	world.SetIfChanged(paint.root, size)
 	used := 0
 	count := scene.TextLineCount2D(text)
-	first := sort.Search(count, func(line int) bool {
-		_, _, rect, _ := scene.TextLineRange2D(text, line)
-		return key.y+rect.Y+rect.Height > top
-	})
+	first := editorFirstLineAfter(text, count, top-key.y)
 	for line := first; line < count; line++ {
 		start, end, rect, _ := scene.TextLineRange2D(text, line)
 		y := key.y + rect.Y

@@ -77,13 +77,15 @@ func TestProjectWatchRetryCancellation(t *testing.T) {
 }
 
 func TestLocalTextAndCodeTabsFollowDisk(t *testing.T) {
-	for _, scope := range []string{"project", "standalone", "excluded-directory"} {
+	for _, scope := range []string{"project", "standalone", "excluded-directory", "external"} {
 		t.Run(scope, func(t *testing.T) {
 			s, m := externalTestSession(t)
 			root := t.TempDir()
 			dir := root
 			if scope == "excluded-directory" {
 				dir = filepath.Join(root, "dist")
+			} else if scope == "external" {
+				dir = t.TempDir()
 			}
 			files := &pencodeProject{Path: dir}
 			resourceTestWrite(t, files, "notes.txt", "original")

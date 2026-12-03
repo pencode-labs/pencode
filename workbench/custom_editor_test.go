@@ -18,6 +18,7 @@ import (
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/scene"
 	uinode "github.com/onix-engine/onix/scene/node"
 	engineui "github.com/onix-engine/onix/ui"
@@ -84,6 +85,41 @@ func TestBinaryEditorRefreshesOnExternalReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait("<p>documentchange second</p>")
+}
+
+func TestDropExternalWorkbookOpensCustomEditor(t *testing.T) {
+	t.Setenv("ONIX_PENCODE_PROFILE_PROJECT", "")
+	app, session := newPencodeTestApp(t)
+	app.AddInputHandler(input.PhaseGlobal, session.HandleFileDrop)
+	m := session.active.model
+	project := m.activeProjectState()
+	editors := installPencodeEditorFixture(t, project.backend).Editors
+	editors[0].Selectors = []peb.DocumentSelector{{Match: peb.FileSuffix, Pattern: ".xlsx"}}
+	m.importEditors(editors)
+	const name = "版本更新-全平台.xlsx"
+	resourceTestWrite(t, project, name, "inside")
+	file := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(file, []byte("outside"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	state, _ := app.World.GetResource[*input.State]()
+	state.Enqueue(input.Event{Kind: input.EventFilesDropped, File: file})
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+		languageInteractionStep(t, app)
+		if doc := m.customDocuments[m.activeFile()]; doc != nil {
+			if doc.process == nil {
+				t.Fatal(doc.message)
+			}
+			if doc.view != nil {
+				if doc.view.HTML != "<p>open outside</p>" || m.activeProjectState() != project || len(m.projects) != 1 {
+					t.Fatalf("unexpected preview or project: %s %s", doc.view.HTML, m.projectPath)
+				}
+				return
+			}
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("timed out opening external workbook")
 }
 
 func installPencodeEditorFixture(t *testing.T, backend *client.Client) *extensions.Bundle {
@@ -278,6 +314,22 @@ func TestPencodeEditorAssociationsAndBinarySave(t *testing.T) {
 	model.removeEditors("extensions/test/")
 	if model.fileEditor(&openFile{Name: "image.png"}) != &pencodeImageEditor {
 		t.Fatal("removed editor did not fall back to the built-in image preview")
+	}
+}
+
+func TestCSVPreviewFallsBackWhenSnapshotExceedsPEBLimit(t *testing.T) {
+	model := &workspaceModel{}
+	model.importEditors([]extensions.Editor{{Action: peb.Action{
+		ID: "extensions/office-viewer/office", Text: "Office Viewer", Location: peb.OpenWith, Default: true,
+		Selectors: []peb.DocumentSelector{{Match: peb.FileSuffix, Pattern: ".csv"}},
+	}}})
+	file := &openFile{Name: "large.csv"}
+	content := strings.Repeat("x", peb.MaxDocument+1)
+	for _, size := range []int{peb.MaxDocument, peb.MaxDocument + 1, peb.MaxDocument} {
+		file.contentSnapshot = snapshotText(content[:size])
+		if got := model.fileEditor(file) != nil; got != (size <= peb.MaxDocument) {
+			t.Fatalf("Office Viewer selected for %d bytes: %v", size, got)
+		}
 	}
 }
 

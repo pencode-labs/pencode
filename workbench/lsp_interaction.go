@@ -24,7 +24,6 @@ import (
 const (
 	pencodeCompletionDelay = 120 * time.Millisecond
 	pencodeHoverDelay      = 350 * time.Millisecond
-	pencodeHoverWidthRatio = 0.8
 )
 
 type pencodeLanguageInteraction struct {
@@ -358,7 +357,7 @@ func (model *workspaceModel) updateLanguageInteractions(world *module.Content, s
 		h = &ui.hover
 		h.file, h.content, h.offset, h.start, h.end, h.underline = file, file.snapshot(), offset, start, end, underline
 		h.pointerX, h.pointerY = x-bodyRect.X, y-bodyRect.Y
-		h.resetPosition(bodyRect)
+		h.viewport = bodyRect
 		h.due = time.Now().Add(pencodeHoverDelay)
 		model.wakeLanguageAt(h.due)
 		changed = true
@@ -412,9 +411,9 @@ func languageHoverPoint(x, y float32, body htmlui.Rect, width, height float32) (
 func (h *pencodeLanguageHover) resetPosition(viewport htmlui.Rect) {
 	h.viewport = viewport
 	h.positioned = false
-	// Reserve the full CSS width limit before measuring. Starting closer to
-	// the right edge makes shrink-to-fit width depend on successive clamps.
-	h.x, h.y = languageHoverPoint(h.pointerX, h.pointerY, viewport, viewport.Width*pencodeHoverWidthRatio, max(0, viewport.Height-8))
+	// Measure from the editor origin so the pointer's distance to the right
+	// edge cannot constrain the popup's intrinsic width.
+	h.x, h.y = 0, 0
 }
 
 func runeOffsetBytes[V piecetree.Value](value V, offset int) int {
@@ -635,7 +634,7 @@ func (model *workspaceModel) constrainLanguagePopups(world *module.Content) {
 		}
 	}
 	ui := &model.languageUI
-	if ui.hover.open {
+	if ui.hover.open && len(ui.hover.nodes) > 0 {
 		if ui.hover.viewport.Width != viewport.Width || ui.hover.viewport.Height != viewport.Height {
 			ui.hover.resetPosition(viewport)
 			changed = true

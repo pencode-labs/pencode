@@ -84,3 +84,21 @@ func TestPencodeSyntaxWorkerRecolorsWithoutReparseAndReleasesState(t *testing.T)
 		t.Fatal("idle job retained its lexical state/buffer or published a render result")
 	}
 }
+
+func TestClosingLargeDocumentReleasesPaintBuffers(t *testing.T) {
+	file := &openFile{contentSnapshot: snapshotText("package main")}
+	model := workspaceModel{
+		highlightScratch: make([]scene.TextSpan2D, 0, pencodeHighlightCacheSpanLimit+1),
+	}
+	model.editor.layoutKey.value = file.snapshot()
+	model.resetHighlight()
+	if model.highlightScratch != nil || model.editor.layoutKey.value.Len() != 0 {
+		t.Fatal("closed document retained oversized paint or gutter storage")
+	}
+	paint := &model.editor.diagnostics
+	paint.syncRanges(&model, file)
+	paint.syncRanges(&model, nil)
+	if paint.file != nil || paint.content.Len() != 0 {
+		t.Fatal("closed document retained its diagnostic snapshot")
+	}
+}

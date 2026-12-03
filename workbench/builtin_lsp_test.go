@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/onix-engine/onix/input"
+	htmlui "github.com/onix-engine/onix/ui/html"
 	"github.com/pencode-labs/pencode/internal/languagetool"
 )
 
@@ -84,7 +85,7 @@ func TestBuiltinClangdSharesSession(t *testing.T) {
 	t.Fatalf("clangd did not sync all four files: %s", m.status)
 }
 
-func TestLanguageSettingsChooseAndPersist(t *testing.T) {
+func TestLanguageSettingsDetectAndConfigure(t *testing.T) {
 	bin := t.TempDir()
 	detected := filepath.Join(bin, "phpantom_lsp")
 	if runtime.GOOS == "windows" {
@@ -109,14 +110,31 @@ func TestLanguageSettingsChooseAndPersist(t *testing.T) {
 	if m.settingsToolPage != languageServerSettings {
 		t.Fatal("settings tab was not selected", m.settingsOpen)
 	}
-	for until := time.Now().Add(time.Second * 3); m.builtinTools.cancel != nil && time.Now().Before(until); {
-		languageInteractionStep(t, app)
+	wait := func() {
+		t.Helper()
+		for until := time.Now().Add(5 * time.Second); m.builtinTools.cancel != nil; {
+			if time.Now().After(until) {
+				t.Fatal("language tool detection timed out")
+			}
+			languageInteractionStep(t, app)
+		}
 	}
+	wait()
 	checkAttribute := func(id, attribute, want string) {
 		t.Helper()
 		node, ok := m.fontResources.HTMLNode(m.surface, id)
 		if got, _ := node.Attribute(attribute); !ok || got != want {
 			t.Fatalf("%s %s = %q, want %q", id, attribute, got, want)
+		}
+	}
+	checkHidden := func(id string, want bool) {
+		t.Helper()
+		node, ok := m.fontResources.HTMLNode(m.surface, id)
+		if !ok {
+			t.Fatalf("missing %s", id)
+		}
+		if _, hidden := node.Attribute("hidden"); hidden != want {
+			t.Fatalf("%s hidden = %t, want %t", id, hidden, want)
 		}
 	}
 	checkAttribute("language-choice-php", "aria-expanded", "false")
@@ -125,7 +143,7 @@ func TestLanguageSettingsChooseAndPersist(t *testing.T) {
 	click("language-choice-php")
 	checkAttribute("language-choice-go", "aria-expanded", "false")
 	checkAttribute("language-choice-php", "aria-expanded", "true")
-	if _, ok := m.fontResources.HTMLNode(m.surface, "language-tool-activate-gopls"); ok {
+	if _, ok := m.fontResources.HTMLNode(m.surface, "language-tool-details-gopls"); ok {
 		t.Fatal("Go server still shown after expanding PHP")
 	}
 	php := editorContextBounds(t, m, "language-choice-php")
@@ -134,12 +152,16 @@ func TestLanguageSettingsChooseAndPersist(t *testing.T) {
 		t.Fatalf("four collapsed PHP tools occupy %.0fpx, language row height %.0fpx", height, php.Height)
 	}
 	for _, id := range []string{"intelephense", "devsense-php-ls", "phpactor", "phpantom_lsp"} {
-		button := editorContextBounds(t, m, "language-tool-activate-"+id)
+		button := editorContextBounds(t, m, "language-tool-details-"+id)
 		if button.Y < php.Y+php.Height || button.Y+button.Height > python.Y {
 			t.Fatalf("%s is outside the expanded PHP group", id)
 		}
+		checkHidden("language-tool-install-"+id, id != "devsense-php-ls")
+		checkHidden("language-tool-uninstall-"+id, true)
+		if _, ok := m.fontResources.HTMLNode(m.surface, "language-tool-activate-"+id); ok {
+			t.Fatalf("manual activation still shown for %s", id)
+		}
 	}
-	checkAttribute("language-tool-activate-phpactor", "aria-pressed", "true")
 	checkAttribute("language-tool-details-intelephense", "aria-expanded", "false")
 	details := editorContextBounds(t, m, "language-tool-details-intelephense")
 	scale := float64(m.settings.Zoom) / 100
@@ -166,28 +188,16 @@ func TestLanguageSettingsChooseAndPersist(t *testing.T) {
 	checkAttribute("language-tool-path-phpantom_lsp", "value", "")
 	checkAttribute("language-tool-path-phpantom_lsp", "placeholder", detected)
 	click("language-tool-details-phpantom_lsp")
-	click("language-tool-activate-intelephense")
-	checkAttribute("language-tool-details-intelephense", "aria-expanded", "false")
-	logs, _ := m.outputStore().Channel("pencode").Snapshot()
-	if want := "PHP · Intelephense · " + m.tr("已激活"); m.builtinTools.feedback != want || !strings.Contains(logs, "[Info] "+want) {
-		t.Fatalf("activation feedback %q, output %q", m.builtinTools.feedback, logs)
-	}
-	checkAttribute("language-tool-activate-phpactor", "aria-pressed", "false")
-	checkAttribute("language-tool-activate-intelephense", "aria-pressed", "true")
 	click("language-choice-php")
 	checkAttribute("language-choice-php", "aria-expanded", "false")
-	if _, ok := m.fontResources.HTMLNode(m.surface, "language-tool-activate-intelephense"); ok {
+	if _, ok := m.fontResources.HTMLNode(m.surface, "language-tool-details-intelephense"); ok {
 		t.Fatal("PHP servers still shown after collapsing PHP")
-	}
-	saved, _ := loadPencodeSettings()
-	if saved.LanguageServers["php"] != "intelephense" || saved.ServerPaths["phpactor"] != executable {
-		t.Fatal("lost preference", saved.LanguageServers)
 	}
 	var count int
 	for _, s := range m.languages.servers {
 		if s.Match("page.blade.php") {
 			count++
-			if s.LocalID != "intelephense" || s.Command != executable || s.DocumentLanguage("page.blade.php") != "blade" {
+			if s.LocalID != "phpactor" || s.Command != executable || s.DocumentLanguage("page.blade.php") != "blade" {
 				t.Fatal(s)
 			}
 		}
@@ -195,15 +205,66 @@ func TestLanguageSettingsChooseAndPersist(t *testing.T) {
 	if count != 1 {
 		t.Fatal("active PHP providers", count)
 	}
+	click("language-choice-cpp")
+	checkAttribute("language-tool-details-clangd", "aria-expanded", "false")
+	click("language-tool-install-clangd")
+	checkAttribute("language-tool-details-clangd", "aria-expanded", "true")
+	control, ok := m.fontResources.HTMLControl(m.surface, "language-tool-path-clangd")
+	if !ok {
+		t.Fatal("missing clangd path control")
+	}
+	app.World.WriteMessage(htmlui.Event{Entity: m.surface, Target: control, Kind: htmlui.EventChange, Value: executable, Bubbles: true})
+	languageInteractionStep(t, app)
+	wait()
+	checkHidden("language-tool-install-clangd", true)
+	checkHidden("language-tool-uninstall-clangd", true)
+	saved, _ := loadPencodeSettings()
+	if saved.ServerPaths["clangd"] != executable || m.activeTool(&languagetool.Languages[1]) != "clangd" {
+		t.Fatal("configured clangd was not saved and automatically selected")
+	}
 	click("settings-appearance-nav")
 	if m.settingsToolPage == languageServerSettings {
 		t.Fatal("language pane still selected")
 	}
 }
 
+func TestLanguageToolDetectionLayout(t *testing.T) {
+	for _, screen := range []string{"launcher", "workspace"} {
+		t.Run(screen, func(t *testing.T) {
+			start := newPencodeTestLauncher
+			if screen == "workspace" {
+				start = newPencodeTestApp
+			}
+			app, session := start(t)
+			m := session.active.model
+			m.settingsOpen = true
+			state := &pencodeBuiltinTools{results: make(chan pencodeToolResult, 1)}
+			m.builtinTools = state
+			for _, page := range []toolSettingsPage{languageServerSettings, debugAdapterSettings} {
+				m.settingsToolPage = page
+				state.cancel, state.feedback = func() {}, m.tr("正在检测语言工具…")
+				markPencodeRootDirtyByModel(m.fontResources, m)
+				languageInteractionStep(t, app)
+				title := editorContextBounds(t, m, "settings-page-title")
+				status := editorContextBounds(t, m, "language-tools-feedback")
+				if status.X < title.X+title.Width || status.Y >= title.Y+title.Height || status.Y+status.Height <= title.Y {
+					t.Fatalf("page %d: detection status %+v is not beside title %+v", page, status, title)
+				}
+				top := editorContextBounds(t, m, "language-choice-go").Y
+				state.results <- pencodeToolResult{}
+				languageInteractionStep(t, app)
+				if got := editorContextBounds(t, m, "language-choice-go").Y; got != top || state.feedback != "" {
+					t.Fatalf("page %d: list top %v -> %v after detection, feedback %q", page, top, got, state.feedback)
+				}
+			}
+		})
+	}
+}
+
 func TestLanguageToolInstallFeedback(t *testing.T) {
 	app, m, _, state := languageInteractionFixture(t)
-	t.Setenv("PATH", t.TempDir())
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
 	m.settingsOpen = true
 	markPencodeRootDirtyByModel(m.fontResources, m)
 	languageInteractionStep(t, app)
@@ -222,22 +283,21 @@ func TestLanguageToolInstallFeedback(t *testing.T) {
 	listTop := editorContextBounds(t, m, "language-choice-go").Y
 	click("language-choice-go")
 	nextRow := editorContextBounds(t, m, "language-choice-php")
-	click("language-tool-activate-gopls")
 	channel := m.outputStore().Channel("pencode")
-	warning := fmt.Sprintf(m.tr("请先安装 %s 再激活。"), "gopls")
-	if logs, _ := channel.Snapshot(); m.builtinTools.feedback != warning || !strings.Contains(logs, "[Warning] "+warning) {
-		t.Fatalf("missing activation warning: feedback %q, output %q", m.builtinTools.feedback, logs)
-	}
-	if editorContextBounds(t, m, "language-choice-php").Y <= nextRow.Y {
-		t.Fatal("activation warning was not displayed under gopls")
-	}
-	for _, language := range []string{"go", "php"} {
-		click("language-choice-" + language)
-		if top := editorContextBounds(t, m, "language-choice-go").Y; top != listTop {
-			t.Fatalf("tool feedback moved above the list: top %v, want %v", top, listTop)
+	checkHidden := func(action string, want bool) {
+		t.Helper()
+		node, ok := m.fontResources.HTMLNode(m.surface, "language-tool-"+action+"-gopls")
+		if !ok {
+			t.Fatalf("missing %s button", action)
+		}
+		if _, hidden := node.Attribute("hidden"); hidden != want {
+			t.Fatalf("%s hidden = %t, want %t", action, hidden, want)
 		}
 	}
-	click("language-choice-go")
+	checkHidden("uninstall", true)
+	if _, ok := m.fontResources.HTMLNode(m.surface, "language-tool-activate-gopls"); ok {
+		t.Fatal("manual activation shown for gopls")
+	}
 	click("language-tool-install-gopls")
 	wait()
 	logs, _ := channel.Snapshot()
@@ -246,6 +306,39 @@ func TestLanguageToolInstallFeedback(t *testing.T) {
 	failure := m.builtinTools.feedback
 	if !ok || !strings.Contains(failure, "gopls") || !strings.Contains(failure, "PATH") || !strings.Contains(afterStart, "[Error] "+failure) {
 		t.Fatalf("missing installer failure: feedback %q, output %q", failure, logs)
+	}
+	if editorContextBounds(t, m, "language-choice-php").Y <= nextRow.Y {
+		t.Fatal("installation failure was not displayed under gopls")
+	}
+	for _, language := range []string{"go", "php"} {
+		click("language-choice-" + language)
+		if top := editorContextBounds(t, m, "language-choice-go").Y; top != listTop {
+			t.Fatalf("tool feedback moved above the list: top %v, want %v", top, listTop)
+		}
+	}
+	if runtime.GOOS == "windows" {
+		return // The installer fixture is a POSIX shell script.
+	}
+	installer := "#!/bin/sh\nset -eu\n/bin/mkdir -p \"$GOBIN\"\n/bin/cp /bin/true \"$GOBIN/gopls\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "go"), []byte(installer), 0755); err != nil {
+		t.Fatal(err)
+	}
+	click("language-choice-go")
+	click("language-tool-install-gopls")
+	wait()
+	checkHidden("install", true)
+	checkHidden("uninstall", false)
+	if got := m.activeTool(&languagetool.Languages[0]); got != "gopls" {
+		t.Fatalf("installed gopls was not automatically selected: %q", got)
+	}
+	click("language-tool-uninstall-gopls")
+	wait()
+	checkHidden("install", false)
+	checkHidden("uninstall", true)
+	for _, provider := range m.languages.servers {
+		if provider.ID == "builtin/go/gopls" {
+			t.Fatal("uninstalled gopls remains registered")
+		}
 	}
 }
 

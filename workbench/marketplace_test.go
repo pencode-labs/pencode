@@ -72,18 +72,25 @@ func TestMarketplaceDirectoryButtonFollowsWorkspace(t *testing.T) {
 
 func waitPencodeMarket(t *testing.T, model *workspaceModel) {
 	t.Helper()
-	if len(model.market.pending) == 0 {
-		return
-	}
-	for _, task := range model.market.pending {
-		select {
-		case <-task.done:
-		case <-time.After(10 * time.Second):
-			t.Fatal("marketplace operation did not finish")
+	market := model.market
+	for len(market.pending) != 0 || market.catalogTask != nil {
+		wait := func(done <-chan struct{}) {
+			t.Helper()
+			select {
+			case <-done:
+			case <-time.After(10 * time.Second):
+				t.Fatal("marketplace operation did not finish")
+			}
 		}
-	}
-	if !model.pollMarketplace() {
-		t.Fatal("marketplace result was not applied")
+		for _, task := range market.pending {
+			wait(task.done)
+		}
+		if task := market.catalogTask; task != nil {
+			wait(task.done)
+		}
+		if !model.pollMarketplace() {
+			t.Fatal("marketplace result was not applied")
+		}
 	}
 }
 
@@ -319,7 +326,7 @@ func TestMarketplaceRefreshOnlyChecksUpdates(t *testing.T) {
 	}))
 	defer server.Close()
 	model.market.source = extensions.Marketplace{Source: server.URL + "/extensions.json", GitHub: server.URL, Client: server.Client()}
-	for _, ref := range [...]string{"open-marketplace", "market-refresh"} {
+	for _, ref := range [...]string{"open-marketplace", "close-marketplace", "open-marketplace", "market-refresh"} {
 		model.handleMarketplaceEvent(&module.ContentEventContext[appProps, appState]{Ref: ref})
 		waitPencodeMarket(t, model)
 		if len(model.market.items) != 1 || model.market.items[0].Version != "1.0.0" || model.market.feedback != "" {
@@ -354,6 +361,61 @@ func TestMarketplaceRefreshOnlyChecksUpdates(t *testing.T) {
 		if !strings.Contains(logs, detail) {
 			t.Errorf("missing marketplace Output diagnostic %q in %s", detail, logs)
 		}
+	}
+}
+
+func TestMarketplaceCacheSurvivesRestartAndRefreshesWhileClosed(t *testing.T) {
+	_, session := newPencodeTestApp(t)
+	model := session.active.model
+	var requests atomic.Int32
+	var offline atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if offline.Load() {
+			http.Error(w, "offline", http.StatusServiceUnavailable)
+			return
+		}
+		io.WriteString(w, `{"extensions":[{"name":"example"}]}`)
+	}))
+	defer server.Close()
+	source := extensions.Marketplace{Source: server.URL}
+	session.market.source = source
+	open := &module.ContentEventContext[appProps, appState]{Ref: "open-marketplace"}
+	model.handleMarketplaceEvent(open)
+	waitPencodeMarket(t, model)
+	if len(session.market.listings) != 1 || requests.Load() != 1 {
+		t.Fatalf("initial catalog was not fetched exactly once: %v, requests=%d", session.market.listings, requests.Load())
+	}
+	platform := session.market.platform
+	directory := session.market.cacheDirectory
+	session.market.stop()
+	reopened := &pencodeMarketplace{source: source, cacheDirectory: directory}
+	model.market, session.market = reopened, reopened
+	model.handleMarketplaceEvent(open)
+	waitPencodeMarket(t, model)
+	if !reopened.open || len(reopened.listings) != 1 || requests.Load() != 1 {
+		t.Fatalf("restarted marketplace did not reuse the catalog: %v, requests=%d", reopened.listings, requests.Load())
+	}
+	model.handleMarketplaceEvent(&module.ContentEventContext[appProps, appState]{Ref: "close-marketplace"})
+	offline.Store(true)
+	reopened.catalogDue = time.Now().Add(-time.Second)
+	if !model.pollMarketplace() || reopened.catalogTask == nil {
+		t.Fatal("closed marketplace did not start its scheduled refresh")
+	}
+	waitPencodeMarket(t, model)
+	if reopened.open || reopened.catalogError == nil || len(reopened.listings) != 1 || requests.Load() != 2 {
+		t.Fatalf("failed background refresh discarded the catalog: %v, requests=%d", reopened.listings, requests.Load())
+	}
+	saved := readMarketCatalog(marketCatalogPath(directory, source, platform))
+	if len(saved.Listings) != 1 || saved.CheckedAt.IsZero() {
+		t.Fatal("failed refresh replaced the persisted catalog")
+	}
+	offline.Store(false)
+	reopened.catalogDue = time.Now().Add(-time.Second)
+	model.pollMarketplace()
+	waitPencodeMarket(t, model)
+	if reopened.open || reopened.catalogError != nil || requests.Load() != 3 || !reopened.catalogDue.After(time.Now()) {
+		t.Fatal("scheduled retry did not recover and rearm the refresh")
 	}
 }
 
@@ -472,9 +534,22 @@ func TestMarketplaceUpdateCheckFailurePreservesInstalledStatus(t *testing.T) {
 func TestMarketplaceDownloadActions(t *testing.T) {
 	app, session := newPencodeTestApp(t)
 	m := session.active.model
+	const id, name, description = "web-server", "Web Server", "Serve files from the current project over HTTP."
 	m.market.open = true
-	m.market.listings = []extensions.Listing{{Name: "test", Version: "1.10.0", URL: "https://example.com/package.zip", Description: "Online extension"}}
-	m.market.selected = "test"
+	m.market.listings = []extensions.Listing{{Name: id, DisplayName: name, Description: description, Version: "1.10.0", URL: "https://example.com/package.zip"}}
+	m.market.selected, m.market.filter = id, name
+	markup := func(ref string) string {
+		t.Helper()
+		node, ok := m.fontResources.HTMLNode(m.surface, ref)
+		if !ok {
+			t.Fatalf("missing %s", ref)
+		}
+		text, err := node.Serialize()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return text
+	}
 	for _, screen := range [...]pencodeScreen{pencodeWorkspace, pencodeLauncher} {
 		m.screen = screen
 		if err := app.Modules().UpdateFrame(1.0 / 60); err != nil {
@@ -495,31 +570,26 @@ func TestMarketplaceDownloadActions(t *testing.T) {
 		} {
 			m.market.items = nil
 			if state.installed {
-				m.market.items = []extensions.Installed{{ExtensionManifest: extensions.Manifest{ID: "test", Version: state.version}}}
+				m.market.items = []extensions.Installed{{ExtensionManifest: extensions.Manifest{ID: id, Name: name, Description: description, Version: state.version}}}
 			}
 			m.market.revision++
 			markPencodeRootDirtyByModel(m.fontResources, m)
 			if err := m.fontResources.SyncHTML(); err != nil {
 				t.Fatal(err)
 			}
-			node, ok := m.fontResources.HTMLNode(m.surface, "market-download")
-			if !ok {
-				t.Fatal("missing download button")
+			panel := markup("marketplace-panel")
+			for _, label := range [...]string{name, description} {
+				if strings.Count(panel, ">"+label+"<") != 2 {
+					t.Fatalf("expected %q in the row and details for version %q", label, state.version)
+				}
 			}
-			markup, err := node.Serialize()
-			if err != nil {
-				t.Fatal(err)
+			download := markup("market-download")
+			if !strings.Contains(download, m.tr(state.label)) || strings.Contains(download, " hidden") == state.visible {
+				t.Fatalf("unexpected download action for %s: %s", state.version, download)
 			}
-			if !strings.Contains(markup, m.tr(state.label)) || strings.Contains(markup, " hidden") == state.visible {
-				t.Fatalf("unexpected download action for %s: %s", state.version, markup)
-			}
-			node, _ = m.fontResources.HTMLNode(m.surface, "market-uninstall")
-			markup, err = node.Serialize()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if strings.Contains(markup, " disabled") == state.installed {
-				t.Fatalf("unexpected uninstall action: %s", markup)
+			uninstall := markup("market-uninstall")
+			if strings.Contains(uninstall, " disabled") == state.installed {
+				t.Fatalf("unexpected uninstall action: %s", uninstall)
 			}
 		}
 	}

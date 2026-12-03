@@ -81,8 +81,8 @@ func (s *Store) Open(directory string) (protocol.Workspace, error) {
 	info := protocol.Workspace{ID: s.id(), Path: absolute, Name: filepath.Base(absolute)}
 	if s.projects == nil {
 		s.projects = make(map[uint64]*project)
-		s.documents = make(map[uint64]*document)
 	}
+	s.initDocuments()
 	s.projects[info.ID] = &project{info: info, root: root}
 	return info, nil
 }
@@ -94,28 +94,20 @@ func (s *Store) CloseProject(id uint64) error {
 	}
 	for id, d := range s.documents {
 		if d.project == p {
-			s.bytes -= d.tree.Len()
-			if d.paged != nil {
-				d.paged.close()
-			}
-			delete(s.documents, id)
+			s.CloseDocument(id)
 		}
 	}
 	delete(s.projects, id)
 	return p.root.Close()
 }
 func (s *Store) Close() {
-	for _, d := range s.documents {
-		if d.paged != nil {
-			d.paged.close()
-		}
+	for id := range s.documents {
+		s.CloseDocument(id)
 	}
 	for id, p := range s.projects {
 		_ = p.root.Close()
 		delete(s.projects, id)
 	}
-	clear(s.documents)
-	s.bytes = 0
 }
 
 func validPath(name string) bool {
@@ -181,11 +173,36 @@ func read(root *os.Root, name string, mode protocol.DocumentMode) (string, [sha2
 	return content, digest, nil
 }
 
+func (s *Store) initDocuments() {
+	if s.documents == nil {
+		s.documents = make(map[uint64]*document)
+	}
+}
+
 func (s *Store) OpenDocument(projectID uint64, name string, mode protocol.DocumentMode) (protocol.Document, error) {
+	// A standalone document owns its parent directory handle until it closes.
+	// Project operations continue to accept only paths inside their own root.
+	if projectID == 0 && filepath.IsAbs(name) {
+		directory := filepath.Dir(name)
+		root, err := os.OpenRoot(directory)
+		if err != nil {
+			return protocol.Document{}, err
+		}
+		s.initDocuments()
+		doc, err := s.openDocument(&project{root: root, info: protocol.Workspace{Path: directory}}, filepath.Base(name), mode)
+		if doc.ID == 0 {
+			root.Close()
+		}
+		return doc, err
+	}
 	p := s.projects[projectID]
 	if p == nil {
 		return protocol.Document{}, failure(protocol.NotFound, "工作区已关闭")
 	}
+	return s.openDocument(p, name, mode)
+}
+
+func (s *Store) openDocument(p *project, name string, mode protocol.DocumentMode) (protocol.Document, error) {
 	if !validPath(name) {
 		return protocol.Document{}, failure(protocol.Invalid, "无效的工作区资源路径")
 	}
@@ -440,12 +457,20 @@ func (s *Store) Move(id, projectID uint64, name string) error {
 	if err != nil {
 		return err
 	}
+	d.closeStandaloneRoot()
 	d.project, d.path = p, name
 	return nil
 }
 
+func (d *document) closeStandaloneRoot() {
+	if d.project.info.ID == 0 {
+		d.project.root.Close()
+	}
+}
+
 func (s *Store) CloseDocument(id uint64) {
 	if d := s.documents[id]; d != nil {
+		d.closeStandaloneRoot()
 		s.bytes -= d.tree.Len()
 		if d.paged != nil {
 			d.paged.close()

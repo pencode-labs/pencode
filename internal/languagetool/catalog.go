@@ -31,6 +31,8 @@ var stdio = []string{"--stdio"}
 
 const vscode = "vscode-langservers-extracted"
 
+const RustAnalyzer = "rust-analyzer"
+
 const (
 	Delve      = "Delve"
 	Xdebug     = "Xdebug"
@@ -38,11 +40,13 @@ const (
 	LLDB       = "lldb-dap"
 	DartDAP    = "dart-dap"
 	NetCoreDbg = "netcoredbg"
+	FirefoxDAP = "firefox-debug-adapter"
+	BashDAP    = "bash-dap"
 )
 
 func IsDebugAdapter(id string) bool {
 	switch id {
-	case Delve, Xdebug, Debugpy, LLDB, DartDAP, NetCoreDbg:
+	case Delve, Xdebug, Debugpy, LLDB, DartDAP, NetCoreDbg, FirefoxDAP, BashDAP:
 		return true
 	}
 	return false
@@ -58,6 +62,9 @@ var DebugLanguages = [...]Language{
 	language("swift", "Swift", "swift", "", LLDB),
 	language("dart", "Dart", "dart", "", DartDAP),
 	language("csharp", "C#", "csharp", "", NetCoreDbg),
+	language("javascript", "JavaScript", "javascript", "", FirefoxDAP),
+	language("typescript", "TypeScript", "typescript", "", FirefoxDAP),
+	language("shellscript", "Bash", "console", "", BashDAP),
 }
 
 var Tools = [...]Tool{
@@ -67,12 +74,14 @@ var Tools = [...]Tool{
 	{LLDB, "LLDB DAP", "", "lldb-dap", nil},
 	{DartDAP, "Dart Debug Adapter", "", "dart", []string{"debug_adapter"}},
 	{NetCoreDbg, "NetCoreDbg", "", "netcoredbg", []string{"--interpreter=vscode"}},
+	{FirefoxDAP, "Firefox Debug Adapter", "Open VSX", "firefox-devtools/vscode-firefox-debug", nil},
+	{BashDAP, "bash-dap", "", BashDAP, nil},
 	{"gopls", "gopls", "go", "golang.org/x/tools/gopls", nil},
 	{"clangd", "clangd", "", "clangd", nil},
 	{"sourcekit-lsp", "SourceKit-LSP", "", "sourcekit-lsp", nil},
 	{"dart", "Dart Analysis Server", "", "dart", []string{"language-server"}},
 	{"csharp-ls", "C# Language Server", "dotnet", "csharp-ls", nil},
-	{"rust-analyzer", "rust-analyzer", "", "rust-analyzer", nil},
+	{RustAnalyzer, RustAnalyzer, "GitHub", "rust-lang/rust-analyzer", nil},
 	{"lua-language-server", "Lua Language Server", "", "lua-language-server", nil},
 	{"zls", "Zig Language Server", "", "zls", nil},
 	{"ruby-lsp", "Ruby LSP", "", "ruby-lsp", nil},
@@ -114,7 +123,7 @@ func language(id, label, icon, patterns string, tools ...string) Language {
 var Languages = [...]Language{
 	language("go", "Go", "go", ".go go.mod=go.mod go.work=go.work", "gopls"),
 	language("cpp", "C / C++ / Objective-C / Objective-C++", "cpp", ".c=c .C .cc .cpp .cxx .c++ .h .hh .hpp .hxx .h++ .ipp .inl .ixx .cppm .m=objective-c .mm=objective-cpp", "clangd"),
-	language("rust", "Rust", "rust", ".rs", "rust-analyzer"),
+	language("rust", "Rust", "rust", ".rs", RustAnalyzer),
 	language("lua", "Lua", "lua", ".lua", "lua-language-server"),
 	language("zig", "Zig", "zig", ".zig .zon", "zls"),
 	language("ruby", "Ruby", "ruby", ".rb .rake .gemspec Gemfile Rakefile", "ruby-lsp"),

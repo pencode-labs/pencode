@@ -1,7 +1,6 @@
 package connection
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -44,26 +43,18 @@ func (p *Profile) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &saved); err != nil {
 		return err
 	}
-	if saved.WebSocketToken != "" {
-		token, err := secrets.OpenDesktop(saved.WebSocketToken, "profile websocket "+saved.WebSocket.Address)
-		if err != nil {
-			return err
-		}
-		saved.WebSocket.Token = token
+	var err error
+	saved.WebSocket.Token, err = secrets.OpenDesktop(saved.WebSocketToken, "profile websocket "+saved.WebSocket.Address)
+	if err != nil {
+		return err
 	}
-	if saved.TCPToken != "" {
-		token, err := secrets.OpenDesktop(saved.TCPToken, "profile tcp "+saved.TCP.Address)
-		if err != nil {
-			return err
-		}
-		saved.TCP.Token = token
+	saved.TCP.Token, err = secrets.OpenDesktop(saved.TCPToken, "profile tcp "+saved.TCP.Address)
+	if err != nil {
+		return err
 	}
 	*p = Profile(saved.profileJSON)
 	return nil
 }
-
-// HasLegacyToken detects the plaintext field emitted by previous JSON writers.
-func HasLegacyToken(data []byte) bool { return bytes.Contains(data, []byte("\"token\":")) }
 
 const (
 	profilesLimit          = 64 << 10
@@ -79,11 +70,6 @@ func ProfilePath() string {
 		return ""
 	}
 	return filepath.Join(directory, "pencode", "resources", "connection.json")
-}
-
-func LoadProfiles(name string) []Profile {
-	profiles, _ := ReadProfiles(name)
-	return profiles
 }
 
 func ReadProfiles(name string) ([]Profile, error) {
@@ -107,12 +93,6 @@ func ReadProfiles(name string) ([]Profile, error) {
 	var profiles Profiles
 	if err := json.Unmarshal(data, &profiles); err != nil {
 		return nil, err
-	}
-	if HasLegacyToken(data) {
-		if len(data) > profilesLimit {
-			return nil, fmt.Errorf("连接配置超过 64 KiB 预算")
-		}
-		return profiles.Connections, SaveProfiles(name, profiles.Connections)
 	}
 	return profiles.Connections, nil
 }

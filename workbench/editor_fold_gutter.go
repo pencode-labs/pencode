@@ -1,8 +1,6 @@
 package workbench
 
 import (
-	"math"
-
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/module"
@@ -17,16 +15,20 @@ const (
 )
 
 func gutterLayoutKey(text *scene.Text2D) pencodeGutterLayoutKey {
-	key := pencodeGutterLayoutKey{value: text.Text(), font: text.Font, fontSize: text.FontSize, dpi: text.DPI, wrapWidth: text.WrapWidth, tabWidth: text.TabWidth, wrapMode: text.WrapMode}
-	if text.LineLayout != nil {
-		key.foldRevision = text.LineLayout.Revision
+	return gutterLayoutKeyFor(text, text.LineLayout)
+}
+
+func gutterLayoutKeyFor(text *scene.Text2D, lines *scene.TextLineLayout2D) pencodeGutterLayoutKey {
+	key := pencodeGutterLayoutKey{lines: lines, value: text.Text(), font: text.Font, fontSize: text.FontSize, dpi: text.DPI, wrapWidth: text.WrapWidth, tabWidth: text.TabWidth, wrapMode: text.WrapMode}
+	if lines != nil {
+		key.foldRevision = lines.Revision
 	}
 	return key
 }
 
 // The folding lane sits between the numbers and the textarea. Keep collapsed
 // controls visible after the pointer leaves the gutter, as in VS Code.
-func (e *pencodeEditor) paintFoldIcons(world *module.Content, m *workspaceModel, bounds html.Rect, y, height float32, stack scene.UIStackIndex) {
+func (e *pencodeEditor) paintFoldIcons(world *module.Content, m *workspaceModel, text *scene.Text2D, bounds html.Rect, y, height float32, stack scene.UIStackIndex) {
 	used := 0
 	defer func() {
 		for _, icon := range e.foldIcons[used:] {
@@ -59,7 +61,9 @@ func (e *pencodeEditor) paintFoldIcons(world *module.Content, m *workspaceModel,
 			continue
 		}
 		_, closed := foldAt(folds.collapsed, number-1)
-		if hover && px >= bounds.X+bounds.Width-foldGutterWidth && int(math.Floor(float64((py-bounds.Y-y)/height))) == e.firstLine+i && !m.settingsOpen && !m.languageUI.contextOpen {
+		_, _, row, _ := scene.TextLineRange2D(text, e.firstLine+i)
+		rowY := y + row.Y
+		if hover && px >= bounds.X+bounds.Width-foldGutterWidth && py >= bounds.Y+rowY && py < bounds.Y+rowY+height && !m.settingsOpen && !m.languageUI.contextOpen {
 			inputState.SetCursor(input.CursorPointer)
 		}
 		if !hover && !closed {
@@ -77,7 +81,7 @@ func (e *pencodeEditor) paintFoldIcons(world *module.Content, m *workspaceModel,
 		}
 		entity := editorSpriteEntity(world, &e.foldIcons, &used, e.gutter, stack)
 		size := min(float32(foldIconSize), height)
-		world.SetIfChanged(entity, scene.UITransformFromXY(bounds.Width-foldGutterWidth+(foldIconSize-size)/2, y+float32(e.firstLine+i)*height+(height-size)/2))
+		world.SetIfChanged(entity, scene.UITransformFromXY(bounds.Width-foldGutterWidth+(foldIconSize-size)/2, rowY+(height-size)/2))
 		sprite := scene.Sprite2DFromTexture(textures[index])
 		sprite.Width, sprite.Height = size, size
 		world.SetIfChanged(entity, sprite)
@@ -109,7 +113,7 @@ func (m *workspaceModel) updateFoldPointer(world *module.Content, state *input.S
 		if x < b.Width-foldGutterWidth || x >= b.Width || y < 0 || y >= b.Height {
 			return -1
 		}
-		return int(math.Floor(float64((y - transform.Translation.Y.Value) / text.LineHeight)))
+		return editorLineAtY(text, y-transform.Translation.Y.Value)
 	}
 	visual := row(p.X, p.Y)
 	if visual < 0 || visual != row(p.PressX, p.PressY) {

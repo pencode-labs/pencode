@@ -160,6 +160,8 @@ func (m *workspaceModel) pollProjectWatches() bool {
 			}
 			if changes&protocol.WorkspaceRepositoriesChanged != 0 {
 				project.sourceControl.RepositoriesLoaded = false
+			}
+			if changes&protocol.WorkspaceTreeChanged != 0 && (reset || changes&(protocol.WorkspaceRepositoriesChanged|protocol.WorkspaceIgnoreChanged) != 0) {
 				project.treeRepositories = nil
 			}
 			select {

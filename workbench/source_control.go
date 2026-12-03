@@ -296,7 +296,7 @@ func (r sourceRepository) historyPage(refs string, offset, limit int, previous s
 		nextColor:   previous.nextColor,
 		headPending: previous.headPending,
 	}}
-	args := []string{"log", "--date-order", "--date=short", "--format=%H%x00%P%x00%s%x00%an%x00%ad%x00%D%x00", "--skip=" + strconv.Itoa(offset), "-n", strconv.Itoa(limit + 1)}
+	args := []string{"log", "--date-order", "--date=format:%Y-%m-%d %H:%M:%S", "--format=%H%x00%P%x00%s%x00%an%x00%ad%x00%D%x00", "--skip=" + strconv.Itoa(offset), "-n", strconv.Itoa(limit + 1)}
 	for line := range strings.SplitSeq(refs, "\n") {
 		if hash, ref, ok := strings.Cut(line, " "); ok {
 			args = append(args, hash)

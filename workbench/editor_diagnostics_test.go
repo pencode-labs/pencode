@@ -454,37 +454,62 @@ func TestPencodeEditorDiagnosticsWrappedRange(t *testing.T) {
 	app, model, provider, _ := languageInteractionFixture(t)
 	world := model.fontResources
 	file := model.activeFile()
-	file.contentSnapshot = snapshotText(strings.Repeat("unknown value ", 50) + "\nnext()\n")
+	file.contentSnapshot = snapshotText(strings.Repeat("unknown value ", 12) + "\nnext()\n")
 	model.setEditorValueAndCaret(world, file.content(), 0)
 	model.syncLanguageDocuments()
 	model.settings.EditorWidth = 20
 	markPencodeRootDirtyByModel(world, model)
 	languageInteractionStep(t, app)
 	doc := model.languages.documents[file]
+	message := "unnecessary type argument: " + strings.Repeat("类型", 22)
 	// The exclusive endpoint at the next line must not paint that line.
-	model.setProblems(provider, doc.uri, []lsp.Diagnostic{{Severity: 1, Message: "first line\nfailed", Range: lsp.Range{End: lsp.Position{Line: 1}}}})
-	model.editor.diagnostics.sync(world, model)
-	paint := &model.editor.diagnostics
-	text := world.Mut[scene.Text2D](model.editor.text)
-	if scene.TextLineCount2D(text) <= 3 || len(paint.labels) < 2 {
-		t.Fatal("wrapped diagnostic did not decorate multiple visual lines")
-	}
-	for _, entity := range paint.labels {
-		label, _ := world.Get[scene.Text2D](entity)
-		if label.Text().String() != "first line failed" {
-			t.Fatal("diagnostic message inserted a new line")
+	model.setProblems(provider, doc.uri, []lsp.Diagnostic{{Severity: 1, Message: message, Range: lsp.Range{End: lsp.Position{Line: 1}}}})
+	editor := &model.editor
+	for _, viewport := range []int{1440, 800, 1440} {
+		model.app.GetViewport = func() (int, int) { return viewport, 900 }
+		app.World.InsertResource(scene.ViewportSize{Width: float32(viewport), Height: 900, ScaleFactor: 1})
+		for _, camera := range app.World.Query[scene.Camera]().All {
+			camera.Mut().UpdateViewport(viewport, 900)
 		}
-	}
-	// Each visible wrapped line gets one background and label.
-	for line := range scene.TextLineCount2D(text) {
-		start, _, rect, _ := scene.TextLineRange2D(text, line)
-		if start == strings.Index(file.content(), "\n")+1 {
-			for _, entity := range paint.labels {
-				position, _ := world.Get[scene.UITransform](entity)
-				if position.Translation.Y.Value == paint.key.y+rect.Y {
-					t.Fatal("exclusive range endpoint highlighted the next line")
-				}
+		markPencodeRootDirtyByModel(world, model)
+		languageInteractionStep(t, app)
+		paint := &editor.diagnostics
+		text := world.Mut[scene.Text2D](editor.text)
+		nextLine := scene.TextLineCount2D(text) - 2
+		if nextLine <= 1 || len(paint.labels) != 1 || len(paint.waves) < nextLine || len(paint.quads) < nextLine {
+			t.Fatalf("width %d: source rows=%d labels=%d underlines=%d", viewport, nextLine, len(paint.labels), len(paint.waves))
+		}
+		_, _, lastSource, _ := scene.TextLineRange2D(text, nextLine-1)
+		_, _, nextSource, _ := scene.TextLineRange2D(text, nextLine)
+		if visibility, _ := world.Get[scene.Visibility](paint.quads[nextLine-1]); !visibility.Visible {
+			t.Fatal("last wrapped source row lost its diagnostic highlight")
+		}
+		for _, quad := range paint.quads[nextLine:] {
+			if visibility, _ := world.Get[scene.Visibility](quad); visibility.Visible {
+				t.Fatal("exclusive range endpoint highlighted the next source line")
 			}
+		}
+		entity := paint.labels[0]
+		label := world.Mut[scene.Text2D](entity)
+		position, _ := world.Get[scene.UITransform](entity)
+		control, _ := world.Get[scene.Size2D](editor.control)
+		width, height, _ := scene.MeasureText2D(label)
+		if label.Text().String() != message || position.Translation.X.Value+width > control.Width {
+			t.Fatalf("width %d: diagnostic is clipped or missing text", viewport)
+		}
+		y := position.Translation.Y.Value - paint.key.y
+		closeTo := func(a, b float32) bool { return math.Abs(float64(a-b)) < .05 }
+		if viewport == 800 {
+			if scene.TextLineCount2D(label) <= 1 || !closeTo(y, lastSource.Y+lastSource.Height) || !closeTo(y+height, nextSource.Y) {
+				t.Fatalf("diagnostic rows overlap source: message=[%g,%g] source=[%g,%g]", y, y+height, lastSource.Y, nextSource.Y)
+			}
+			numbers := world.Mut[scene.Text2D](editor.numbers)
+			start, end, _, _ := scene.TextLineRange2D(numbers, int(nextSource.Y/text.LineHeight+.5))
+			if numbers.Text().Slice(start, end) != "2" || editorLineAtY(text, y+1) != -1 {
+				t.Fatal("diagnostic rows shifted the gutter or became clickable source lines")
+			}
+		} else if scene.TextLineCount2D(label) != 1 || !closeTo(y, lastSource.Y) || !closeTo(nextSource.Y, lastSource.Y+lastSource.Height) {
+			t.Fatalf("width %d: diagnostic=(%g,%g %gx%g) source=%+v next=%+v", viewport, position.Translation.X.Value, y, width, height, lastSource, nextSource)
 		}
 	}
 }

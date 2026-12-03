@@ -14,7 +14,7 @@ import (
 // per parent directory. Watching the parent also catches atomic replacement.
 type localTabWatch struct {
 	cancel context.CancelFunc
-	files  map[string]bool // Project-relative name -> pending disk change.
+	files  map[string]bool // Editor tab key -> pending disk change.
 	mu     sync.Mutex
 }
 
@@ -22,7 +22,7 @@ func (p *pencodeProject) needsTabWatch(name string) bool {
 	if strings.HasPrefix(name, untitledPrefix) {
 		return false
 	}
-	if p.Loose {
+	if p.Loose || filepath.IsAbs(name) {
 		return true
 	}
 	dir, _ := path.Split(name)
@@ -51,7 +51,7 @@ func (m *workspaceModel) pollLocalTabWatches(p *pencodeProject) {
 			ctx, cancel := context.WithCancel(context.Background())
 			w = &localTabWatch{cancel: cancel, files: map[string]bool{name: false}}
 			p.tabWatches[dir] = w
-			go w.run(ctx, filepath.Join(p.Path, filepath.FromSlash(dir)), dir, m.backgroundWake())
+			go w.run(ctx, filepath.Clean(filepath.FromSlash(editorFilePath(p.Path, dir))), dir, m.backgroundWake())
 			continue
 		}
 		w.mu.Lock()

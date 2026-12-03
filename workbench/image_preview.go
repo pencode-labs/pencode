@@ -12,6 +12,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/onix-engine/onix/images/webp"
 	"github.com/pencode-labs/pencode/extensions"
 	"github.com/pencode-labs/pencode/peb"
+	"github.com/pencode-labs/pencode/protocol"
 	"golang.org/x/image/bmp"
 	"golang.org/x/image/tiff"
 )
@@ -43,12 +45,11 @@ type pencodeImageResult struct {
 
 func (document *pencodeCustomDocument) loadImage() {
 	model, file := document.model, document.file
-	root := model.projectPath
-	if document.project != nil {
-		root = document.project.Path
-	}
 	document.content = file.content()
-	job := &fileIOJob{kind: fileImagePreview, project: document.project, file: file, imageDocument: document, root: root, relative: file.Path}
+	job := &fileIOJob{kind: fileImagePreview, project: document.project, file: file, imageDocument: document, root: document.workspacePath(), relative: file.Path}
+	if directory := document.localDocumentDir(); directory != "" {
+		job.root, job.external = directory, true
+	}
 	if strings.EqualFold(path.Ext(file.Name), ".svg") && file.text() {
 		job.content, job.baseline, job.mode = document.content, file.snapshot(), file.openMode()
 	}
@@ -65,6 +66,8 @@ func executeImagePreview(job *fileIOJob) (*pencodeImageResult, error) {
 	var err error
 	if job.mode != 0 {
 		data = []byte(job.content)
+	} else if job.external {
+		data, err = extensions.ReadLocalDocumentAsset(job.root, filepath.Base(job.relative), protocol.MaxMessage-4096)
 	} else {
 		data, err = job.backend.ReadFile(job.ctx, job.root, job.relative)
 	}

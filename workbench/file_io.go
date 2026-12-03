@@ -223,7 +223,7 @@ func executeFileIO(j *fileIOJob) (r fileIOResult) {
 			workspace = w.ID
 		}
 		if r.err == nil {
-			r.document, r.content, r.err = j.backend.OpenDocument(j.ctx, workspace, j.relative, j.mode)
+			r.document, r.content, r.err = j.backend.OpenEditorDocument(j.ctx, workspace, j.relative, j.mode)
 		}
 	case fileReadPage:
 		r.content, r.page, r.err = j.document.ReadPage(j.ctx, j.offset)
@@ -236,7 +236,7 @@ func executeFileIO(j *fileIOJob) (r fileIOResult) {
 				return
 			}
 			var saved string
-			document, saved, r.err = j.backend.OpenDocument(j.ctx, workspace.ID, j.relative, j.mode)
+			document, saved, r.err = j.backend.OpenEditorDocument(j.ctx, workspace.ID, j.relative, j.mode)
 			if r.err != nil {
 				return
 			}
@@ -279,7 +279,7 @@ func executeFileIO(j *fileIOJob) (r fileIOResult) {
 				item.previous.Close()
 			}
 			item.retired = true
-			item.document, item.content, item.err = j.backend.OpenDocument(j.ctx, j.workspace, item.relative, item.mode)
+			item.document, item.content, item.err = j.backend.OpenEditorDocument(j.ctx, j.workspace, item.relative, item.mode)
 			if j.ctx.Err() != nil {
 				r.err = j.ctx.Err()
 				return
@@ -290,7 +290,7 @@ func executeFileIO(j *fileIOJob) (r fileIOResult) {
 			if j.ctx.Err() != nil {
 				break
 			}
-			document, content, err := j.backend.OpenDocument(j.ctx, j.workspace, tab.Path, restoredFileMode(tab))
+			document, content, err := j.backend.OpenEditorDocument(j.ctx, j.workspace, tab.Path, restoredFileMode(tab))
 			r.reload = append(r.reload, fileReloadResult{relative: tab.Path, document: document, content: content, err: err})
 		}
 	}
@@ -648,23 +648,7 @@ func (m *workspaceModel) finishFileNavigation(p *pencodeProject, f *openFile, n 
 		return
 	}
 	if n.history {
-		if m.session != nil && m.session.quickHistory != nil {
-			key := m.projectPath
-			if p != nil {
-				key = p.historyKey
-			}
-			if err := m.session.quickHistory.remember(key, f.Path); err != nil {
-				m.setProjectStatus(p, m.tr("保存搜索历史失败：")+err.Error())
-			}
-		}
-		m.quickOpen, m.quickNeedsFocus = false, false
-		m.quickQuery = ""
-		m.quickCount = -1
-		if m.fontResources != nil {
-			if control, ok := m.fontResources.HTMLControl(m.surface, "quick-open-query"); ok {
-				m.fontResources.SetControlValue(control, "")
-			}
-		}
+		m.finishQuickOpen(p, f.Path)
 	}
 	m.quickFocusEditor = true
 	m.quickTargetLine = n.line

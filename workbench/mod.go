@@ -289,7 +289,6 @@ func (m *Mod) Destroy(c *module.Context) error {
 		delete(m.session.views, m)
 		if len(m.session.views) == 0 {
 			m.model.stopStorage()
-			m.model.closeProjectWorkers()
 			m.model.closePorts()
 			m.session.closeSettingsWriters()
 			m.model.stopFileIO()
@@ -299,16 +298,7 @@ func (m *Mod) Destroy(c *module.Context) error {
 			if m.model.highlightCache != nil {
 				*m.model.highlightCache = pencodeHighlightCache{}
 			}
-			for _, project := range m.model.projects {
-				project.stopWatch()
-				project.sourceControl.stop()
-				for _, file := range project.Files {
-					file.closeDocument()
-				}
-			}
 			m.model.sourceControl.stop()
-			m.model.closeTerminal("")
-			m.model.closeActions()
 			m.model.closeLanguageServers()
 			m.session.market.stop()
 			m.session.extensions.Close()
@@ -317,9 +307,19 @@ func (m *Mod) Destroy(c *module.Context) error {
 		}
 	}
 	if m.session.active == m {
+		// The foreground model owns the current project list. Retained scenes
+		// can still reference a slice from before a project was closed.
+		m.model.closeProjectWorkers()
 		for _, project := range m.model.projects {
 			project.stopScan()
+			project.stopWatch()
+			project.sourceControl.stop()
+			for _, file := range project.Files {
+				file.closeDocument()
+			}
 		}
+		m.model.closeTerminal("")
+		m.model.closeActions()
 	}
 	if m.model != nil {
 		m.model.closeCustomEditors()

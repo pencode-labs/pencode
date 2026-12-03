@@ -538,7 +538,7 @@ func TestSourceControlBottomPanelAndHistoryLoading(t *testing.T) {
 	sourceTestGit(t, r, "add", "main.go")
 	sourceTestGit(t, r, "commit", "-m", "base")
 	for range 74 {
-		sourceTestGit(t, r, "commit", "--allow-empty", "-m", "history")
+		sourceTestGit(t, r, "commit", "--allow-empty", "--date=2026-12-01T12:34:56+08:00", "-m", "history")
 	}
 	t.Setenv("ONIX_PENCODE_PROFILE_PROJECT", r.Root)
 	t.Setenv("ONIX_PENCODE_PROFILE_FILE", "main.go")
@@ -554,6 +554,14 @@ func TestSourceControlBottomPanelAndHistoryLoading(t *testing.T) {
 	}
 	if len(s.Snapshot.Commits) != sourceHistoryPageSize || !s.Snapshot.HasMore || s.RestoreGraph {
 		t.Fatalf("first history batch: count=%d more=%t restore=%t", len(s.Snapshot.Commits), s.Snapshot.HasMore, s.RestoreGraph)
+	}
+	commit := s.Snapshot.Commits[0]
+	row, ok := m.fontResources.HTMLNode(m.surface, "sc-commit:"+commit.Hash)
+	if !ok {
+		t.Fatal("missing first commit row")
+	}
+	if title, _ := row.Attribute("title"); title != commit.Hash+"\nhistory\nOnix Test · 2026-12-01 12:34:56" {
+		t.Fatalf("commit tooltip = %q", title)
 	}
 	graphScroll := func() *scene.UIScroll {
 		t.Helper()

@@ -151,6 +151,66 @@ func TestTitlebarSearchMatchesPaths(t *testing.T) {
 	}
 }
 
+func TestTitlebarSearchRevealsFolder(t *testing.T) {
+	app, session := newPencodeTestApp(t)
+	m := session.active.model
+	m.app.GetViewport = func() (int, int) { return 1440, 900 }
+	app.World.InsertResource(scene.ViewportSize{Width: 1440, Height: 900, ScaleFactor: 1})
+	for _, camera := range app.World.Query[scene.Camera]().All {
+		camera.Mut().UpdateViewport(1440, 900)
+	}
+	p, world := m.activeProjectState(), m.fontResources
+	const directory = "xiuxing-server/game-common"
+	const child = directory + "/app/HUTemp.php"
+	resourceTestWrite(t, p, child, "<?php")
+	m.startProjectScan(p, false)
+	waitPencodeProjectScan(t, p, func() { m.pollProjectScans() })
+	if err := session.quickHistory.remember(m.historyProject(), child); err != nil {
+		t.Fatal(err)
+	}
+	active, tabs := m.activeFile(), len(p.Tabs)
+	for _, query := range []string{"GAME-COMMON", `xiuxing-server\game-common\`} {
+		clear(p.ExpandedDirs)
+		p.sidebarCollapsed = true
+		m.quickQuery = query
+		m.openQuickOpen()
+		settleQuick(t, m)
+		if m.quickCount < 2 || m.quickMatches[0] != directory+"/" {
+			t.Fatalf("%q: expected folder before its recent file, got %v", query, m.quickMatches[:m.quickCount])
+		}
+		markPencodeRootDirtyByModel(world, m)
+		languageInteractionStep(t, app)
+		if query == "GAME-COMMON" {
+			state := input.NewState()
+			state.PressKey(input.KeyEnter)
+			m.handleShortcutKeys(world, state, "darwin")
+		} else {
+			state, _ := app.World.GetResource[*input.State]()
+			editorContextClick(t, app, m, state, "quick-row-0")
+		}
+		markPencodeRootDirtyByModel(world, m)
+		languageInteractionStep(t, app)
+		row, ok := world.HTMLControl(m.surface, m.projectTreeRowID(p, directory))
+		if !ok || world.FocusedControl() != row || p.tree.selection.anchor != directory || m.sidebarHidden() ||
+			!p.ExpandedDirs["xiuxing-server"] || !p.ExpandedDirs[directory] || m.quickOpen || m.quickQuery != "" {
+			t.Fatalf("%q: selected=%q expanded=%v focused=%v want=%v sidebarHidden=%t searchOpen=%t", query, p.tree.selection.anchor, p.ExpandedDirs, world.FocusedControl(), row, m.sidebarHidden(), m.quickOpen)
+		}
+		if m.activeFile() != active || len(p.Tabs) != tabs {
+			t.Fatal("folder navigation changed editor tabs")
+		}
+	}
+	m.openQuickOpen()
+	settleQuick(t, m)
+	if m.quickMatches[0] != directory+"/" {
+		t.Fatalf("recent folder missing from quick open: %v", m.quickMatches)
+	}
+	m.quickQuery = "game-common:3"
+	settleQuick(t, m)
+	if m.quickCount != 1 || m.quickMatches[0] != child {
+		t.Fatalf("line query should match only files: %v", m.quickMatches[:m.quickCount])
+	}
+}
+
 func TestPencodeQuickLocation(t *testing.T) {
 	for _, fixture := range []struct {
 		query, path string

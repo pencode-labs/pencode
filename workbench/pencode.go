@@ -308,6 +308,7 @@ type workspaceModel struct {
 
 	quickFocusEditor bool
 	quickNeedsFocus  bool
+	revealDirectory  bool
 
 	refresh pencodeRefresh
 
@@ -1035,21 +1036,21 @@ func renderPencodeRoot(context module.ContentRenderContext[appProps, appState], 
 	for index, ref := range pencodeQuickRowRefs {
 		if model.quickOpen && index < model.quickCount {
 			view.RemoveAttr(ref, "hidden")
-			path := model.quickMatches[index]
+			path, folder := strings.CutSuffix(model.quickMatches[index], "/")
 			name, directory := path, model.quickProjectPath
 			if slash := strings.LastIndexByte(path, '/'); slash >= 0 {
 				name, directory = path[slash+1:], path[:slash]
 			}
 			view.Text(pencodeQuickLabelRefs[index], name)
 			view.Text(pencodeQuickPathRefs[index], directory)
-			view.Attr(ref, "title", path)
+			view.Attr(ref, "title", model.quickMatches[index])
 			className := ""
 			foreground := "icon.foreground"
 			if index == model.quickIndex {
 				className = "active"
 				foreground = "list.activeSelectionForeground"
 			}
-			icon := treeIcon(&treeProps{Model: model, Name: name})
+			icon := treeIcon(&treeProps{Model: model, Project: model.activeProjectState(), Name: name, Path: path, IsDir: folder})
 			view.Attr(pencodeQuickIconRefs[index], "src", model.themedIcon(icon, foreground))
 			view.Attr(ref, "class", className)
 			view.Attr(ref, "aria-selected", boolAttribute(index == model.quickIndex))
@@ -1722,9 +1723,13 @@ func (model *workspaceModel) resetHighlight() {
 	}
 	model.releaseSyntaxWorker()
 	model.scheduleSyntaxMemoryRelease()
-	model.highlightScratch = model.highlightScratch[:0]
 	model.highlightPaintRevision++
+	model.highlightScratch = model.highlightScratch[:0]
 	model.highlightRebaseScratch = model.highlightRebaseScratch[:0]
+	if cap(model.highlightScratch)+cap(model.highlightRebaseScratch) > pencodeHighlightCacheSpanLimit {
+		model.highlightScratch, model.highlightRebaseScratch = nil, nil
+	}
+	model.editor.layoutKey = pencodeGutterLayoutKey{}
 	model.lineCount = 0
 	model.characterCount = 0
 	model.lineInfo = ""
@@ -1977,31 +1982,34 @@ func (model *workspaceModel) queueProjectFileReveal(project *pencodeProject) str
 	if project.Loose {
 		return ""
 	}
-	project.tree.restore = false
 	file := project.Files[project.ActivePath]
-	if file == nil || file.untitled() {
+	if file == nil || file.untitled() || filepath.IsAbs(file.Path) {
+		project.tree.restore = false
 		model.revealProject, model.revealPath = nil, ""
 		return ""
 	}
-	relative := path.Dir(file.Path)
-	if relative != "." {
+	model.queueProjectTreeReveal(project, file.Path, false)
+	return file.Path
+}
+
+func (model *workspaceModel) queueProjectTreeReveal(project *pencodeProject, target string, directory bool) {
+	parent := target
+	if !directory {
+		parent = path.Dir(target)
+	}
+	if parent != "." {
 		if project.ExpandedDirs == nil {
 			project.ExpandedDirs = make(map[string]bool)
 		}
-		for relative != "." && relative != "/" {
-			if !project.ExpandedDirs[relative] {
-				project.ExpandedDirs[relative] = true
+		for ; parent != "." && parent != "/"; parent = path.Dir(parent) {
+			if !project.ExpandedDirs[parent] {
+				project.ExpandedDirs[parent] = true
 				project.tree.revision++
 			}
-			next := path.Dir(relative)
-			if next == relative {
-				break
-			}
-			relative = next
 		}
 	}
-	model.revealProject, model.revealPath = project, file.Path
-	return file.Path
+	project.tree.restore = false
+	model.revealProject, model.revealPath, model.revealDirectory = project, target, directory
 }
 
 // centerRevealedTreeRow centres the pending reveal row in its tree viewport.
@@ -2012,7 +2020,11 @@ func (model *workspaceModel) centerRevealedTreeRow(world *module.Content) (moved
 		return
 	}
 	project, relative := model.revealProject, model.revealPath
-	if project != model.activeProjectState() || project.ActivePath != relative || project.Files[relative] == nil {
+	valid := project.ActivePath == relative && project.Files[relative] != nil
+	if model.revealDirectory {
+		valid = project.tree.selection.anchor == relative
+	}
+	if project != model.activeProjectState() || !valid {
 		model.revealProject, model.revealPath = nil, ""
 		return
 	}
@@ -2030,7 +2042,7 @@ func (model *workspaceModel) centerRevealedTreeRow(world *module.Content) (moved
 	}
 	rowIndex := -1
 	for i, index := range project.visibleTreeRows(model) {
-		if index >= 0 && project.Entries[index].Path == relative {
+		if index >= 0 && project.Entries[index].Path == relative && project.Entries[index].IsDir == model.revealDirectory {
 			rowIndex = i
 			break
 		}
@@ -2042,6 +2054,11 @@ func (model *workspaceModel) centerRevealedTreeRow(world *module.Content) (moved
 		return
 	}
 	model.revealProject, model.revealPath = nil, ""
+	if model.revealDirectory && !model.quickOpen {
+		if row, ok := world.HTMLControl(model.surface, model.projectTreeRowID(project, relative)); ok {
+			world.Focus(row)
+		}
+	}
 	area, ok := viewportNode.ScrollContainer()
 	if !ok {
 		return

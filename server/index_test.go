@@ -31,9 +31,27 @@ func TestIndexCleanSnapshotSharesImmutableEntries(t *testing.T) {
 func indexSnapshot(t *testing.T, root string, previous []indexEntry, delta workspaceTreeDelta) []indexEntry {
 	t.Helper()
 	p := &serviceIndex{root: root, changed: make(chan struct{})}
+	if !delta.full {
+		p.patch.base = 1
+	}
 	p.walkSnapshot(t.Context(), &serviceIndex{entries: previous}, delta)
 	if p.err != nil {
 		t.Fatal(p.err)
+	}
+	if p.patch.base != 0 {
+		var rebuilt []indexEntry
+		old, next := 0, 0
+		for _, edit := range p.patch.edits {
+			rebuilt = append(rebuilt, previous[old:edit.Start]...)
+			next += edit.Start - old
+			rebuilt = append(rebuilt, p.entries[next:next+edit.Inserted]...)
+			next += edit.Inserted
+			old = edit.Start + edit.Removed
+		}
+		rebuilt = append(rebuilt, previous[old:]...)
+		if !slices.Equal(rebuilt, p.entries) {
+			t.Fatalf("edits %+v did not reproduce the reconciled index", p.patch.edits)
+		}
 	}
 	return p.entries
 }
@@ -161,4 +179,23 @@ func BenchmarkIndexSnapshot(b *testing.B) {
 			}
 		}
 	})
+}
+
+func TestIndexDeltaFallsBackAtPageBudget(t *testing.T) {
+	p := indexDelta{base: 1}
+	p.keep(0, protocol.IndexPageSize, 1)
+	if len(p.edits) != 1 || p.base == 0 {
+		t.Fatal("one full page should fit")
+	}
+	p.keep(1, protocol.IndexPageSize+2, 1)
+	if p.edits != nil || p.base != 0 {
+		t.Fatal("oversized insertion kept a partial delta")
+	}
+	p = indexDelta{base: 2}
+	for i := range protocol.IndexPageSize + 1 {
+		p.keep(2*i+1, i, 1)
+	}
+	if p.edits != nil || p.base != 0 {
+		t.Fatal("fragmented deletions exceeded the edit budget")
+	}
 }

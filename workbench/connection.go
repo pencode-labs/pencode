@@ -600,10 +600,12 @@ func (model *workspaceModel) acceptConnection(result pencodeConnectionResult) {
 		c.setMessage(fmt.Sprintf(model.tr("已连接；%d 项恢复失败或远端内容已变化，本地内容已保留，请比较或重新加载后保存"), conflicts), true)
 		c.open = true
 	}
-	s.market.items, s.market.directory = nil, ""
 	model.syncActiveProjectFields()
 	model.resetHighlight()
 	s.startExtensions(model)
+	if s.market.catalogStarted {
+		model.startMarketOperation(pencodeMarketRead, "", "")
+	}
 	s.watchConnection(model.backgroundWake())
 	if model.activeProjectState() != nil {
 		model.refreshSourceControl()

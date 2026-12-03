@@ -12,9 +12,12 @@ resource notices. Manifest versions follow the tag without `v`. Go entries live
 in `bin/` and use `.exe` on Windows; Office Viewer includes its bundled JavaScript
 in `dist/` and `package.json`, with no development dependencies.
 
-The extension marketplace loads [the official catalog](https://pencode-labs.github.io/extensions/extensions.json)
-and resolves each repository's latest GitHub Release. Opening or refreshing the
-marketplace only checks version metadata; it never downloads packages automatically.
+The extension marketplace caches the official catalog and GitHub release metadata
+for the workspace server's platform. Opening the marketplace reuses the cache
+across app restarts. Select **Refresh** to check for updates immediately. After
+the first opening, Pencode checks every six hours while the app is running,
+including when the marketplace is closed. [Official catalog](https://pencode-labs.github.io/extensions/extensions.json)
+
 Select **Install extension** to install an extension, or **Update extension** when
 a newer version is available. Pencode selects
 the **workspace server's** OS and architecture, downloads and extracts its ZIP,

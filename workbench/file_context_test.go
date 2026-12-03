@@ -43,8 +43,15 @@ func TestFileContextNativeRenameCreateDeleteAndRefresh(t *testing.T) {
 		if menu.Width < 271.9 || menu.Width > 272.1 || menu.X < 0 || menu.Y < 0 {
 			t.Fatalf("file menu is not a compact popup: %+v", menu)
 		}
-		for _, hint := range pencodeFileContextHints {
-			bounds := editorContextBounds(t, model, hint.ref)
+		for i, hint := range pencodeFileContextHints {
+			node, ok := model.fontResources.HTMLNode(model.surface, hint.ref)
+			if !ok {
+				t.Fatalf("missing shortcut hint %s", hint.ref)
+			}
+			bounds, _ := node.Bounds()
+			if bound := model.settings.Bindings[pencodeFileContextRefs[i]].Key != 0; bound != (bounds.Width > 0) {
+				t.Fatalf("shortcut hint %s has width %v, bound=%t", hint.ref, bounds.Width, bound)
+			}
 			if bounds.X < menu.X || bounds.X+bounds.Width > menu.X+menu.Width {
 				t.Fatalf("shortcut hint %s overflows the menu at zoom %d: %+v in %+v", hint.ref, zoom, bounds, menu)
 			}
@@ -292,7 +299,7 @@ func TestFileContextKeyboardActions(t *testing.T) {
 				primary    bool
 				shift, alt bool
 			}{
-				{name: "new-file", key: input.KeyN, primary: true, dialog: "new-file"},
+				{name: "new-untitled", key: input.KeyN, primary: true},
 				{name: "new-folder", key: input.KeyN, primary: true, alt: true, dialog: "new-folder"},
 				{name: "find", key: input.KeyF, primary: true, shift: true},
 				{name: "cut", key: input.KeyX, primary: true, copied: filepath.Join(project.Path, "main.go")},
@@ -329,6 +336,10 @@ func TestFileContextKeyboardActions(t *testing.T) {
 						t.Fatalf("wrong action: dialog=%q clipboard=%q", model.fileContext.dialog, clipboard)
 					}
 					switch test.name {
+					case "new-untitled":
+						if file := model.activeFile(); file == nil || !file.untitled() || file.Dirty {
+							t.Fatal("new file shortcut did not open an empty draft from the file menu")
+						}
 					case "cut", "copy":
 						if model.fileClipboard.project != project || !slices.Equal(model.fileClipboard.paths, []string{"main.go"}) || model.fileClipboard.cut != (test.name == "cut") {
 							t.Fatalf("wrong file clipboard: %+v", model.fileClipboard)

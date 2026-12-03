@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/onix-engine/onix"
+	"github.com/pencode-labs/pencode/protocol"
 )
 
 type pencodeScanTestFS struct {
@@ -137,7 +138,7 @@ func TestPencodeScanShowsRootBeforeWatchIsReady(t *testing.T) {
 	connectPencodeProject(t, p)
 	ready := make(chan struct{})
 	wakes := make(chan struct{}, 1)
-	p.scan = newBackendProjectScan(p.backend, p.workspace, true, 0, nil, func() {
+	p.scan = newBackendProjectScan(p.backend, p.workspace, true, 0, -1, nil, func() {
 		select {
 		case wakes <- struct{}{}:
 		default:
@@ -287,7 +288,7 @@ func TestPencodeScanBatchesInvalidateQuickOpen(t *testing.T) {
 	}
 	project := &pencodeProject{Path: root, Files: make(map[string]*openFile)}
 	connectPencodeProject(t, project)
-	project.scan = newBackendProjectScan(project.backend, project.workspace, false, 0, nil, nil, nil)
+	project.scan = newBackendProjectScan(project.backend, project.workspace, false, 0, -1, nil, nil, nil)
 	t.Cleanup(project.stopScan)
 	model := workspaceModel{backend: project.backend, projects: []*pencodeProject{project}, viewProject: project, activeProjectIndex: 0, pencodeProjectInteraction: pencodeProjectInteraction{quickQuery: "file-2999"}}
 	model.refreshQuickMatches()
@@ -440,5 +441,119 @@ func TestPencodeScanContinuesPastUnreadableSubtrees(t *testing.T) {
 	waitPencodeProjectScan(t, project, func() { model.pollFileIO(); model.pollProjectScans() })
 	if len(project.Entries) != 2 || project.Entries[1].Path != "main.go" || model.activeFile() != nil || !strings.Contains(project.Status, fs.ErrPermission.Error()) {
 		t.Fatalf("unreadable subtree hid remaining files: entries=%+v status=%q", project.Entries, project.Status)
+	}
+}
+
+func BenchmarkProjectTreeRefresh(b *testing.B) {
+	r := sourceTestRepository(b)
+	sourceTestGit(b, r, "init", "-q", "nested")
+	for i := range 16 {
+		for j := range 128 {
+			sourceTestWrite(b, r, fmt.Sprintf("nested/dir-%02d/source-file-%03d.go", i, j), "")
+		}
+	}
+	p := &pencodeProject{Path: r.Root}
+	attachPencodeProject(b, p, r.Backend)
+	m := workspaceModel{projects: []*pencodeProject{p}, activeProjectIndex: 0}
+	watch := r.Backend.WatchFiles(p.Path)
+	if _, err := watch.Next(b.Context(), nil); err != nil {
+		b.Fatal(err)
+	}
+	m.startProjectScan(p, true)
+	waitPencodeProjectScan(b, p, func() { m.pollProjectScans() })
+	from, to := "nested/dir-08/source-file-064.go", "nested/dir-08/source-file-064a.go"
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := os.Rename(filepath.Join(p.Path, from), filepath.Join(p.Path, to)); err != nil {
+			b.Fatal(err)
+		}
+		if _, err := watch.Next(b.Context(), nil); err != nil {
+			b.Fatal(err)
+		}
+		m.startProjectSnapshot(p, false, true)
+		waitPencodeProjectScan(b, p, func() { m.pollProjectScans() })
+		if !slices.ContainsFunc(p.Entries, func(e treeEntry) bool { return e.Path == to }) {
+			b.Fatal("missing renamed file", to, p.Status)
+		}
+		from, to = to, from
+	}
+}
+
+func TestStagedTreeSplicesAcrossPages(t *testing.T) {
+	directory := func(path string, depth uint16) treeEntry { return treeEntry{Path: path, IsDir: true, Depth: depth} }
+	file := func(path string, depth uint16) treeEntry { return treeEntry{Path: path, Openable: true, Depth: depth} }
+	base := []treeEntry{directory("b", 0), directory("b/z", 1), file("b/z/a", 2), file("b/a", 1), file("a", 0), file("c", 0)}
+	ignored := slices.Clone(base)
+	ignored[0].Ignored, ignored[4].Ignored = true, true
+	trees := [][]treeEntry{nil, base, ignored, {directory("a", 0), file("a/child", 1), file("b", 0), file("d", 0)}}
+	for _, old := range trees {
+		for _, want := range trees {
+			p := &pencodeProject{Entries: slices.Clone(old)}
+			var scan pencodeProjectScan
+			for _, row := range want {
+				scan.stage(p.Entries, []treeEntry{row})
+			}
+			if !slices.Equal(p.Entries, old) {
+				t.Fatal("partial scan changed the visible tree")
+			}
+			scan.commit(p)
+			if !slices.Equal(p.Entries, want) {
+				t.Fatalf("refresh %v to %v produced %v", old, want, p.Entries)
+			}
+		}
+	}
+	p := &pencodeProject{Entries: slices.Clone(base)}
+	if n := testing.AllocsPerRun(100, func() {
+		var scan pencodeProjectScan
+		scan.stage(p.Entries, base)
+		if scan.commit(p) {
+			t.Fatal("identical rows changed the tree")
+		}
+	}); n != 0 {
+		t.Fatalf("identical snapshot allocated %g times", n)
+	}
+	// An insertion at the front shifts every row but stages only one.
+	var scan pencodeProjectScan
+	scan.stage(base, []treeEntry{directory("a", 0)})
+	scan.stage(base, base)
+	if len(scan.entries) != 1 {
+		t.Fatalf("insertion copied %d entries", len(scan.entries))
+	}
+}
+
+func TestIndexEditsMergeOverlappingMoves(t *testing.T) {
+	old := []treeEntry{{Path: "a"}, {Path: "b"}, {Path: "c"}, {Path: "d"}, {Path: "e"}, {Path: "f"}}
+	added := []treeEntry{{Path: "x"}, {Path: "y"}, {Path: "z"}}
+	for _, edits := range [][]protocol.IndexEdit{
+		{{Start: 0, Removed: 2}, {Start: 5, Inserted: 3}},
+		{{Start: 0, Inserted: 2}, {Start: 3, Removed: 2}, {Start: 6, Inserted: 1}},
+		{{Start: 1, Removed: 4}, {Start: 6, Inserted: 1}},
+		{{Start: 0, Removed: 2}, {Start: 4, Removed: 2}},
+		{{Start: 0, Inserted: 1}, {Start: 4, Inserted: 2}},
+	} {
+		var want []treeEntry
+		offset, inserts := 0, 0
+		for _, e := range edits {
+			want = append(want, old[offset:e.Start]...)
+			want = append(want, added[inserts:inserts+e.Inserted]...)
+			offset, inserts = e.Start+e.Removed, inserts+e.Inserted
+		}
+		want = append(want, old[offset:]...)
+		for _, capacity := range []int{len(old), len(old) + len(added)} {
+			storage := make([]treeEntry, len(old), capacity)
+			p := &pencodeProject{}
+			run := func() {
+				copy(storage, old)
+				p.Entries = storage
+				p.applyIndexEdits(edits, added[:inserts])
+			}
+			run()
+			if !slices.Equal(p.Entries, want) {
+				t.Fatalf("edits=%v capacity=%d got=%v want=%v", edits, capacity, p.Entries, want)
+			}
+			if capacity >= len(want) && testing.AllocsPerRun(50, run) != 0 {
+				t.Fatal("delta allocated with spare row capacity")
+			}
+		}
 	}
 }

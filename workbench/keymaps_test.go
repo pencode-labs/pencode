@@ -151,6 +151,24 @@ func TestKeymapProfilesPersistIndependentOverrides(t *testing.T) {
 		t.Fatal("delete did not restore default")
 	}
 }
+
+func TestKeymapUntitledAndNamedFileCreation(t *testing.T) {
+	m := &workspaceModel{settings: defaultPencodeSettings()}
+	newText := m.settings.Bindings["new-untitled"]
+	saved := map[string]pencodeKeybinding{"file-context-new-file": newText}
+	if bindings := resolvePencodeBindings(saved); bindings["file-context-new-file"].Key != 0 || bindings["new-untitled"] != newText {
+		t.Fatal("a saved duplicate shortcut shadowed the draft command")
+	}
+	if m.shortcutConflict("file-context-new-file", newText, runtime.GOOS) == "" {
+		t.Fatal("the file menu accepted a shortcut already used to open a draft")
+	}
+	saved["new-untitled"] = pencodeBindingChord("Alt+N")
+	m.settings.Bindings = resolvePencodeBindings(saved)
+	if m.settings.Bindings["file-context-new-file"] != newText || m.settings.Bindings["new-untitled"] != saved["new-untitled"] {
+		t.Fatal("distinct creation shortcuts were lost")
+	}
+}
+
 func TestActionShortcutsDispatchUpdateRemoveAndOverride(t *testing.T) {
 	m := &workspaceModel{settings: defaultPencodeSettings()}
 	calls := 0

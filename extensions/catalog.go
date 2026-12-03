@@ -37,6 +37,8 @@ type Marketplace struct {
 type Listing struct {
 	Name                          string `json:"name"`
 	Repository                    string `json:"repository"`
+	DisplayName                   string `json:"displayName,omitempty"`
+	Publisher                     string `json:"publisher,omitempty"`
 	Description                   string `json:"description"`
 	Version, URL, Digest, Problem string
 }

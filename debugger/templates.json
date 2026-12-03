@@ -98,6 +98,37 @@
     }
   },
   {
+    "label": "JavaScript / TypeScript: Firefox 网页",
+    "adapter": "firefox-debug-adapter",
+    "request": "launch",
+    "configuration": {
+      "request": "launch",
+      "url": "http://localhost:3000/",
+      "webRoot": "${workspaceFolder}"
+    }
+  },
+  {
+    "label": "Bash: 当前脚本",
+    "adapter": "bash-dap",
+    "request": "launch",
+    "configuration": {
+      "program": "${file}",
+      "cwd": "${workspaceFolder}",
+      "console": "internalConsole"
+    }
+  },
+  {
+    "label": "Ruby: 附加 rdbg",
+    "adapter": "rdbg",
+    "request": "attach",
+    "host": "127.0.0.1",
+    "port": 12345,
+    "configuration": {
+      "localfs": true,
+      "nonstop": true
+    }
+  },
+  {
     "label": "DAP: 远程附加",
     "adapter": "tcp",
     "request": "attach",

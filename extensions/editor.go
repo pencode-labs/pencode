@@ -143,7 +143,7 @@ func (editor *Editor) run(parent context.Context, root string, values peb.Settin
 		return err
 	}
 	deadline.Stop()
-	resources := viewResources{remote: editor.remote, cache: make(map[string]viewResource)}
+	resources := editor.documentResources(root)
 	id := uint32(2)
 	for {
 		select {
@@ -233,7 +233,7 @@ func (editor *Editor) run(parent context.Context, root string, values peb.Settin
 				return decodeErr
 			}
 			resourceCtx, finishResources := context.WithTimeout(ctx, StartupTimeout)
-			resources.root, resources.document = root, message.Path
+			resources.document = message.Path
 			assets, prepareErr := resources.prepare(resourceCtx, reply.View, "")
 			finishResources()
 			if prepareErr != nil {

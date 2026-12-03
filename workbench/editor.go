@@ -1,7 +1,7 @@
 package workbench
 
 import (
-	"math"
+	"sort"
 	"strconv"
 
 	"github.com/onix-engine/onix/ecs"
@@ -38,6 +38,7 @@ type pencodeEditor struct {
 	linkPaint                           pencodeOverlayKey
 	diagnostics                         pencodeDiagnosticPaint
 	findPaint                           pencodeFindPaint
+	diagnosticLayout                    pencodeDiagnosticLayout
 	compositionCaret                    int
 	firstLine, lastLine                 int
 	compositionRuneCaret                int
@@ -49,6 +50,7 @@ type pencodeEditor struct {
 }
 
 type pencodeGutterLayoutKey struct {
+	lines               *scene.TextLineLayout2D
 	font                *text.Font
 	value               piecetree.Snapshot
 	fontSize, dpi       float64
@@ -216,6 +218,7 @@ func (editor *pencodeEditor) syncText(world *module.Content, surface ecs.Entity,
 	field, _ = world.Get[engineui.TextField](editor.control)
 	editor.syncHighlight(valueText, field, model)
 	editor.syncFolds(model, valueText, file, field.Caret, field.Anchor, field.Composition != "")
+	editor.syncDiagnosticLayout(world, model, valueText)
 	editor.syncCaretStatus(world, surface, model)
 }
 
@@ -343,6 +346,7 @@ func (editor *pencodeEditor) syncGutter(world *module.Content, surface ecs.Entit
 		stack, _ := world.Get[scene.UIStackIndex](editor.text)
 		bundle.Put(stack)
 		editor.numbers = world.Spawn(bundle)
+		editor.layoutKey = pencodeGutterLayoutKey{}
 	}
 	stack, _ := world.Get[scene.UIStackIndex](editor.text)
 	world.SetIfChanged(editor.numbers, stack)
@@ -374,48 +378,65 @@ func (editor *pencodeEditor) syncGutter(world *module.Content, surface ecs.Entit
 	}
 	// Use the value visual's origin, including the textarea's native scroll.
 	originY := valueTransform.Translation.Y.Value
-	first := max(0, int(math.Floor(float64(-originY/lineHeight))))
 	count := scene.TextLineCount2D(valueText)
+	first := editorFirstLineAfter(valueText, count, -originY)
+	last := first + sort.Search(count-first, func(index int) bool {
+		_, _, rect, _ := scene.TextLineRange2D(valueText, first+index)
+		return originY+rect.Y >= bounds.Height
+	})
 	key := gutterLayoutKey(valueText)
-	first = min(first, count)
-	last := min(count, max(first, int(math.Ceil(float64(bounds.Height-originY)/float64(lineHeight)))))
+	_, _, firstRow, _ := scene.TextLineRange2D(valueText, first)
 	if key != editor.layoutKey || first != editor.firstLine || last != editor.lastLine {
 		editor.sourceLines = editor.sourceLines[:0]
+		buffer := editor.numberBuffer[:0]
+		previousY := firstRow.Y
 		document := model.activeFile().snapshotBuffer()
+		value := valueText.Text()
+		indexed := document.MatchesSnapshot(value)
 		for index := first; index < last; index++ {
-			start, _, _, _ := scene.TextLineRange2D(valueText, index)
+			start, _, row, _ := scene.TextLineRange2D(valueText, index)
+			for range int((row.Y-previousY)/lineHeight + .5) {
+				buffer = append(buffer, '\n')
+			}
+			previousY = row.Y
 			number := 0
-			if index == 0 || start > 0 && valueText.Text().ByteAt(start-1) == '\n' {
+			if index == 0 || start > 0 && value.ByteAt(start-1) == '\n' {
 				line := 0
-				if document.MatchesSnapshot(valueText.Text()) {
+				if indexed {
 					line, _ = document.Position(start)
 				} else {
-					line, _ = valueText.Text().Position(start)
+					line, _ = value.Position(start)
 				}
 				number = line + 1
+				buffer = strconv.AppendInt(buffer, int64(number), 10)
 			}
 			editor.sourceLines = append(editor.sourceLines, number)
 		}
+		editor.numberBuffer = buffer
+		if string(buffer) != numbers.Value {
+			numbers.Value = string(buffer)
+		}
 		editor.layoutKey = key
-	}
-
-	buffer := editor.numberBuffer[:0]
-	for line := first; line < last; line++ {
-		if line > first {
-			buffer = append(buffer, '\n')
-		}
-		if number := editor.sourceLines[line-first]; number != 0 {
-			buffer = strconv.AppendInt(buffer, int64(number), 10)
-		}
-	}
-	editor.numberBuffer = buffer
-	if string(buffer) != numbers.Value {
-		numbers.Value = string(buffer)
 	}
 	editor.firstLine, editor.lastLine = first, last
 	numberTransform := world.Mut[scene.UITransform](editor.numbers)
-	numberTransform.Translation.Y.Value = originY + float32(first)*lineHeight
-	editor.paintFoldIcons(world, model, bounds, originY, lineHeight, stack)
+	numberTransform.Translation.Y.Value = originY + firstRow.Y
+	editor.paintFoldIcons(world, model, valueText, bounds, originY, lineHeight, stack)
+}
+
+func editorFirstLineAfter(text *scene.Text2D, count int, y float32) int {
+	return sort.Search(count, func(line int) bool {
+		_, _, rect, _ := scene.TextLineRange2D(text, line)
+		return rect.Y+rect.Height > y
+	})
+}
+
+func editorLineAtY(text *scene.Text2D, y float32) int {
+	line := editorFirstLineAfter(text, scene.TextLineCount2D(text), y)
+	if _, _, rect, ok := scene.TextLineRange2D(text, line); ok && y >= rect.Y {
+		return line
+	}
+	return -1
 }
 
 func (editor *pencodeEditor) syncWidthGuide(world *module.Content, widthPercent int, color graphics.ColorRGBA) {

@@ -35,12 +35,11 @@ type languageChoiceProps struct {
 }
 
 type languageToolProps struct {
-	Model                      *workspaceModel
-	Language                   *languagetool.Language
-	Tool                       *languagetool.Tool
-	Locale, Override, Feedback string
-	Info                       languagetool.Installation
-	Active, Busy               bool
+	Model              *workspaceModel
+	Tool               *languagetool.Tool
+	Override, Feedback string
+	Info               languagetool.Installation
+	Busy               bool
 }
 
 func newLanguageChoiceDefinition(content *module.Content) (*htmlui.Definition[languageChoiceProps, struct{}], error) {
@@ -94,7 +93,6 @@ func newLanguageToolDefinition(content *module.Content) (*htmlui.Definition[lang
 		b.Element("span", "data-ref", "name")
 		b.End()
 		b.Element("span", "data-ref", "status", "class", "pencode-setting-description")
-		b.Element("button", "data-ref", "activate", "type", "button", "class", "pencode-settings-reset")
 		b.Element("button", "data-ref", "install", "type", "button", "class", "pencode-settings-reset")
 		b.Element("button", "data-ref", "uninstall", "type", "button", "class", "pencode-settings-reset")
 		b.End()
@@ -113,6 +111,8 @@ func newLanguageToolDefinition(content *module.Content) (*htmlui.Definition[lang
 		Render: func(c module.ContentRenderContext[languageToolProps, bool], v *htmlui.View) {
 			p := c.Props
 			m, tool := p.Model, p.Tool
+			debug := languagetool.IsDebugAdapter(tool.ID)
+			installed := p.Info.Command != ""
 			v.Text("name", tool.Label)
 			v.Text("feedback", p.Feedback)
 			setPanelVisible(v, "feedback", p.Feedback != "")
@@ -122,7 +122,7 @@ func newLanguageToolDefinition(content *module.Content) (*htmlui.Definition[lang
 			if tool.ID == languagetool.Xdebug {
 				pathLabel = "phpDebug.js 路径"
 				runtimeHint = m.tr("适配器需要 Node.js，PHP 运行时需启用 Xdebug 扩展。")
-			} else if tool.Manager == "" && p.Info.Command == "" {
+			} else if tool.Manager == "" && !installed && (debug || *c.State) {
 				runtimeHint = fmt.Sprintf(m.tr("请在工作区主机安装 %s，并将其加入 PATH 或设置可执行文件路径。"), tool.Package)
 			}
 			v.Text("runtime", runtimeHint)
@@ -137,7 +137,7 @@ func newLanguageToolDefinition(content *module.Content) (*htmlui.Definition[lang
 				status += " · " + tool.Manager + " · " + tool.Package
 			}
 			placeholder := m.tr("留空以自动检测")
-			if p.Info.Command != "" {
+			if installed {
 				source := "系统环境"
 				if p.Override != "" {
 					source = "自定义路径"
@@ -164,28 +164,25 @@ func newLanguageToolDefinition(content *module.Content) (*htmlui.Definition[lang
 			v.Attr("path", "placeholder", placeholder)
 			v.Event("path", htmlui.EventChange)
 			v.Event("summary", htmlui.EventClick)
-			for _, ref := range [...]string{"details", "activate", "install", "uninstall"} {
+			for _, ref := range [...]string{"details", "install", "uninstall"} {
 				v.Event(ref, htmlui.EventClick)
 				v.Attr(ref, "id", "language-tool-"+ref+"-"+tool.ID)
 			}
-			activate := "激活"
-			if p.Active {
-				activate = "已激活"
-			}
-			setPanelVisible(v, "activate", !languagetool.IsDebugAdapter(tool.ID))
-			v.Text("activate", m.tr(activate))
-			v.Attr("activate", "aria-pressed", boolAttribute(p.Active))
 			install := "安装"
-			if p.Info.Managed {
-				install = "更新"
-			} else if p.Info.Command != "" {
-				install = "安装托管副本"
+			showInstall := !installed
+			if debug {
+				showInstall = tool.Manager != ""
+				if p.Info.Managed {
+					install = "更新"
+				} else if installed {
+					install = "安装托管副本"
+				}
 			}
 			v.Text("install", m.tr(install))
-			setPanelVisible(v, "install", tool.Manager != "")
+			setPanelVisible(v, "install", showInstall)
 			v.Text("uninstall", m.tr("卸载"))
 			setPanelVisible(v, "uninstall", p.Info.Managed)
-			for _, ref := range [...]string{"activate", "install", "uninstall", "path"} {
+			for _, ref := range [...]string{"install", "uninstall", "path"} {
 				setContextMenuEnabled(v, ref, !p.Busy)
 			}
 		},
@@ -203,23 +200,6 @@ func newLanguageToolDefinition(content *module.Content) (*htmlui.Definition[lang
 				return
 			}
 			switch c.Ref {
-			case "activate":
-				if p.Info.Command == "" {
-					m.reportLanguageTool(id, "[Warning]", fmt.Sprintf(m.tr("请先安装 %s 再激活。"), p.Tool.Label))
-					break
-				}
-				if m.settings.LanguageServers == nil {
-					m.settings.LanguageServers = make(map[string]string)
-				}
-				m.settings.LanguageServers[p.Language.ID] = id
-				m.saveSettings()
-				m.applyBuiltinTools()
-				message := p.Language.Label + " · " + p.Tool.Label + " · " + m.tr("已激活")
-				if !m.settingsRemote && m.settingsFeedback != "" {
-					m.reportLanguageTool(id, "[Error]", message+" · "+m.settingsFeedback)
-				} else {
-					m.reportLanguageTool(id, "[Info]", message)
-				}
 			case "path":
 				path := strings.TrimSpace(c.Event.Value)
 				paths := m.toolPaths(id)
@@ -237,12 +217,23 @@ func newLanguageToolDefinition(content *module.Content) (*htmlui.Definition[lang
 				m.saveSettings()
 				m.startBuiltinTools("", "")
 			case "install":
+				debug := languagetool.IsDebugAdapter(id)
+				if !debug && p.Info.Command != "" {
+					return
+				}
+				if p.Tool.Manager == "" {
+					c.UpdateState(func(expanded *bool) { *expanded = true })
+					return
+				}
 				op := "install"
-				if p.Info.Managed {
+				if p.Info.Managed && debug {
 					op = "update"
 				}
 				m.startBuiltinTools(op, id)
 			case "uninstall":
+				if !p.Info.Managed {
+					return
+				}
 				m.startBuiltinTools("uninstall", id)
 			}
 			markPencodeRootDirtyByModel(c.World, m)
@@ -261,6 +252,7 @@ func (m *workspaceModel) renderLanguageSettings(v *htmlui.View, choice *htmlui.D
 	}
 	open := m.settingsToolPage == languageServerSettings || m.settingsToolPage == debugAdapterSettings
 	setPanelVisible(v, "settings-language-servers-pane", open)
+	setPanelVisible(v, "language-tools-feedback", open)
 	setPanelVisible(v, "language-tools-refresh", open)
 	if !open {
 		return
@@ -277,18 +269,19 @@ func (m *workspaceModel) renderLanguageSettings(v *htmlui.View, choice *htmlui.D
 	setPanelVisible(v, "settings-appearance-pane", false)
 	v.Event("language-tools-refresh", htmlui.EventClick)
 	state := m.builtinTools
+	var feedback string
 	if state == nil {
-		v.Text("language-tools-feedback", m.tr("等待工作区连接"))
-		setContextMenuEnabled(v, "language-tools-refresh", m.backendConnected())
-		return
-	}
-	busy := state.cancel != nil || !m.backendConnected()
-	setContextMenuEnabled(v, "language-tools-refresh", !busy)
-	feedback := state.feedback
-	if state.feedbackID != "" {
-		feedback = ""
+		feedback = m.tr("等待工作区连接")
+	} else if state.feedbackID == "" {
+		feedback = state.feedback
 	}
 	v.Text("language-tools-feedback", feedback)
+	v.Attr("language-tools-feedback", "title", feedback)
+	busy := !m.backendConnected() || state != nil && state.cancel != nil
+	setContextMenuEnabled(v, "language-tools-refresh", !busy)
+	if state == nil {
+		return
+	}
 	for i := range languages {
 		lang := &languages[i]
 		active := m.activeTool(lang)
@@ -296,7 +289,7 @@ func (m *workspaceModel) renderLanguageSettings(v *htmlui.View, choice *htmlui.D
 		v.AppendComponentChild("language-list", uint64(i+1), choice, languageChoiceProps{m, lang, languagetool.Find(active), expanded}, struct{}{})
 		if expanded {
 			for _, id := range lang.Tools {
-				props := languageToolProps{Model: m, Language: lang, Tool: languagetool.Find(id), Locale: m.settings.Language, Override: (*m.toolPaths(id))[id], Info: state.items[id], Active: active == id, Busy: busy}
+				props := languageToolProps{Model: m, Tool: languagetool.Find(id), Override: (*m.toolPaths(id))[id], Info: state.items[id], Busy: busy}
 				if id == state.feedbackID {
 					props.Feedback = state.feedback
 				}

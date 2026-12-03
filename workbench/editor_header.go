@@ -35,8 +35,12 @@ func (header *pencodeEditorHeader) sync(model *workspaceModel, filePath string) 
 		header.appendSegment(model, name, false, true)
 		return
 	}
-	header.fullPath = filepath.Join(model.projectPath, filepath.FromSlash(filePath))
-	header.appendSegment(model, model.projectName, true, false)
+	header.fullPath = filepath.FromSlash(editorFilePath(model.projectPath, filePath))
+	if filepath.IsAbs(filePath) {
+		filePath = strings.TrimLeft(filePath, "/")
+	} else {
+		header.appendSegment(model, model.projectName, true, false)
+	}
 	for rest := filePath; rest != ""; {
 		name, next, more := strings.Cut(rest, "/")
 		header.appendSegment(model, name, more, !more)

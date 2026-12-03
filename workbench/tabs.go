@@ -189,9 +189,7 @@ type pencodeCloseRequest struct {
 	editorTabs       []pencodeEditorTab
 	index            int
 	saveID           uint64
-	lifecycleToken   uint64
 	needsFocus       bool
-	lifecycle        bool
 	action           pencodeCloseAction
 }
 
@@ -218,10 +216,14 @@ func (model *workspaceModel) beginClose(action pencodeCloseAction, project *penc
 			return false
 		}
 	}
-	request := &model.closing
-	if request.action != pencodeCloseNone {
+	if model.closing.action != pencodeCloseNone || model.beginExtensionClose(action, project, relative) {
 		return false
 	}
+	return !model.promptUnsavedChanges(action, project, relative)
+}
+
+func (model *workspaceModel) promptUnsavedChanges(action pencodeCloseAction, project *pencodeProject, relative string) bool {
+	request := &model.closing
 	request.targets = request.targets[:0]
 	if action == pencodeCloseTab {
 		files := model.files
@@ -250,11 +252,8 @@ func (model *workspaceModel) beginClose(action pencodeCloseAction, project *penc
 			}
 		}
 	}
-	if model.beginExtensionClose(action, project, relative) {
-		return false
-	}
 	if len(request.targets) == 0 {
-		return true
+		return false
 	}
 	request.action, request.project, request.path = action, project, relative
 	request.index = 0
@@ -262,7 +261,7 @@ func (model *workspaceModel) beginClose(action pencodeCloseAction, project *penc
 	model.capturingShortcut, model.quickNeedsFocus, model.findNeedsFocus = false, false, false
 	model.quickFocusEditor = false
 	model.showCloseTarget()
-	return false
+	return true
 }
 
 func (model *workspaceModel) collectCloseTargets(project *pencodeProject) {
@@ -318,11 +317,7 @@ func (model *workspaceModel) clearCloseRequest() {
 
 func (model *workspaceModel) resolveClose(save bool) {
 	request := &model.closing
-	if request.action == pencodeCloseNone || request.saveID != 0 || len(request.lifecyclePending) != 0 {
-		return
-	}
-	if request.lifecycle {
-		model.approveExtensionClose()
+	if len(request.targets) == 0 || request.saveID != 0 {
 		return
 	}
 	if save {
@@ -421,6 +416,9 @@ func (m *workspaceModel) discardProjectTabs(action pencodeCloseAction, project *
 }
 
 func (model *workspaceModel) handleCloseDialogEvent(world *module.Content, ref, value string) {
+	if len(model.closing.targets) == 0 {
+		return
+	}
 	switch ref {
 	case "save-as-path":
 		model.closing.savePath = value
@@ -442,15 +440,14 @@ func (model *workspaceModel) renderCloseDialog(view *htmlui.View) {
 	view.Event("close-save", htmlui.EventClick)
 	view.Event("close-discard", htmlui.EventClick)
 	view.Event("close-cancel", htmlui.EventClick)
+	setPanelVisible(view, "close-dialog", len(model.closing.targets) != 0)
 	if model.closing.action == pencodeCloseNone {
-		view.Attr("close-dialog", "hidden", "")
 		view.RemoveAttr("content", "disabled")
 	} else {
-		view.RemoveAttr("close-dialog", "hidden")
 		view.Attr("content", "disabled", "")
 	}
 	for _, id := range [...]string{"close-save", "close-discard"} {
-		if model.closing.saveID != 0 || len(model.closing.lifecyclePending) != 0 {
+		if model.closing.saveID != 0 {
 			view.Attr(id, "disabled", "")
 		} else {
 			view.RemoveAttr(id, "disabled")
@@ -466,10 +463,6 @@ func (model *workspaceModel) renderCloseDialog(view *htmlui.View) {
 	if model.closing.action == pencodeSaveUntitled {
 		view.Text("close-title", model.tr("另存为"))
 		view.Text("close-save", model.tr("保存"))
-		view.Attr("close-discard", "hidden", "")
-	} else if model.closing.lifecycle {
-		view.Text("close-title", model.tr("确认关闭"))
-		view.Text("close-save", model.tr("继续关闭"))
 		view.Attr("close-discard", "hidden", "")
 	} else {
 		view.Text("close-title", model.tr("未保存的更改"))

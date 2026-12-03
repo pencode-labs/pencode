@@ -48,7 +48,7 @@ func TestMarketplaceReleaseAndPlatform(t *testing.T) {
 	server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/extensions.json":
-			io.WriteString(w, `{"extensions":[{"name":"test","repository":"https://github.com/pencode-labs/test","description":"Test"},{"name":"other","repository":"https://github.com/pencode-labs/other"}]}`)
+			io.WriteString(w, `{"extensions":[{"name":"test","displayName":"Test Extension","repository":"https://github.com/pencode-labs/test","description":"Manifest description","publisher":"Pencode"},{"name":"other","repository":"https://github.com/pencode-labs/other"}]}`)
 		case "/pencode-labs/test/releases/latest":
 			http.Redirect(w, r, "/pencode-labs/test/releases/tag/v1.10.0", http.StatusFound)
 		case "/pencode-labs/test/releases/tag/v1.10.0":
@@ -70,13 +70,16 @@ func TestMarketplaceReleaseAndPlatform(t *testing.T) {
 	if items[0].Version != "1.10.0" || items[0].URL != server.URL+"/pencode-labs/test/releases/download/v1.10.0/test-v1.10.0-linux-arm64.zip" || items[0].Digest != "sha256:"+strings.Repeat("a", 64) || items[0].Problem != "" || items[1].Problem == "" {
 		t.Fatal(items)
 	}
+	if item := items[0]; item.Name != "test" || item.DisplayName != "Test Extension" || item.Description != "Manifest description" || item.Publisher != "Pencode" {
+		t.Fatalf("listing did not preserve the catalog display metadata: %+v", item)
+	}
 	for version, want := range map[string]bool{"1.9.0": true, "v1.10.0": false, "1.11.0": false, "1.10.0-beta.1": true, "invalid": false} {
 		if got := items[0].NewerThan(version); got != want {
 			t.Errorf("NewerThan(%s) = %v", version, got)
 		}
 	}
 	items, err = m.List(t.Context(), "windows", "arm64")
-	if err != nil || items[0].URL != "" || !strings.Contains(items[0].Problem, "windows-arm64") {
+	if err != nil || items[0].URL != "" || !strings.Contains(items[0].Problem, "windows-arm64") || items[0].DisplayName != "Test Extension" {
 		t.Fatal(items, err)
 	}
 	if downloads.Load() != 0 {

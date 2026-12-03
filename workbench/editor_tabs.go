@@ -157,7 +157,7 @@ func (m *workspaceModel) editorTabPath(tab pencodeEditorTab) string {
 	if tab.project != nil {
 		root = tab.project.Path
 	}
-	return filepath.Join(root, filepath.FromSlash(tab.path))
+	return filepath.FromSlash(editorFilePath(root, tab.path))
 }
 
 func (m *workspaceModel) closeEditorTabs(action pencodeCloseAction, anchor pencodeEditorTab) {

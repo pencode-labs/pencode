@@ -92,11 +92,15 @@ func TestCodexHistorySwitchesConversations(t *testing.T) {
 	testCodexStatusBarWorkspace(t, "")
 }
 
-func TestCodexWindowAndProjectCloseConfirmBackgroundWork(t *testing.T) {
+func TestCodexClosesWithBackgroundWork(t *testing.T) {
 	t.Setenv("PENCODE_CODEX_PATH", codexFixtureExecutable(t))
 	t.Setenv("PENCODE_CODEX_FIXTURE", "1")
-	t.Setenv("PENCODE_CODEX_LIFECYCLE", "1")
-	testCodexStatusBarWorkspace(t, "")
+	for _, target := range []string{"project", "window"} {
+		t.Run(target, func(t *testing.T) {
+			t.Setenv("PENCODE_CODEX_LIFECYCLE", target)
+			testCodexStatusBarWorkspace(t, "")
+		})
+	}
 }
 
 func TestCodexModelMenuReopensDuringDismissalUpdate(t *testing.T) {
@@ -570,7 +574,7 @@ func testCodexStatusBarWorkspace(t *testing.T, startupGate string) {
 		}
 		return
 	}
-	if os.Getenv("PENCODE_CODEX_LIFECYCLE") == "1" {
+	if target := os.Getenv("PENCODE_CODEX_LIFECYCLE"); target != "" {
 		phase = "start running conversation"
 		surface.send(peb.EditorEvent{Kind: "input", Ref: "prompt", Value: "wait"}, "")
 		surface.send(peb.EditorEvent{Kind: "click", Ref: "send"}, "")
@@ -578,25 +582,25 @@ func testCodexStatusBarWorkspace(t *testing.T, startupGate string) {
 		phase = "close running tab"
 		editorContextClick(t, app, model, state, "file-tab-close:"+surface.rootID)
 		wait(func() bool { return len(model.actions.ui.surfaces) == 0 })
-		for _, projectClose := range []bool{false, true} {
-			phase = fmt.Sprintf("confirm background work for project=%t", projectClose)
-			project := model.activeProjectState()
-			if projectClose {
-				model.closeProject(project)
-			} else if model.requestWindowClose() {
-				t.Fatal("window closed without checking background work")
-			}
-			wait(func() bool {
-				return model.closing.lifecycle && len(model.closing.lifecyclePending) == 0 && strings.Contains(model.closing.message, "1 个会话")
-			})
-			editorContextClick(t, app, model, state, "close-cancel")
-			if model.closing.action != pencodeCloseNone || model.activeProjectState() != project {
-				t.Fatal("cancel did not preserve project")
-			}
+		phase = "close " + target + " with background work"
+		if target == "project" {
+			model.closeProject(model.activeProjectState())
+		} else {
+			configureTestWindow(t, model.session, t.TempDir(), "", false)
+			model.requestWindowClose()
 		}
-		phase = "reopen background work after cancelling close"
-		editorContextClick(t, app, model, state, button)
-		wait(func() bool { return model.actions.ui.editor != nil && model.actions.ui.editor.ui.Busy })
+		markPencodeRootDirtyByModel(model.fontResources, model)
+		wait(func() bool {
+			if dialog, ok := model.fontResources.HTMLNode(model.surface, "close-dialog"); ok {
+				if _, hidden := dialog.Attribute("hidden"); !hidden {
+					t.Fatal("background work opened a close dialog")
+				}
+			}
+			if target == "project" {
+				return len(model.projects) == 0
+			}
+			return model.session.window.closed
+		})
 		return
 	}
 	if os.Getenv("PENCODE_CODEX_NEW_SESSION") == "1" {
@@ -784,9 +788,20 @@ func testCodexStatusBarWorkspace(t *testing.T, startupGate string) {
 		for iteration := range 3 {
 			phase = fmt.Sprintf("history tab %d: select history", iteration)
 			wait(func() bool { return strings.Contains(surface.view.HTML, `data-ref="history/saved"`) })
-			editorContextClick(t, app, model, state, waitControl(surface, "history/saved"))
+			savedID := waitControl(surface, "history/saved")
+			row := editorContextBounds(t, model, savedID)
+			prompt := editorContextBounds(t, model, waitControl(surface, "prompt"))
+			if row.X+row.Width > prompt.X {
+				t.Fatalf("expected history to the left of the chat input: row=%+v prompt=%+v", row, prompt)
+			}
+			editorContextClick(t, app, model, state, savedID)
 			wait(func() bool {
-				return strings.Contains(surface.view.HTML, "Stored conversation") && strings.Contains(surface.view.HTML, `data-ref="history/saved" aria-current="true"`)
+				node, ok := model.fontResources.HTMLNode(model.surface, savedID)
+				if !ok {
+					return false
+				}
+				current, _ := node.Attribute("aria-current")
+				return current == "true" && strings.Contains(surface.view.HTML, "Stored conversation")
 			})
 			phase = fmt.Sprintf("history tab %d: find history prompt", iteration)
 			waitControl(surface, "prompt")

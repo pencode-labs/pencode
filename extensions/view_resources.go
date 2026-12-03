@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
 	"strconv"
 	"strings"
@@ -43,6 +44,7 @@ type viewResources struct {
 	root, document string
 	last           preparedView
 	bytes          int
+	localDocument  bool
 }
 
 func (r *viewResources) prepare(ctx context.Context, view *peb.EditorView, surfaceID string) (assets map[string][]byte, err error) {
@@ -382,7 +384,11 @@ func (r *viewResources) documentImage(ctx context.Context, source string) (strin
 		if !ok || !validResourcePath(name, false) {
 			return "", fmt.Errorf("图片不在项目目录内：%s", source)
 		}
-		data, err = r.remote.ReadWorkspaceFile(ctx, r.root, name, limit)
+		if r.localDocument {
+			data, err = ReadLocalDocumentAsset(r.root, name, limit)
+		} else {
+			data, err = r.remote.ReadWorkspaceFile(ctx, r.root, name, limit)
+		}
 	case "http", "https":
 		var request *http.Request
 		request, err = http.NewRequestWithContext(ctx, http.MethodGet, key, nil)
@@ -457,9 +463,28 @@ type DocumentImage struct {
 	Width, Height int
 }
 
+// ReadLocalDocumentAsset reads a bounded file beneath an external document's directory.
+func ReadLocalDocumentAsset(directory, name string, limit int64) ([]byte, error) {
+	root, err := os.OpenRoot(directory)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	return readResource(root.FS(), name, limit)
+}
+
+func (e *Editor) documentResources(workspace string) viewResources {
+	root := workspace
+	if e.LocalDocumentDir != "" {
+		root = e.LocalDocumentDir
+	}
+	return viewResources{remote: e.remote, root: root, localDocument: e.LocalDocumentDir != "", cache: make(map[string]viewResource)}
+}
+
 func (e *Editor) ReadDocumentImage(ctx context.Context, root, document, source string) (DocumentImage, error) {
 	// Each lazy read has its own budget. The view owns successful results.
-	r := viewResources{remote: e.remote, root: root, document: document, cache: make(map[string]viewResource, 1)}
+	r := e.documentResources(root)
+	r.document = document
 	var uri string
 	var err error
 	if strings.HasPrefix(source, "data:") {

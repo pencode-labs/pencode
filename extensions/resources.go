@@ -72,6 +72,8 @@ type Editor struct {
 	Output  *output.Channel
 	remote  *client.Extension
 	LocalID string
+	// LocalDocumentDir scopes file assets of an explicitly opened local document outside the workspace.
+	LocalDocumentDir string
 	peb.Action
 }
 

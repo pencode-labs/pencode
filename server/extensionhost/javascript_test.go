@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -93,7 +94,12 @@ func TestOfficeViewerRegistersWithGoHost(t *testing.T) {
 		t.Fatalf("actions: %+v", registration.Contributions.Actions)
 	}
 	action := registration.Contributions.Actions[0]
-	if action.Location != peb.OpenWith || !action.Default || len(action.Selectors) != 6 {
+	if action.Location != peb.OpenWith || !action.Default {
 		t.Fatalf("office registration: %+v", action)
+	}
+	for _, suffix := range []string{".docx", ".xlsx", ".pptx", ".csv", ".DOCX", ".XLSX", ".PPTX", ".CSV"} {
+		if !slices.Contains(action.Selectors, peb.DocumentSelector{Match: peb.FileSuffix, Pattern: suffix}) {
+			t.Errorf("missing Office Viewer selector for %s", suffix)
+		}
 	}
 }

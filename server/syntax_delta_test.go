@@ -58,7 +58,7 @@ func TestSyntaxCaptureDeltaMatchesShiftedSuffix(t *testing.T) {
 		{[]syntax.Capture{{StartByte: 0, EndByte: 9, Capture: "comment"}}, 1, 0, 0},
 		{nil, -8, 0, 0},
 	} {
-		prefix, suffix := session.captureDelta(test.after, test.shift)
+		prefix, suffix := session.captureDelta(testCaptureSet(test.after), test.shift)
 		if prefix != test.prefix || suffix != test.suffix {
 			t.Fatalf("delta=(%d,%d) want=(%d,%d)", prefix, suffix, test.prefix, test.suffix)
 		}
@@ -68,7 +68,16 @@ func TestSyntaxCaptureDeltaMatchesShiftedSuffix(t *testing.T) {
 func TestSyntaxCaptureDeltaIncludesScopeChanges(t *testing.T) {
 	session := syntaxSession{names: []captureName{{"variable", "source.go variable.other.go"}}, previous: []captureRange{{0, 2, 0}}}
 	after := []syntax.Capture{{StartByte: 0, EndByte: 2, Capture: "variable", Scopes: "source.go variable.parameter.go"}}
-	if prefix, suffix := session.captureDelta(after, 0); prefix != 0 || suffix != 0 {
+	if prefix, suffix := session.captureDelta(testCaptureSet(after), 0); prefix != 0 || suffix != 0 {
 		t.Fatal("scope-only change was omitted from delta")
 	}
+}
+
+func testCaptureSet(captures []syntax.Capture) syntax.TokenSet {
+	var set syntax.TokenSet
+	for i, c := range captures {
+		set.Kinds = append(set.Kinds, syntax.Token{Capture: c.Capture, Scopes: c.Scopes})
+		set.Ranges = append(set.Ranges, syntax.TokenRange{Start: c.StartByte, End: c.EndByte, Kind: uint32(i)})
+	}
+	return set
 }

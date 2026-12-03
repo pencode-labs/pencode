@@ -169,6 +169,9 @@ func (a *workspaceModel) sourceAction(id string) {
 	}
 	// Periodic reads must not swallow clicks or block foreground operations.
 	// Their private context and mailbox can be discarded without cancelling writes.
+	if s.refreshButton != "" {
+		a.sourceChanged()
+	}
 	s.cancelRefresh()
 	open := strings.HasPrefix(id, "sc-open:") || strings.HasPrefix(id, "sc-diff:")
 	if s.Done != nil || open && s.repositoryJobs[s.Snapshot.Repository.Root].Done != nil {
@@ -257,6 +260,9 @@ func (a *workspaceModel) sourceAction(id string) {
 		}
 		s.RepositoriesLoaded = false
 		a.refreshSourceControl()
+		if s.Done != nil {
+			s.refreshButton = id
+		}
 	case id == "sc-more":
 		a.loadSourceHistory()
 	case strings.HasPrefix(id, "sc-commit:"):
@@ -771,7 +777,7 @@ func (a *workspaceModel) renderSourceControl(b *sourceVNodeView) {
 		RepositoryError:   s.RepositoryError,
 		Repositories:      a.sourceRepositoryKey(),
 		ChangesWidthStyle: a.sourceChangesWidthStyle, Resizing: a.resize.target == pencodeResizeSourceChanges,
-		Rebasing: s.Snapshot.Rebasing,
+		Rebasing: s.Snapshot.Rebasing, GraphRefreshing: s.refreshButton == "sc-refresh",
 	}
 	if b.used != 0 && s.panelKey == key {
 		return
@@ -859,7 +865,7 @@ func (a *workspaceModel) renderSourceControl(b *sourceVNodeView) {
 	b.open("div", "changes-list", "id", "sc-changes-list", "class", "sc-changes-list")
 	for i, group := range sourceChangeGroups {
 		if len(s.Snapshot.Groups[i]) > 0 {
-			a.sourceFileTree(b, group.Kind, group.Label, s.Snapshot.Groups[i], 14)
+			a.sourceFileTree(b, group.Kind, group.Label, s.changeTrees[i].rows, key.Changes[i], 14)
 		}
 	}
 	if len(s.Snapshot.Files) == 0 {
@@ -892,13 +898,15 @@ func (a *workspaceModel) renderSourceControl(b *sourceVNodeView) {
 		if c.Refs != "" {
 			b.text("span", "refs", c.Refs, "class", "sc-refs")
 		}
-		b.text("span", "meta", c.Hash[:8]+" · "+c.Author+" · "+c.Date, "class", "sc-meta")
+		date, _, _ := strings.Cut(c.Date, " ")
+		b.text("span", "meta", c.Hash[:8]+" · "+c.Author+" · "+date, "class", "sc-meta")
 		b.close()
 		if expanded {
 			b.open("div", "details", "class", "sc-commit-details", "style", fmt.Sprintf("height:%dpx", s.graphDetailsHeight()))
 			renderSourceGraphContinuation(b, c, width)
 			b.open("div", "commit-files", "id", "sc-commit-files", "class", "sc-commit-files", "role", "region", "aria-label", "Commit files", "aria-busy", strconv.FormatBool(s.Done != nil && s.CommitFiles == nil))
-			a.sourceFileTree(b, "history", "Commit files", s.CommitFiles, width+12)
+			rows := s.historyTree()
+			a.sourceFileTree(b, "history", "Commit files", rows, sourceRowRange{End: len(rows)}, width+12)
 			b.close()
 			b.close()
 		}
@@ -927,7 +935,7 @@ func sourceButton(b *sourceVNodeView, id, label string, disabled bool) {
 	b.close()
 }
 
-func (a *workspaceModel) sourceFileTree(b *sourceVNodeView, kind, label string, files []sourceFile, indent int) {
+func (a *workspaceModel) sourceFileTree(b *sourceVNodeView, kind, label string, rows []sourceTreeRow, window sourceRowRange, indent int) {
 	s := a.sourceState()
 	b.open("section", kind, "class", "sc-file-group")
 	treeID := "sc-tree:" + kind
@@ -959,20 +967,6 @@ func (a *workspaceModel) sourceFileTree(b *sourceVNodeView, kind, label string, 
 		}
 	}
 	b.open("ul", "tree", "id", treeID, "class", "sc-tree", "aria-label", label)
-	var rows []sourceTreeRow
-	var window sourceRowRange
-	if kind == "history" {
-		rows = s.historyTree()
-		window.End = len(rows)
-	} else {
-		ranges := s.changeRanges()
-		for i, group := range sourceChangeGroups {
-			if group.Kind == kind {
-				rows, window = s.changeTrees[i].rows, ranges[i]
-				break
-			}
-		}
-	}
 	if window.First > 0 {
 		b.text("li", "\x00before", "", "class", "sc-tree-spacer", "aria-hidden", "true", "style", fmt.Sprintf("height:%dpx", window.First*sourceChangeRowHeight))
 	}
@@ -982,9 +976,9 @@ func (a *workspaceModel) sourceFileTree(b *sourceVNodeView, kind, label string, 
 	if window.End < len(rows) {
 		b.text("li", "\x00after", "", "class", "sc-tree-spacer", "aria-hidden", "true", "style", fmt.Sprintf("height:%dpx", (len(rows)-window.End)*sourceChangeRowHeight))
 	}
-	if len(files) == 0 {
+	if kind == "history" && len(s.CommitFiles) == 0 {
 		label := "No files"
-		if kind == "history" && s.Done != nil && s.CommitFiles == nil {
+		if s.Done != nil && s.CommitFiles == nil {
 			label = "Loading files…"
 		}
 		b.text("li", "empty", label, "class", "muted", "style", fmt.Sprintf("padding-left:%dpx", indent))
@@ -1071,24 +1065,27 @@ func (a *workspaceModel) renderSourceGraphHeader(b *sourceVNodeView) {
 
 func (a *workspaceModel) renderSourceToolbar(b *sourceVNodeView) {
 	s := a.sourceState()
-	key := sourceToolsKey{Theme: a.workbenchTheme, Busy: s.busy(), Unavailable: s.RepositoryError != "", Rebasing: s.Snapshot.Rebasing}
+	key := sourceToolsKey{
+		Theme: a.workbenchTheme, Busy: s.busy(), Unavailable: s.RepositoryError != "",
+		Rebasing: s.Snapshot.Rebasing, Refreshing: s.refreshButton == "sc-refresh",
+	}
 	if b.used != 0 && s.toolsKey == key {
 		return
 	}
 	s.toolsKey = key
 	b.reset()
-	if s.busy() {
+	if key.Busy {
 		b.text("span", "busy", "Git…", "role", "status")
 	}
+	a.sourceRefreshButton(b, "sc-refresh", "Refresh", key.Busy, key.Refreshing)
 	for _, item := range []struct{ ID, Label, Icon string }{
-		{"sc-refresh", "Refresh", "refresh-cw"},
 		{"sc-op:fetch", "Fetch", "git-fetch"}, {"sc-op:pull", "Pull", "repo-pull"}, {"sc-op:push", "Push", "repo-push"},
 		{"sc-op:abort", "Abort Merge", "git-merge-abort"},
 	} {
 		if item.ID == "sc-op:abort" && key.Rebasing {
 			item.Label = "Abort Rebase"
 		}
-		a.sourceIconButton(b, item.ID, item.Label, item.Icon, key.Busy || key.Unavailable && item.ID != "sc-refresh", "")
+		a.sourceIconButton(b, item.ID, item.Label, item.Icon, key.Busy || key.Unavailable, "")
 	}
 	a.sourceIconButton(b, "sc-panel-close", a.tr("收起面板"), "close", false, "")
 }
@@ -1109,6 +1106,23 @@ func (a *workspaceModel) sourceIcon(b *sourceVNodeView, key, name, class string)
 	b.text("img", key, "", "src", a.themedIcon("icons/"+name+".svg", "icon.foreground"), "alt", "", "class", "sc-icon "+class, "aria-hidden", "true")
 }
 func (a *workspaceModel) sourceIconButton(b *sourceVNodeView, id, label, icon string, disabled bool, class string) {
+	openSourceIconButton(b, id, label, disabled, class)
+	a.sourceIcon(b, "icon", icon, "")
+	b.close()
+}
+
+func (a *workspaceModel) sourceRefreshButton(b *sourceVNodeView, id, label string, disabled, refreshing bool) {
+	openSourceIconButton(b, id, label, disabled, "")
+	iconClass := ""
+	if refreshing {
+		b.attr("aria-busy", "true")
+		iconClass = "sc-sync-spinning"
+	}
+	a.sourceIcon(b, "icon", "refresh-cw", iconClass)
+	b.close()
+}
+
+func openSourceIconButton(b *sourceVNodeView, id, label string, disabled bool, class string) {
 	classes := "pencode-icon-button"
 	if class != "" {
 		classes += " " + class
@@ -1117,8 +1131,6 @@ func (a *workspaceModel) sourceIconButton(b *sourceVNodeView, id, label, icon st
 	if disabled {
 		b.attr("disabled", "")
 	}
-	a.sourceIcon(b, "icon", icon, "")
-	b.close()
 }
 
 func (a *workspaceModel) useSourceSide(side, name string) {

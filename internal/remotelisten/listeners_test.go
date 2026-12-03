@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -115,7 +116,7 @@ func TestDisabledPortPersistsWhileOtherListenerCannotBind(t *testing.T) {
 		TCP:       ListenerSettings{Port: uint16(occupied.Addr().(*net.TCPAddr).Port), Enabled: true},
 	}
 	controller := Open(directory)
-	if err := save(controller.path, savedSettings{Settings: initial, Token: "test-token"}); err != nil {
+	if err := save(controller.path, initial, "test-token"); err != nil {
 		t.Fatal(err)
 	}
 	controller = Open(directory)
@@ -133,6 +134,24 @@ func TestDisabledPortPersistsWhileOtherListenerCannotBind(t *testing.T) {
 	defer restored.Close()
 	if restored.Settings() != updated {
 		t.Fatalf("reopened listener settings = %+v, want %+v", restored.Settings(), updated)
+	}
+}
+
+func TestListenerRequiresEncryptedTokenOnRestore(t *testing.T) {
+	directory := t.TempDir()
+	path := filepath.Join(directory, "remote-listeners.json")
+	const data = `{"tcp":{"enabled":true,"port":8081},"token":"plaintext"}`
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := Open(directory)
+	defer c.Close()
+	if active, _ := c.Status(TCP); active || c.Token() != "" || c.LoadError() == nil {
+		t.Fatal("restored listener accepted a plaintext token")
+	}
+	saved, err := os.ReadFile(path)
+	if err != nil || string(saved) != data {
+		t.Fatal("restoring listeners modified the file", err)
 	}
 }
 

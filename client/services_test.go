@@ -171,6 +171,9 @@ func TestServerIndexPagesSearchAndWorkspaceLifetime(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := os.MkdirAll(filepath.Join(w.Path, "z", "file-"), 0700); err != nil {
+		t.Fatal(err)
+	}
 	for i := range 301 {
 		if err := os.WriteFile(filepath.Join(w.Path, "src", fmt.Sprintf("file-%03d.go", i)), nil, 0600); err != nil {
 			t.Fatal(err)
@@ -199,10 +202,10 @@ func TestServerIndexPagesSearchAndWorkspaceLifetime(t *testing.T) {
 			break
 		}
 	}
-	if len(all) != 304 || all[0].Path != "src" {
+	if len(all) != 306 || all[0].Path != "src" {
 		t.Fatalf("wrong index order or excludes: %d %+v", len(all), all[:1])
 	}
-	paths, err := c.SearchPaths(t.Context(), id, "", nil)
+	paths, err := c.SearchPaths(t.Context(), id, "", false, nil)
 	if err != nil || len(paths) != 128 {
 		t.Fatalf("unranked search returned %d paths, %v", len(paths), err)
 	}
@@ -211,7 +214,12 @@ func TestServerIndexPagesSearchAndWorkspaceLifetime(t *testing.T) {
 			t.Fatalf("unranked result %d = %q, want %q", i, name, all[i+1].Path)
 		}
 	}
-	paths, err = c.SearchPaths(t.Context(), id, "", []string{"中文.go", "missing.go", "image.png"})
+	// The empty folder follows 301 matching files in the snapshot.
+	paths, err = c.SearchPaths(t.Context(), id, "FILE-", true, []string{"src/file-001.go"})
+	if err != nil || len(paths) != 128 || paths[0] != "z/file-/" || paths[1] != "src/file-001.go" {
+		t.Fatalf("folder or history lost at result limit: %v, %v", paths, err)
+	}
+	paths, err = c.SearchPaths(t.Context(), id, "", false, []string{"中文.go", "missing.go", "image.png"})
 	if err != nil || paths[0] != "中文.go" {
 		t.Fatal("history order", paths, err)
 	}
@@ -220,7 +228,7 @@ func TestServerIndexPagesSearchAndWorkspaceLifetime(t *testing.T) {
 			t.Fatal("excluded file", name)
 		}
 	}
-	paths, err = c.SearchPaths(t.Context(), id, "IMAGE", nil)
+	paths, err = c.SearchPaths(t.Context(), id, "IMAGE", false, nil)
 	if err != nil || !reflect.DeepEqual(paths, []string{"image.png"}) {
 		t.Fatal("unsupported file search", paths, err)
 	}
@@ -233,19 +241,19 @@ func TestServerIndexPagesSearchAndWorkspaceLifetime(t *testing.T) {
 		filepath.ToSlash(filepath.Join(w.Path, "src", "file-042.go")),
 		strings.ToUpper(filepath.Join(w.Path, "src", "file-042.go")),
 	} {
-		paths, err = c.SearchPaths(t.Context(), id, query, nil)
+		paths, err = c.SearchPaths(t.Context(), id, query, false, nil)
 		if err != nil || !reflect.DeepEqual(paths, []string{"src/file-042.go"}) {
 			t.Fatalf("path search %q = %v, %v", query, paths, err)
 		}
 	}
-	paths, err = c.SearchPaths(t.Context(), id, w.Path+"-other/src/file-042.go", nil)
+	paths, err = c.SearchPaths(t.Context(), id, w.Path+"-other/src/file-042.go", false, nil)
 	if err != nil || len(paths) != 0 {
 		t.Fatal("path outside workspace matched", paths, err)
 	}
 	if err := c.CloseWorkspace(t.Context(), w.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.SearchPaths(t.Context(), id, "", nil); err == nil {
+	if _, err := c.SearchPaths(t.Context(), id, "", false, nil); err == nil {
 		t.Fatal("closed workspace retained index")
 	}
 	if _, err := c.OpenProcess(t.Context(), w.Path, os.Args[0]); err == nil {

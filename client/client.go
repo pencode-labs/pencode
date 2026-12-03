@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"path/filepath"
 	"sync"
 
 	"github.com/pencode-labs/pencode/internal/buffer"
@@ -329,6 +330,16 @@ func (c *Client) CloseWorkspace(ctx context.Context, id uint64) error {
 	_, err := c.request(ctx, protocol.WorkspaceClose, e.Buffer)
 	return err
 }
+
+// OpenEditorDocument opens a project tab, whose key is absolute for a file
+// selected outside the project. Ordinary workspace requests stay root-relative.
+func (c *Client) OpenEditorDocument(ctx context.Context, workspace uint64, name string, mode protocol.DocumentMode) (*Document, string, error) {
+	if filepath.IsAbs(name) {
+		workspace = 0
+	}
+	return c.OpenDocument(ctx, workspace, name, mode)
+}
+
 func (c *Client) OpenDocument(ctx context.Context, workspace uint64, path string, mode protocol.DocumentMode) (*Document, string, error) {
 	e := protocol.Encoder{}
 	e.U64(workspace)

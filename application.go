@@ -53,6 +53,7 @@ type pencodeApplication struct {
 	remoteListeners             *remotelisten.Controller
 	windows                     []*pencodeEditorWindow
 	pending                     []pencodeWindowRequest
+	updateStage                 string
 	executable, serverDirectory string
 	native                      onix.Application
 }
@@ -69,20 +70,29 @@ func (a *pencodeApplication) activateProject(from *workbench.Session, profile co
 			return true
 		}
 	}
-	if profile.Remote() {
-		return false
+	return false
+}
+
+// Finder and shell launches can arrive after the editor loses keyboard focus.
+// Keep windows in focus order so they still target the last active local editor.
+func (a *pencodeApplication) trackFocus() {
+	if len(a.windows) < 2 {
+		return
 	}
-	var owner *pencodeEditorWindow
-	var depth int
-	for _, w := range a.windows {
-		if root := w.session.LocalProjectRoot(path); len(root) > depth {
-			owner, depth = w, len(root)
+	for i, w := range slices.Backward(a.windows) {
+		if w.app.Context != nil && w.app.Context.IsFocused() {
+			copy(a.windows[i:], a.windows[i+1:])
+			a.windows[len(a.windows)-1] = w
+			return
 		}
 	}
-	if owner != nil && owner.session != from {
-		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
-			owner.session.OpenPaths(path)
-			owner.focus()
+}
+
+func (a *pencodeApplication) openInLocalWindow(path string) bool {
+	for _, w := range slices.Backward(a.windows) {
+		if w.session.LocalWindow() {
+			w.session.OpenPaths(path)
+			w.focus()
 			return true
 		}
 	}
@@ -91,21 +101,11 @@ func (a *pencodeApplication) activateProject(from *workbench.Session, profile co
 
 func (a *pencodeApplication) openPath(path string) {
 	path = workbench.LocalOpenPath(path)
-	if a.activateProject(nil, connection.Profile{}, path) {
+	a.trackFocus()
+	if info, err := os.Stat(path); err == nil && info.IsDir() && a.activateProject(nil, connection.Profile{}, path) {
 		return
 	}
-	for _, w := range a.windows {
-		if w.app.Context.IsFocused() {
-			w.focus()
-			w.session.OpenPaths(path)
-			return
-		}
-	}
-	if len(a.windows) != 0 {
-		w := a.windows[len(a.windows)-1]
-		w.focus()
-		w.session.OpenPaths(path)
-	} else {
+	if !a.openInLocalWindow(path) {
 		_ = a.queueWindow([]string{path}, connection.Profile{})
 	}
 }
@@ -129,6 +129,7 @@ func (a *pencodeApplication) routeRemote(request pencodeWindowRequest) bool {
 }
 
 func (a *pencodeApplication) openPending() error {
+	a.trackFocus()
 	if a.inbox != nil {
 		err := a.inbox.Drain(len(a.windows) == 0 && len(a.pending) == 0, func(request pencodeWindowRequest) {
 			request.Restore = false
@@ -149,9 +150,15 @@ func (a *pencodeApplication) openPending() error {
 			paths := request.Paths[:0]
 			for _, path := range request.Paths {
 				path = workbench.LocalOpenPath(path)
-				if !a.activateProject(nil, connection.Profile{}, path) {
-					paths = append(paths, path)
+				if info, err := os.Stat(path); err == nil {
+					if info.IsDir() && a.activateProject(nil, connection.Profile{}, path) {
+						continue
+					}
+					if info.Mode().IsRegular() && !request.NewWindow && a.openInLocalWindow(path) {
+						continue
+					}
 				}
+				paths = append(paths, path)
 			}
 			if len(paths) == 0 {
 				continue
@@ -163,6 +170,13 @@ func (a *pencodeApplication) openPending() error {
 		}
 	}
 	a.pending = nil
+	if a.updateStage != "" && len(a.windows) != 0 {
+		w := a.windows[len(a.windows)-1]
+		if w.session.ContinueUpdate(a.updateStage) {
+			a.updateStage = ""
+			w.focus()
+		}
+	}
 	return nil
 }
 
@@ -215,8 +229,12 @@ func (a *pencodeApplication) open(request pencodeWindowRequest) (others []string
 	w := &pencodeEditorWindow{app: app, session: session}
 	if err := a.native.Add(app, func() {
 		session.Close()
-		if err := session.FinishUpdate(); err != nil {
-			fmt.Fprintln(os.Stderr, "启动更新失败：", err)
+		if stage := session.FinishUpdate(); stage != "" {
+			if a.updateStage == "" {
+				a.updateStage = stage
+			} else {
+				_ = os.RemoveAll(stage)
+			}
 		}
 		if index := slices.Index(a.windows, w); index >= 0 {
 			a.windows = slices.Delete(a.windows, index, index+1)

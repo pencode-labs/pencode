@@ -240,7 +240,7 @@ func (m *workspaceModel) startDebug() {
 	config := u.configs[min(u.selected, len(u.configs)-1)]
 	filename := ""
 	if file := m.activeFile(); file != nil && !file.untitled() {
-		filename = path.Join(strings.ReplaceAll(p.Path, "\\", "/"), file.Path)
+		filename = editorFilePath(p.Path, file.Path)
 	}
 	config, err := config.ResolveFile(filename)
 	if err != nil {
@@ -583,7 +583,7 @@ func (m *workspaceModel) debugBreakpointSnapshot(p *pencodeProject) map[string][
 		for _, bp := range bps {
 			list = append(list, dap.SourceBreakpoint{Line: bp.line})
 		}
-		result[path.Join(p.Path, filename)] = list
+		result[editorFilePath(p.Path, filename)] = list
 	}
 	return result
 }
@@ -604,7 +604,7 @@ func (m *workspaceModel) syncDebugBreakpoints(p *pencodeProject, file *openFile)
 	for _, bp := range p.debugBreakpoints[file.Path] {
 		list = append(list, dap.SourceBreakpoint{Line: bp.line})
 	}
-	u.session.SetBreakpoints(path.Join(p.Path, file.Path), list)
+	u.session.SetBreakpoints(editorFilePath(p.Path, file.Path), list)
 }
 
 func (m *workspaceModel) toggleDebugBreakpoint(world *module.Content, line int) {
@@ -682,7 +682,7 @@ func (m *workspaceModel) relocateDebugBreakpoints(source, target *pencodeProject
 		delete(source.debugBreakpoints, name)
 		source.debugBreakpointRevision++
 		if u := m.projectDebugger(source); u.session != nil && u.project == source {
-			u.session.SetBreakpoints(path.Join(source.Path, name), nil)
+			u.session.SetBreakpoints(editorFilePath(source.Path, name), nil)
 		}
 		if target == nil {
 			continue
@@ -698,7 +698,7 @@ func (m *workspaceModel) relocateDebugBreakpoints(source, target *pencodeProject
 			for _, bp := range bps {
 				list = append(list, dap.SourceBreakpoint{Line: bp.line})
 			}
-			u.session.SetBreakpoints(path.Join(target.Path, updated), list)
+			u.session.SetBreakpoints(editorFilePath(target.Path, updated), list)
 		}
 	}
 }
@@ -725,7 +725,7 @@ func (m *workspaceModel) debugRows() {
 		}
 		slices.Sort(u.breakpointNames)
 		for _, name := range u.breakpointNames {
-			verified := u.view.Breakpoints[path.Join(p.Path, name)]
+			verified := u.view.Breakpoints[editorFilePath(p.Path, name)]
 			for i, bp := range p.debugBreakpoints[name] {
 				detail := m.tr("第 ") + strconv.Itoa(bp.line) + m.tr(" 行")
 				if u.session != nil && u.view.State < debugger.Ended {

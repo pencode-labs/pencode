@@ -451,7 +451,7 @@ func (model *workspaceModel) syncLanguageDocuments() {
 		}
 		doc := state.documents[file]
 		if doc == nil {
-			doc = &pencodeLanguageDocument{file: file, tab: tab, pane: pane, project: project, root: root, uri: lsp.FileURI(filepath.Join(directory, filepath.FromSlash(file.Path))), content: file.snapshot(), saved: file.savedContent, version: 1, servers: make(map[*pencodeLanguageSession]pencodeLanguageSynced), diagnostics: make(map[*pencodeLanguageSession][]lsp.Diagnostic)}
+			doc = &pencodeLanguageDocument{file: file, tab: tab, pane: pane, project: project, root: root, uri: lsp.FileURI(filepath.FromSlash(editorFilePath(directory, file.Path))), content: file.snapshot(), saved: file.savedContent, version: 1, servers: make(map[*pencodeLanguageSession]pencodeLanguageSynced), diagnostics: make(map[*pencodeLanguageSession][]lsp.Diagnostic)}
 			state.documents[file] = doc
 		}
 		doc.seen = true

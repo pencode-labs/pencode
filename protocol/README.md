@@ -1,4 +1,8 @@
-# Pencode CS v26
+# Pencode CS v28
+
+v28 的 PathSearch 可按需返回目录，目录路径以 `/` 结尾。
+
+v27 增加 IndexDelta。GUI 和服务端需要同时更新。文件索引刷新可复用上一快照的未变行，Git 装饰失效或变更超出单页预算时读取完整分页。
 
 v26 增加 DiskStorage，用于统计工作区主机上的应用数据，并按所选类别清理。
 
@@ -29,7 +33,7 @@ GUI 和无头服务通过有序双向字节流通信。本地传输是子进程�
 | 偏移 | 长度 | 内容 |
 | --- | --- | --- |
 | 0 | 4 | `pcs\0` |
-| 4 | 2 | 协议版本，当前 23 |
+| 4 | 2 | 协议版本，当前 27 |
 | 6 | 2 | Kind，见 protocol.go |
 | 8 | 8 | 非零 request ID |
 | 16 | 4 | 保留的 stream ID，当前必须为 0 |
@@ -63,7 +67,7 @@ directory 只接受 0/1；DocumentOpen mode 接受 0（路径）、1（检查文
 
 v12 新增 ResourceImport：source 是服务端主机的绝对原生路径，directory 是目标工作区内的目录，overwrite 只接受 0/1。未确认覆盖时遇到同名资源返回 Conflict；确认后目录合并，同名文件替换。GUI 只在本地工作区将系统剪贴板文件传给此请求，远端工作区不能使用本机路径。GUI 与 server 必须同时更新。
 
-路径相对于工作区，采用 `/`，禁止绝对路径、`..`、反斜杠和 NUL；DirectoryRead 额外允许 `.`。工作区根目录由服务端规范化并通过 os.Root 持有；WorkspaceOpen 的 `~` 和 `~/...` 在服务端展开，绝不使用 GUI 的 home。文档初始版本为 1，每个有效 Change 递增一次；范围为 UTF-8 字节边界。每份 GUI 增量作为一个 DocumentChange 发送，可包含多个 Data 帧，只在完整请求到达后原子应用并确认一次版本；合并 GUI 编辑时不得跳过版本确认。v13 移除打开文本文件的大小上限：超过 4 MiB 的文件保留磁盘句柄，首次和 DocumentRead 每次只读取最多 64 KiB 的 UTF-8 分段，优先在换行处结束；超长行仍有界。offset 与 size 为 64 位逻辑字节偏移及文档总字节数，DocumentChange 的 start/end 相对于 pageOffset，普通文档的 pageOffset 为零。修改保存在磁盘编辑暂存文件及分段引用中，切换分段不保存原文件；DocumentSave 流式原子写回所有内容，并检查文件身份、大小及修改时间以检测外部变更。GUI 的分段模式仅对当前段执行查找、撤销与语法高亮，不把部分内容发送给 LSP。超过 4 MiB 的强制文本模式仍要求各分段是有效 UTF-8。连接关闭释放大文件句柄和暂存修改。普通内存文档保留每连接 128 MiB 总量、128 个文档及 32 个工作区预算；这些不等于进程 RSS 上限。
+路径相对于工作区，采用 `/`，禁止绝对路径、`..`、反斜杠和 NUL；DirectoryRead 额外允许 `.`。DocumentOpen 的工作区 ID 为 0 时使用绝对路径，服务端为独立文档持有其父目录句柄，关闭文档时释放。工作区根目录由服务端规范化并通过 os.Root 持有；WorkspaceOpen 的 `~` 和 `~/...` 在服务端展开，绝不使用 GUI 的 home。文档初始版本为 1，每个有效 Change 递增一次；范围为 UTF-8 字节边界。每份 GUI 增量作为一个 DocumentChange 发送，可包含多个 Data 帧，只在完整请求到达后原子应用并确认一次版本；合并 GUI 编辑时不得跳过版本确认。v13 移除打开文本文件的大小上限：超过 4 MiB 的文件保留磁盘句柄，首次和 DocumentRead 每次只读取最多 64 KiB 的 UTF-8 分段，优先在换行处结束；超长行仍有界。offset 与 size 为 64 位逻辑字节偏移及文档总字节数，DocumentChange 的 start/end 相对于 pageOffset，普通文档的 pageOffset 为零。修改保存在磁盘编辑暂存文件及分段引用中，切换分段不保存原文件；DocumentSave 流式原子写回所有内容，并检查文件身份、大小及修改时间以检测外部变更。GUI 的分段模式仅对当前段执行查找、撤销与语法高亮，不把部分内容发送给 LSP。超过 4 MiB 的强制文本模式仍要求各分段是有效 UTF-8。连接关闭释放大文件句柄和暂存修改。普通内存文档保留每连接 128 MiB 总量、128 个文档及 32 个工作区预算；这些不等于进程 RSS 上限。
 
 失败使用 Failure 帧：`code:u32 + message:string`。错误码为 Invalid、NotFound、Conflict、VersionMismatch、Busy、IO。协议头错误会关闭连接。文档与文件资源操作按完整请求的接收顺序执行，Service 长任务最多并发 48 个，任务持有的请求 payload 合计不超过 128 MiB。`Cancel` 使用被取消请求的 ID 和空 payload，中断对应任务并丢弃未完成上传；客户端超时后发送取消，忽略迟到响应。独立响应写协程在 64 KiB 分块间轮转发送，避免大下载阻塞接收请求或独占响应链路；队列及发送中最多 64 个响应、缓冲容量合计最多 128 MiB，超限对生产者施加背压。取消会丢弃已排队响应的剩余分块，正在发送的一帧允许完成。此预算不包含服务构建结果、文档存储和缓冲池的额外内存。已经执行的文件修改不能回滚，不允许自动重放。当前语法解析在一次解析完成后检查取消，工作区关闭撤销派生的 Git 根并回收相关流与索引。连接关闭释放所有连接资源，协议不保留可跨连接使用的会话或句柄。连接管理器只能重新打开工作区和文档，检查磁盘基线后恢复 GUI 内存中的编辑；禁止重放保存、资源修改、Git 写入或终端输入。
 
@@ -106,10 +110,11 @@ IndexOpen 的 previous=0 强制完整扫描；previous 非零时使用该成功�
 | StreamResize | stream:u64, cols:u32, rows:u32 | 空 |
 | StreamClose / StreamWait | stream:u64 | 空；Wait 非零退出码为 Failure |
 | IndexOpen | previous:u64（0：完整扫描；非零：基于该索引校准，保留其查询句柄直到 IndexClose） | index:u64 |
+| IndexDelta | index:u64, previous:u64, previousRows:u32 | available:u32；可用时跟随 editCount:u32 和各段的 start:u32、removed:u32、inserted:u32、插入的 IndexNext 条目。位置以旧快照为准 |
 | IndexNext | index:u64, offset:u32 | done:u32, warning:string, count:u32, {path:string, depth:u32, directory:u32}[] |
 | IndexClose | index:u64 | 空 |
 | GitCheckIgnore | root:string（服务头）, count:u32, paths:string[]（最多 256 项） | count:u32, ignored:u32[]（0 或 1） |
-| PathSearch | index:u64, query:string, preferred:string[] | paths:string[] |
+| PathSearch | index:u64, query:string, directories:u32, preferred:string[] | paths:string[] |
 | SyntaxAnalyze | parser:u64, baseVersion:u64, filename:string, start:u32, end:u32, insert:string | version:u64, language:string, captures（见下） |
 | SyntaxRelease | parser:u64 | 空 |
 | ExtensionList | 空 | directory:string, os:string, arch:string, count:u32, ExtensionInfo[] |
@@ -138,7 +143,7 @@ Ports 面板按 VS Code Remote SSH 的端口表格交互组织：行内添加端
 
 转发状态仅保留在当前会话内。临时断线重连保留当前会话的端口、实际本地端口、标签、协议与可见性；重新打开工作区时重新检测监听端口。连接断开、切换工作区或退出时关闭本地监听及活跃 TCP 连接。Ports 表头固定，只有端口列表纵向滚动。
 
-索引每页最多 256 项，每工作区最多 262144 项，目录深度最多 256；不递归符号链接，跳过 `.git`、`dist`、`node_modules`。同根的新索引替换旧扫描。PathSearch 按历史顺序优先、随后按树顺序返回最多 128 个文件（包括需确认打开的未知或二进制类型），支持不区分大小写的子串；扫描期间可以查询已索引部分。
+索引每页最多 256 项，每工作区最多 262144 项，目录深度最多 256；不递归符号链接，跳过 `.git`、`dist`、`node_modules`。同根的新索引替换旧扫描。PathSearch 支持不区分大小写的路径子串，最多返回 128 项。启用目录匹配时，同名目录优先，其次按历史顺序和树顺序排列。空查询只显示历史目录和文件。扫描期间可以查询已索引部分。
 
 PathSearch 将索引快照中的路径以 NUL 分隔，交给随服务端发布的 ripgrep 匹配。工作区普通文本搜索由 ripgrep 筛选磁盘文件，并对候选文件和已打开文档的快照分批计算字节偏移。预览、摘要和精确计数使用同一份快照。包含捕获组或边界断言的正则继续使用编辑器的匹配器，以便替换时取得相同的捕获组和范围。
 

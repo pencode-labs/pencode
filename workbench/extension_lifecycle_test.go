@@ -1,67 +1,70 @@
 package workbench
 
 import (
-	"github.com/pencode-labs/pencode/extensions"
 	"strings"
 	"testing"
 
+	"github.com/pencode-labs/pencode/extensions"
 	"github.com/pencode-labs/pencode/peb"
 )
 
-var oneProcess, twoProcess, codexProcess extensions.ActionSession
-
-func TestExtensionCloseWaitsForAllAndCanBeCancelled(t *testing.T) {
-	p := &pencodeProject{Path: "/project", Files: map[string]*openFile{}}
-	m := &workspaceModel{projects: []*pencodeProject{p}}
-	m.closing = pencodeCloseRequest{action: pencodeCloseProject, project: p, lifecycle: true, lifecycleToken: 7, lifecyclePending: map[*extensions.ActionSession]bool{&oneProcess: true, &twoProcess: true}}
-	m.resolveExtensionClose(&oneProcess, 6, peb.LifecycleReply{Message: "stale"})
+func TestExtensionCloseFinishesAfterReplyAndDisconnect(t *testing.T) {
+	replies := make(chan extensions.ActionResult, 1)
+	disconnected := make(chan extensions.ActionResult)
+	one := &extensions.ActionSession{Results: replies}
+	two := &extensions.ActionSession{Results: disconnected}
+	m := &workspaceModel{session: &Session{updates: &pencodeUpdates{requested: true}}}
+	m.actions.sessions = map[string]*extensions.ActionSession{"busy": one, "disconnecting": two}
+	m.actions.closeToken = 7
+	m.closing = pencodeCloseRequest{action: pencodeCloseWindow, lifecyclePending: map[*extensions.ActionSession]bool{one: true, two: true}}
+	reply := &peb.LifecycleReply{Message: "Still running"}
+	replies <- extensions.ActionResult{Token: 6, Lifecycle: reply}
+	m.pollActions()
 	if len(m.closing.lifecyclePending) != 2 {
 		t.Fatal("stale reply resolved current request")
 	}
-	m.resolveExtensionClose(&oneProcess, 7, peb.LifecycleReply{Message: "Codex still running"})
-	m.resolveClose(true)
-	if len(m.projects) != 1 || len(m.closing.lifecyclePending) != 1 {
-		t.Fatal("closed before every extension replied")
+	replies <- extensions.ActionResult{Token: 7, Lifecycle: reply}
+	m.pollActions()
+	if len(m.closing.lifecyclePending) != 1 || m.closing.needsFocus || m.closing.message != "" {
+		t.Fatal("pending close prompted for background work")
 	}
-	m.resolveExtensionClose(&twoProcess, 7, peb.LifecycleReply{})
-	if !strings.Contains(m.closing.message, "Codex still running") || len(m.projects) != 1 {
-		t.Fatal("confirmation missing or project closed early")
-	}
-	m.clearCloseRequest()
-	m.resolveExtensionClose(&twoProcess, 7, peb.LifecycleReply{Message: "late"})
-	if m.closing.action != pencodeCloseNone || len(m.projects) != 1 {
-		t.Fatal("late reply revived cancelled closure")
+	close(disconnected)
+	m.pollActions()
+	if m.closing.action != pencodeCloseNone || !m.session.updates.approved {
+		t.Fatal("window closure did not finish automatically")
 	}
 }
 
-func TestExtensionCloseCollectsNewEditsAndKeepsSavePrompt(t *testing.T) {
+func TestExtensionClosePromptsForEditsMadeBeforeReply(t *testing.T) {
 	for _, action := range []pencodeCloseAction{pencodeCloseWindow, pencodeCloseProject} {
-		p := &pencodeProject{Path: "/project", Name: "project", Tabs: []string{"edited.go"}, Files: map[string]*openFile{"edited.go": {Path: "edited.go"}}}
+		file := &openFile{Path: "edited.go"}
+		p := &pencodeProject{Path: "/project", Name: "project", Tabs: []string{file.Path}, Files: map[string]*openFile{file.Path: file}}
 		m := &workspaceModel{projects: []*pencodeProject{p}}
-		m.closing = pencodeCloseRequest{action: action, project: p, lifecycle: true, lifecycleToken: 1, lifecyclePending: map[*extensions.ActionSession]bool{&codexProcess: true}}
-		if action == pencodeCloseWindow {
-			m.closing.project = nil
+		replies := make(chan extensions.ActionResult, 1)
+		session := &extensions.ActionSession{Results: replies}
+		m.actions.sessions = map[string]*extensions.ActionSession{"busy": session}
+		m.actions.closeToken = 1
+		m.closing = pencodeCloseRequest{action: action, lifecyclePending: map[*extensions.ActionSession]bool{session: true}}
+		if action == pencodeCloseProject {
+			m.closing.project = p
 		}
-		m.resolveExtensionClose(&codexProcess, 1, peb.LifecycleReply{Message: "Still running"})
-		// A running extension edits a previously clean file while confirmation is open.
-		p.Files["edited.go"].Dirty = true
-		m.resolveClose(true)
-		if m.closing.lifecycle || len(m.closing.targets) != 1 || !strings.Contains(m.closing.message, "是否保存") {
-			t.Fatal("close approval skipped fresh unsaved edits", m.closing)
-		}
-		if len(m.projects) != 1 {
-			t.Fatal("project closed before save decision")
+		file.Dirty = true
+		replies <- extensions.ActionResult{Token: 1, Lifecycle: &peb.LifecycleReply{Message: "Still running"}}
+		m.pollActions()
+		if len(m.closing.targets) != 1 || m.closing.targets[0].file != file || !strings.Contains(m.closing.message, file.Path) {
+			t.Fatalf("close %d skipped unsaved edits: %+v", action, m.closing)
 		}
 		m.clearCloseRequest()
+		if len(m.projects) != 1 || !file.Dirty {
+			t.Fatal("cancelling the save prompt lost the edit")
+		}
 	}
 }
 
-func TestIdleExtensionCloseStillChecksUnsavedFiles(t *testing.T) {
-	p := &pencodeProject{Path: "/project", Name: "project", Tabs: []string{"edited.go"}, Files: map[string]*openFile{"edited.go": {Path: "edited.go", Dirty: true}}}
-	m := &workspaceModel{projects: []*pencodeProject{p}}
-	m.closing = pencodeCloseRequest{action: pencodeCloseWindow, lifecycle: true, lifecycleToken: 1, lifecyclePending: map[*extensions.ActionSession]bool{&codexProcess: true}}
-	m.resolveExtensionClose(&codexProcess, 1, peb.LifecycleReply{})
-	if m.closing.lifecycle || len(m.closing.targets) != 1 || !strings.Contains(m.closing.message, "edited.go") {
-		t.Fatal("idle extension skipped save prompt")
+func TestExtensionCloseSkipsUnavailableSession(t *testing.T) {
+	m := &workspaceModel{}
+	m.actions.sessions = map[string]*extensions.ActionSession{"unavailable": {}}
+	if !m.requestWindowClose() {
+		t.Fatal("unavailable extension blocked window closure")
 	}
 }

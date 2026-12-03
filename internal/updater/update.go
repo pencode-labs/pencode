@@ -242,8 +242,26 @@ func installerExtension(platform string) string {
 	}
 }
 
-// Stage checks the installer digest without touching the running installation.
-func (c Client) Stage(ctx context.Context, root, executable string, r Release) (stage string, err error) {
+type downloadProgress struct {
+	report func(int64, int64)
+	next   time.Time
+	done   int64
+	total  int64
+}
+
+func (p *downloadProgress) Write(b []byte) (int, error) {
+	p.done += int64(len(b))
+	now := time.Now()
+	if !now.Before(p.next) || p.done == p.total {
+		p.report(p.done, p.total)
+		p.next = now.Add(150 * time.Millisecond)
+	}
+	return len(b), nil
+}
+
+// Stage streams the installer to disk and checks its digest in the same pass.
+// report receives byte counts during transfer. An unknown total is -1.
+func (c Client) Stage(ctx context.Context, root, executable string, r Release, report func(done, total int64)) (stage string, err error) {
 	if !filepath.IsLocal(r.Name) || filepath.Base(r.Name) != r.Name || !strings.HasSuffix(r.Name, installerExtension(runtime.GOOS)) {
 		return "", errors.New("安装包名称或格式无效")
 	}
@@ -291,7 +309,14 @@ func (c Client) Stage(ctx context.Context, root, executable string, r Release) (
 		return stage, err
 	}
 	h := sha256.New()
-	n, copyErr := io.Copy(io.MultiWriter(file, h), io.LimitReader(resp.Body, (1<<30)+1))
+	var dest io.Writer
+	if report != nil {
+		report(0, resp.ContentLength)
+		dest = io.MultiWriter(file, h, &downloadProgress{report: report, total: resp.ContentLength})
+	} else {
+		dest = io.MultiWriter(file, h)
+	}
+	n, copyErr := io.Copy(dest, io.LimitReader(resp.Body, (1<<30)+1))
 	if err = errors.Join(copyErr, file.Close()); err != nil {
 		return stage, err
 	}

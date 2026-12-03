@@ -3,3 +3,4 @@
 - Apply a consistent theme style.
 - All struct type fields must be aligned.(use the `fieldalignment` tool to check).
 - Combine traversals when possible instead of repeating O(n) passes.
+- Use `gh` to update `pencode-labs/extensions` when release display metadata changes. Keep `name` equal to the released manifest ID, and copy `displayName`, `description`, and `publisher` from the released manifest's `name`, `description`, and `publisher`.

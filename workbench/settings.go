@@ -78,7 +78,7 @@ var pencodeShortcutDefinitions = [...]pencodeShortcutDefinition{
 	{"redo", "shortcut-redo", "重做", pencodeKeybinding{Key: input.KeyY, Primary: true}},
 	{"find", "shortcut-find", "查找", pencodeKeybinding{Key: input.KeyF, Primary: true}},
 	{"replace", "shortcut-replace", "替换", pencodeKeybinding{Key: input.KeyH, Primary: true}},
-	{"quick-open", "shortcut-quick-open", "快速打开文件", pencodeKeybinding{Key: input.KeyP, Primary: true}},
+	{"quick-open", "shortcut-quick-open", "快速打开文件或文件夹", pencodeKeybinding{Key: input.KeyP, Primary: true}},
 	{"close", "shortcut-close", "关闭标签", pencodeKeybinding{Key: input.KeyW, Primary: true}},
 	{"next", "shortcut-next", "下一个标签", pencodeKeybinding{Key: input.KeyTab, Control: true}},
 	{"previous", "shortcut-previous", "上一个标签", pencodeKeybinding{Key: input.KeyTab, Control: true, Shift: true}},
@@ -711,7 +711,7 @@ func (model *workspaceModel) handleShortcutKeys(world *module.Content, state *in
 			model.resolveClose(true)
 			return true
 		}
-		if model.uiKey(state, input.KeyEscape) {
+		if len(model.closing.targets) != 0 && model.uiKey(state, input.KeyEscape) {
 			model.clearCloseRequest()
 			return true
 		}

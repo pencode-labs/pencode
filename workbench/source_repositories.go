@@ -313,7 +313,7 @@ func (m *workspaceModel) followSourceRepository() bool {
 	if m.activePath == "" {
 		return false
 	}
-	name := filepath.ToSlash(filepath.Join(m.projectPath, filepath.FromSlash(m.activePath)))
+	name := editorFilePath(m.projectPath, m.activePath)
 	root := sourceRepositoryForPath(s.Repositories, name)
 	return root != "" && m.switchSourceRepository(root, true)
 }
@@ -328,6 +328,7 @@ type sourceRepositoryListKey struct {
 	SyncRevision                               uint64
 	Count                                      int
 	Busy, RefreshDisabled, Collapsed, Resizing bool
+	Refreshing                                 bool
 }
 
 func (m *workspaceModel) sourceRepositoryKey() sourceRepositoryListKey {
@@ -338,6 +339,7 @@ func (m *workspaceModel) sourceRepositoryKey() sourceRepositoryListKey {
 		Current: s.Snapshot.Repository.Root, Branch: s.Snapshot.Branch, Count: len(s.Repositories),
 		WidthStyle: s.RepositoriesWidthStyle, Busy: s.repositorySwitchBlocked(), RefreshDisabled: s.busy(), SyncRevision: s.syncRevision,
 		Collapsed: s.RepositoriesCollapsed, Resizing: m.resize.target == pencodeResizeSourceRepositories,
+		Refreshing: s.refreshButton == "sc-repositories-refresh",
 	}
 	if key.Busy {
 		key.JobRoot = s.jobRoot
@@ -361,7 +363,7 @@ func (m *workspaceModel) renderSourceRepositories(panel *sourceVNodeView, key so
 		b.open("header", "header", "class", "sc-repositories-header")
 		if !key.Collapsed {
 			b.text("h2", "title", "Git Repositories", "class", "sc-heading")
-			m.sourceIconButton(b, "sc-repositories-refresh", "Refresh Git Repositories", "refresh-cw", key.RefreshDisabled, "")
+			m.sourceRefreshButton(b, "sc-repositories-refresh", "Refresh Git Repositories", key.RefreshDisabled, key.Refreshing)
 		}
 		label := "Collapse Git Repositories"
 		if key.Collapsed {

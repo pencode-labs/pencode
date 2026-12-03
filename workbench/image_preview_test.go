@@ -82,6 +82,28 @@ func TestImagePreviewFormats(t *testing.T) {
 	}
 }
 
+func TestExternalImagePreview(t *testing.T) {
+	s, m := externalTestSession(t)
+	file := filepath.Join(t.TempDir(), "图片.png")
+	var data bytes.Buffer
+	if err := png.Encode(&data, image.NewRGBA(image.Rect(0, 0, 8, 4))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, data.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s.OpenPaths(t.TempDir(), file)
+	settleExternalPaths(t, s, m)
+	doc := m.customDocument()
+	t.Cleanup(m.closeCustomEditors)
+	if err := awaitFileIO(t, m); err != nil {
+		t.Fatal(err)
+	}
+	if doc == nil || doc.image == nil || doc.image.width != 8 || doc.image.height != 4 || len(m.projects) != 1 {
+		t.Fatal("external PNG did not render in the current project")
+	}
+}
+
 func TestImagePreviewSVGEditSaveAndRelease(t *testing.T) {
 	m, p := resourceTestModel(t)
 	const initial = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" fill="red"/></svg>`

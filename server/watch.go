@@ -43,9 +43,10 @@ type workspaceTreeChanges struct {
 }
 
 type workspaceTreeDelta struct {
-	directories [128]string
-	count       int
-	full        bool
+	directories        [128]string
+	count              int
+	full               bool
+	decorationsChanged bool
 }
 
 func (d *workspaceTreeDelta) contains(directory string) bool {
@@ -313,6 +314,12 @@ func (w *workspaceWatch) event(ctx context.Context, event filewatch.Event) error
 				}
 			}
 		}
+	}
+	if changes&(protocol.WorkspaceIgnoreChanged|protocol.WorkspaceRepositoriesChanged) != 0 {
+		changes |= protocol.WorkspaceTreeChanged
+		w.tree.mu.Lock()
+		w.tree.decorationsChanged = true
+		w.tree.mu.Unlock()
 	}
 	w.changes |= changes
 	return nil

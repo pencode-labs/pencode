@@ -153,7 +153,7 @@ func discoverLLVMTool(ctx context.Context, name string) (string, error) {
 }
 
 func rustAnalyzerCommand(ctx context.Context) (string, error) {
-	command, err := exec.LookPath("rust-analyzer")
+	command, err := exec.LookPath(languagetool.RustAnalyzer)
 	if err != nil {
 		return "", err
 	}
@@ -164,7 +164,7 @@ func rustAnalyzerCommand(ctx context.Context) (string, error) {
 		// rustup creates a proxy even when the component is absent.
 		probe, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
-		cmd := exec.CommandContext(probe, rustup, "which", "rust-analyzer")
+		cmd := exec.CommandContext(probe, rustup, "which", languagetool.RustAnalyzer)
 		hideServiceWindow(cmd)
 		if err := cmd.Run(); err != nil {
 			return "", exec.ErrNotFound
@@ -174,8 +174,8 @@ func rustAnalyzerCommand(ctx context.Context) (string, error) {
 }
 
 func systemLanguageTool(tool *languagetool.Tool, name string) (string, string, error) {
-	if tool.ID == languagetool.Xdebug {
-		return xdebugCommand(name)
+	if tool.ID == languagetool.Xdebug || (tool.ID == languagetool.FirefoxDAP && strings.EqualFold(filepath.Ext(name), ".js")) {
+		return nodeAdapterCommand(name)
 	}
 	if !filepath.IsAbs(name) && filepath.Base(name) != name {
 		return "", "", fmt.Errorf("expected an absolute executable path: %s", name)
@@ -192,8 +192,12 @@ func systemLanguageTool(tool *languagetool.Tool, name string) (string, string, e
 
 func installedLanguageTool(build string, tool *languagetool.Tool) (command, entry string, err error) {
 	switch tool.Manager {
+	case "GitHub":
+		command = filepath.Join(build, rustAnalyzerBinary())
 	case "VSIX":
-		return xdebugCommand(filepath.Join(build, phpDebugScript))
+		return nodeAdapterCommand(filepath.Join(build, phpDebugScript))
+	case "Open VSX":
+		return nodeAdapterCommand(filepath.Join(build, "extension", "dist", "adapter.bundle.js"))
 	case "pip":
 		return installedDebugpy(build)
 	case "go":
@@ -297,8 +301,12 @@ func installLanguageTool(ctx context.Context, build string, tool *languagetool.T
 	defer cancel()
 	var cmd *exec.Cmd
 	switch tool.Manager {
+	case "GitHub":
+		return installRustAnalyzer(ctx, build, tool.Package)
 	case "VSIX":
 		return installXdebug(ctx, build)
+	case "Open VSX":
+		return installOpenVSXAdapter(ctx, build, tool.Package)
 	case "go":
 		cmd = exec.CommandContext(ctx, "go", "install", tool.Package+"@latest")
 		cmd.Env = append(os.Environ(), "GOBIN="+filepath.Join(build, "bin"), "GOWORK=off", "GOOS="+runtime.GOOS, "GOARCH="+runtime.GOARCH)

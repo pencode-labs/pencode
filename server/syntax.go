@@ -85,13 +85,13 @@ func (s *services) analyze(ctx context.Context, op protocol.Operation, d *protoc
 	p.version++
 	e.U64(p.version)
 	e.String(p.document.Language())
-	p.encodeCaptures(e, p.document.Captures(), shift)
+	p.encodeCaptures(e, p.document.CaptureSet(), shift)
 	return nil
 }
 
-func (p *syntaxSession) encodeCaptures(e *protocol.Encoder, captures []syntax.Capture, shift int) {
+func (p *syntaxSession) encodeCaptures(e *protocol.Encoder, captures syntax.TokenSet, shift int) {
 	prefix, suffix := p.captureDelta(captures, shift)
-	end := len(captures) - suffix
+	end := len(captures.Ranges) - suffix
 	e.U32(uint32(prefix))
 	e.U32(uint32(len(p.previous) - prefix - suffix))
 	e.U32(uint32(end - prefix))
@@ -99,22 +99,23 @@ func (p *syntaxSession) encodeCaptures(e *protocol.Encoder, captures []syntax.Ca
 	// Move retained ranges before filling the gap. A large deletion should
 	// allocate only the surviving ranges.
 	old := p.previous
-	if cap(old) > max(4096, len(captures)*4) {
-		p.previous = make([]captureRange, len(captures))
+	if cap(old) > max(4096, len(captures.Ranges)*4) {
+		p.previous = make([]captureRange, len(captures.Ranges))
 		copy(p.previous, old[:prefix])
 	} else {
-		p.previous = slices.Grow(old, max(0, len(captures)-len(old)))[:len(captures)]
+		p.previous = slices.Grow(old, max(0, len(captures.Ranges)-len(old)))[:len(captures.Ranges)]
 	}
 	tail := p.previous[end:]
 	copy(tail, old[len(old)-suffix:])
 	if shift != 0 {
 		for i := range tail {
-			tail[i].start = captures[end+i].StartByte
-			tail[i].end = captures[end+i].EndByte
+			tail[i].start = captures.Ranges[end+i].Start
+			tail[i].end = captures.Ranges[end+i].End
 		}
 	}
 	for i := prefix; i < end; i++ {
-		token := captures[i]
+		r := captures.Ranges[i]
+		token := captures.Kinds[r.Kind]
 		name := captureName{token.Capture, token.Scopes}
 		id, exists := p.captures[name]
 		if !exists {
@@ -122,9 +123,9 @@ func (p *syntaxSession) encodeCaptures(e *protocol.Encoder, captures []syntax.Ca
 			p.captures[name] = id
 			p.names = append(p.names, name)
 		}
-		p.previous[i] = captureRange{token.StartByte, token.EndByte, id}
-		e.U32(token.StartByte)
-		e.U32(token.EndByte)
+		p.previous[i] = captureRange{r.Start, r.End, id}
+		e.U32(r.Start)
+		e.U32(r.End)
 		e.U32(id)
 		if !exists {
 			e.String(name.capture)
@@ -136,16 +137,16 @@ func (p *syntaxSession) encodeCaptures(e *protocol.Encoder, captures []syntax.Ca
 // Compare actual captures after parsing: edits such as multiline comments may
 // invalidate highlighting far beyond the textual edit. A suffix can be kept
 // only when both its ranges and capture names match after the byte shift.
-func (p *syntaxSession) captureDelta(after []syntax.Capture, shift int) (prefix, suffix int) {
+func (p *syntaxSession) captureDelta(after syntax.TokenSet, shift int) (prefix, suffix int) {
 	before := p.previous
-	matches := func(old captureRange, next syntax.Capture, shift int) bool {
-		return int(old.start)+shift == int(next.StartByte) && int(old.end)+shift == int(next.EndByte) &&
-			p.names[old.name] == (captureName{next.Capture, next.Scopes})
+	matches := func(old captureRange, next syntax.TokenRange, shift int) bool {
+		return int(old.start)+shift == int(next.Start) && int(old.end)+shift == int(next.End) &&
+			p.names[old.name] == (captureName{after.Kinds[next.Kind].Capture, after.Kinds[next.Kind].Scopes})
 	}
-	for prefix < min(len(before), len(after)) && matches(before[prefix], after[prefix], 0) {
+	for prefix < min(len(before), len(after.Ranges)) && matches(before[prefix], after.Ranges[prefix], 0) {
 		prefix++
 	}
-	for suffix < min(len(before), len(after))-prefix && matches(before[len(before)-suffix-1], after[len(after)-suffix-1], shift) {
+	for suffix < min(len(before), len(after.Ranges))-prefix && matches(before[len(before)-suffix-1], after.Ranges[len(after.Ranges)-suffix-1], shift) {
 		suffix++
 	}
 	return

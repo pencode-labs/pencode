@@ -84,7 +84,7 @@ func TestSourceControlHistoryTree(t *testing.T) {
 	}
 	var view sourceVNodeView
 	view.reset()
-	m.sourceFileTree(&view, "history", "Commit files", s.CommitFiles, 30)
+	m.sourceFileTree(&view, "history", "Commit files", rows, sourceRowRange{End: len(rows)}, 30)
 	if !slices.Contains(view.clicks, "sc-folder:history:docs/manual") || !slices.Contains(view.clicks, "sc-open:history:"+url.PathEscape("docs/manual/main.md")) {
 		t.Fatal("history tree is missing folder toggles or file actions")
 	}

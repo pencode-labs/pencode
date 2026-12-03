@@ -201,7 +201,7 @@ func (s *services) dispatch(ctx context.Context, payload []byte, e *protocol.Enc
 		return s.diff(ctx, &d, e)
 	case protocol.ProcessOpen, protocol.TerminalOpen, protocol.StreamRead, protocol.StreamWrite, protocol.StreamResize, protocol.StreamClose, protocol.StreamWait, protocol.StreamCloseWrite:
 		return s.process(ctx, op, root, &d, e)
-	case protocol.IndexOpen, protocol.IndexNext, protocol.IndexClose, protocol.PathSearch:
+	case protocol.IndexOpen, protocol.IndexNext, protocol.IndexClose, protocol.IndexDelta, protocol.PathSearch:
 		return s.index(ctx, op, root, &d, e)
 	case protocol.SyntaxAnalyze, protocol.SyntaxRelease:
 		return s.analyze(ctx, op, &d, e)

@@ -69,3 +69,30 @@ func TestQueuedWindowRoutesDirectoryAndFilesToExistingOwner(t *testing.T) {
 		t.Fatal("queued open failed to use the window owning the path and host")
 	}
 }
+
+func TestSystemFileOpenUsesLastLocalWindow(t *testing.T) {
+	root := t.TempDir()
+	file := workbench.LocalOpenPath(filepath.Join(root, "main.go"))
+	if err := os.WriteFile(file, []byte("package main"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, finder := range []bool{true, false} {
+		owner, active := new(workbench.Session), new(workbench.Session)
+		owner.OpenPaths(workbench.LocalOpenPath(root))
+		a := pencodeApplication{windows: []*pencodeEditorWindow{
+			{app: onix.NewApp(), session: owner},
+			{app: onix.NewApp(), session: active},
+		}}
+		if finder {
+			a.openPath(file)
+		} else {
+			a.pending = []pencodeWindowRequest{{Paths: []string{file}}}
+			if err := a.openPending(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if !active.ActivateProject(connection.Profile{}, file) || owner.ActivateProject(connection.Profile{}, file) || len(a.windows) != 2 {
+			t.Fatalf("file did not go to the current local window (Finder=%t)", finder)
+		}
+	}
+}

@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -85,7 +86,7 @@ func TestWindowRecoveryIncludesProjectsLooseFilesTabsAndLayout(t *testing.T) {
 		t.Fatalf("window size=%d,%d", width, height)
 	}
 	restoreTestWindow(t, next, model)
-	if len(model.projects) != 3 || model.activeProjectIndex != 0 || model.projects[0].Loose || model.projects[1].Loose || !model.projects[2].Loose {
+	if len(model.projects) != 2 || model.activeProjectIndex != 0 || model.projects[0].Loose || model.projects[1].Loose {
 		t.Fatal("project order, loose file workspace, or selected project changed")
 	}
 	p := model.projects[0]
@@ -98,8 +99,9 @@ func TestWindowRecoveryIncludesProjectsLooseFilesTabsAndLayout(t *testing.T) {
 	if !model.sidebarHidden() || model.projects[1].sidebarCollapsed || model.sidebarWidthStyle != m.sidebarWidthStyle || model.bottom.heightStyle != m.bottom.heightStyle {
 		t.Fatal("window layout was not restored")
 	}
-	if model.projects[2].watch != nil || model.projects[2].scan != nil {
-		t.Fatal("restored loose workspace started a project scan")
+	key := filepath.ToSlash(LocalOpenPath(filepath.Join(loose, "loose.txt")))
+	if f := model.projects[1].Files[key]; f == nil || f.content() != "loose" {
+		t.Fatal("external tab did not restore in its original project")
 	}
 }
 
@@ -215,20 +217,34 @@ func TestRemoteWindowRecoveryWaitsAfterConnectionFailure(t *testing.T) {
 }
 
 func TestRemoteWindowRecoveryRestoresConnectionAndTabs(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("APPDATA", t.TempDir())
+	config := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", config)
+	t.Setenv("APPDATA", config)
+	t.Setenv("HOME", config)
 	s, _ := externalTestSession(t)
 	directory, root := t.TempDir(), t.TempDir()
 	resourceTestWrite(t, &pencodeProject{Path: root}, "remote.txt", "remote content")
 	configureTestWindow(t, s, directory, "", false)
-	profile := connection.Profile{SSH: remote.Target{Host: "test-host"}}
+	profile := connection.Profile{TCP: remote.TCPTarget{Address: "tcp://test-host:8081", Token: "saved-token"}}
 	state := pencodeWindowState{Profile: profile, Projects: []pencodeWindowProject{{Path: root, State: pencodeProjectState{ActivePath: "remote.txt", Tabs: []pencodeTabState{{Path: "remote.txt", Caret: 3}}}}}}
 	if err := s.window.store.Save(&state); err != nil {
 		t.Fatal(err)
 	}
 	s.window.store.Release()
+	records, err := filepath.Glob(filepath.Join(directory, "windows", "*.json"))
+	if err != nil || len(records) != 1 {
+		t.Fatal("expected one window record", err)
+	}
+	before, err := os.ReadFile(records[0])
+	if err != nil || bytes.Contains(before, []byte(profile.TCP.Token)) {
+		t.Fatal("expected an encrypted window record", err)
+	}
 	next, model := externalTestSession(t)
 	configureTestWindow(t, next, directory, "", true)
+	after, err := os.ReadFile(records[0])
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatal("opening the window rewrote its recovery record", err)
+	}
 	backend := newPencodeBackend(t)
 	next.ConfigureConnection(func(_ context.Context, got connection.Profile, _ func(string)) (*client.Client, error) {
 		if got != profile {

@@ -34,7 +34,7 @@ func TestNativeInstaller(t *testing.T) {
 	if runtime.GOOS == "darwin" {
 		bundle := filepath.Join(payload, "Pencode.app", "Contents")
 		binary = filepath.Join(bundle, "MacOS", "Pencode")
-		writeTestFile(t, filepath.Join(bundle, "Info.plist"), `<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>CFBundleExecutable</key><string>Pencode</string><key>CFBundleIdentifier</key><string>dev.pencode.desktop</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleVersion</key><string>1.2.3</string></dict></plist>`, 0o644)
+		writeTestFile(t, filepath.Join(bundle, "Info.plist"), `<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>CFBundleExecutable</key><string>Pencode</string><key>CFBundleIdentifier</key><string>dev.pencode.test.document-handler</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleVersion</key><string>1.2.3</string></dict></plist>`, 0o644)
 	}
 	writeTestFile(t, binary, "#!/bin/sh\nexit 0\n", 0o755)
 	if runtime.GOOS == "darwin" {
@@ -66,9 +66,33 @@ func TestNativeInstaller(t *testing.T) {
 		}
 		plist := filepath.Join(bundle, "Contents", "Info.plist")
 		output, err := exec.Command("plutil", "-extract", "CFBundleDocumentTypes", "xml1", "-o", "-", plist).CombinedOutput()
-		if err != nil || !strings.Contains(string(output), "public.data") || !strings.Contains(string(output), "public.folder") || !strings.Contains(string(output), "Alternate") {
+		if err != nil || !strings.Contains(string(output), "public.data") || !strings.Contains(string(output), "public.plain-text") || !strings.Contains(string(output), "<string>go</string>") || !strings.Contains(string(output), "public.folder") || !strings.Contains(string(output), "Alternate") {
 			t.Fatalf("missing macOS document handlers: %v: %s", err, output)
 		}
+		// The fixture lives outside /Applications. Register this copy and query
+		// Launch Services for the same candidates that Finder can offer.
+		register := "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+		if output, err := exec.Command(register, "-f", bundle).CombinedOutput(); err != nil {
+			t.Fatalf("register test bundle: %v: %s", err, output)
+		}
+		t.Cleanup(func() { _ = exec.Command(register, "-u", bundle).Run() })
+		files := []string{filepath.Join(stage, "main.go"), filepath.Join(stage, "notes.txt")}
+		for _, file := range files {
+			writeTestFile(t, file, "sample", 0o644)
+		}
+		check := exec.Command("swift", append([]string{"-", bundle}, files...)...)
+		check.Stdin = strings.NewReader(`import AppKit
+let bundle = URL(fileURLWithPath: CommandLine.arguments[1]).resolvingSymlinksInPath().path
+for file in CommandLine.arguments.dropFirst(2) {
+    let apps = NSWorkspace.shared.urlsForApplications(toOpen: URL(fileURLWithPath: file))
+    guard apps.contains(where: { $0.resolvingSymlinksInPath().path == bundle }) else {
+        fatalError("Missing test bundle in Open With for \(file)")
+    }
+}`)
+		if output, err := check.CombinedOutput(); err != nil {
+			t.Fatalf("query macOS document handlers: %v: %s", err, output)
+		}
+
 	}
 	if runtime.GOOS == "linux" {
 		listing, err := exec.Command("dpkg-deb", "--contents", destination).CombinedOutput()

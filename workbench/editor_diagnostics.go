@@ -1,10 +1,9 @@
 package workbench
 
 import (
-	"math"
 	"path"
-	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
 
 	"github.com/onix-engine/onix/ecs"
@@ -46,6 +45,7 @@ type pencodeDiagnosticPaintKey struct {
 	layout                   pencodeGutterLayoutKey
 	revision                 uint64
 	stack                    scene.UIStackIndex
+	labelRevision            uint64
 	colors                   [len(pencodeProblemSeverities)]graphics.ColorRGBA
 	color                    graphics.ColorRGBA
 	x, y, width, height      float32
@@ -53,12 +53,21 @@ type pencodeDiagnosticPaintKey struct {
 }
 
 func (paint *pencodeDiagnosticPaint) syncRanges(model *workspaceModel, file *openFile) {
-	if paint.file != file || paint.content != file.snapshot() || paint.revision != model.bottom.diagnosticRevision {
+	var source piecetree.Snapshot
+	if file != nil {
+		source = file.snapshot()
+	}
+	if paint.file != file || paint.content != source || paint.revision != model.bottom.diagnosticRevision {
+		paint.file, paint.content, paint.revision = file, source, model.bottom.diagnosticRevision
 		clear(paint.ranges)
 		paint.ranges = paint.ranges[:0]
 		paint.unused = paint.unused[:0]
 		paint.unusedKey = pencodeOverlayKey{}
-		filename := path.Clean(filepath.ToSlash(filepath.Join(model.projectPath, filepath.FromSlash(file.Path))))
+		if file == nil {
+			paint.unusedSpans = nil
+			return
+		}
+		filename := path.Clean(editorFilePath(model.projectPath, file.Path))
 		for key, diagnostics := range model.bottom.diagnostics {
 			// Workspace diagnostics can arrive before the file has an LSP document.
 			// Compare decoded paths so server URI escaping does not affect identity.
@@ -123,7 +132,6 @@ func (paint *pencodeDiagnosticPaint) syncRanges(model *workspaceModel, file *ope
 			}
 		}
 		paint.unused = merged
-		paint.file, paint.content, paint.revision = file, file.snapshot(), model.bottom.diagnosticRevision
 	}
 }
 
@@ -176,11 +184,15 @@ func fadeUnusedSpans(dst, base []scene.TextSpan2D, unused []pencodeUnusedRange, 
 }
 
 func (paint *pencodeDiagnosticPaint) sync(world *module.Content, model *workspaceModel) {
-	file := model.activeFile()
-	text := world.Mut[scene.Text2D](model.editor.text)
+	editor, file := &model.editor, model.activeFile()
+	text := world.Mut[scene.Text2D](editor.text)
+	editor.syncDiagnosticLayout(world, model, text)
 	visible := model.screen == pencodeWorkspace && !model.settingsOpen && model.textEditorActive() && file != nil &&
 		text != nil && text.Text() == file.snapshot() && model.workbenchTheme != nil
 	if !visible {
+		if file == nil && paint.file != nil {
+			paint.syncRanges(model, nil)
+		}
 		paint.hide(world)
 		return
 	}
@@ -196,7 +208,7 @@ func (paint *pencodeDiagnosticPaint) sync(world *module.Content, model *workspac
 		layout: gutterLayoutKey(text),
 		file:   file, revision: paint.revision, x: transform.Translation.X.Value, y: transform.Translation.Y.Value,
 		width: size.Width, height: size.Height, spacing: text.LetterSpacing, lineHeight: text.LineHeight,
-		ink: text.InkOffsetY, stack: stack, colors: model.workbenchTheme.diagnosticColors,
+		ink: text.InkOffsetY, stack: stack, colors: model.workbenchTheme.diagnosticColors, labelRevision: editor.diagnosticLayout.lines.Revision,
 	}
 	if paint.key == key {
 		return
@@ -231,7 +243,7 @@ func (paint *pencodeDiagnosticPaint) sync(world *module.Content, model *workspac
 	world.SetIfChanged(paint.root, scene.ClipRect2D{Width: size.Width, Height: size.Height})
 	world.SetIfChanged(paint.root, size)
 	quadCount, labelCount, waveCount := 0, 0, 0
-	first := max(0, int(math.Floor(float64(-key.y/text.LineHeight))))
+	first := editorFirstLineAfter(text, count, -key.y)
 	for line := first; line < count; line++ {
 		start, end, rect, _ := scene.TextLineRange2D(text, line)
 		y := key.y + rect.Y
@@ -273,8 +285,27 @@ func (paint *pencodeDiagnosticPaint) sync(world *module.Content, model *workspac
 			background := color
 			background.A *= .10
 			paint.quad(world, &quadCount, stack-1, 0, y, size.Width, rect.Height, 0, background)
-			paint.label(world, &labelCount, stack+1, key.x+rect.X+rect.Width+float32(text.FontSize)*2, y, diagnostic.message, text, color)
 		}
+	}
+	layout := &editor.diagnosticLayout
+	firstLabel := sort.Search(len(layout.labels), func(i int) bool {
+		label := layout.labels[i]
+		return key.y+label.y+label.height > 0
+	})
+	for _, label := range layout.labels[firstLabel:] {
+		y := key.y + label.y
+		if y >= size.Height {
+			break
+		}
+		if label.wrap == scene.TextWrapNone {
+			label.x += key.x - layout.key.x
+		}
+		diagnostic := paint.ranges[label.diagnostic]
+		entity := pencodeDiagnosticEntity(paint, world, &paint.labels, &labelCount, stack+1, scene.NewText2D(""))
+		world.SetIfChanged(entity, scene.UITransformFromXY(label.x, y))
+		value := world.Mut[scene.Text2D](entity)
+		setDiagnosticText(value, text, diagnostic.message, label.width, label.wrap)
+		value.Color = key.colors[diagnostic.severity]
 	}
 	for _, entity := range paint.quads[quadCount:] {
 		world.SetIfChanged(entity, scene.Visibility{})
@@ -335,15 +366,6 @@ func (paint *pencodeDiagnosticPaint) quad(world *module.Content, used *int, stac
 	sprite := scene.NewSprite2D()
 	sprite.Width, sprite.Height, sprite.Shape = width, height, scene.RoundedRectShape2D(color, 0)
 	world.SetIfChanged(entity, sprite)
-}
-
-func (paint *pencodeDiagnosticPaint) label(world *module.Content, used *int, stack scene.UIStackIndex, x, y float32, message string, source *scene.Text2D, color graphics.ColorRGBA) {
-	entity := pencodeDiagnosticEntity(paint, world, &paint.labels, used, stack, scene.NewText2D(""))
-	world.SetIfChanged(entity, scene.UITransformFromXY(x, y))
-	text := world.Mut[scene.Text2D](entity)
-	text.Value, text.Font, text.FontSize, text.DPI = message, source.Font, source.FontSize, source.DPI
-	text.LineHeight, text.InkOffsetY, text.LetterSpacing = source.LineHeight, source.InkOffsetY, source.LetterSpacing
-	text.WrapMode, text.Color = scene.TextWrapNone, color
 }
 
 func (paint *pencodeDiagnosticPaint) wave(world *module.Content, used *int, stack scene.UIStackIndex, x, y, width, u, maxU float32, color graphics.ColorRGBA) {

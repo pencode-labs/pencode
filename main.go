@@ -141,4 +141,9 @@ func main() {
 	if err := application.native.Run(); err != nil {
 		panic(err)
 	}
+	if application.updateStage != "" {
+		if err := updater.Launch(application.updateStage); err != nil {
+			fmt.Fprintln(os.Stderr, "启动更新失败：", err)
+		}
+	}
 }

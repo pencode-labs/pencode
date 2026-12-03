@@ -43,7 +43,7 @@ Pencode 将代码编辑、语言工具、终端、Git 和原生进程扩展整�
 | 代码编辑 | 临时文本标签（Ctrl+N，macOS 为 ⌘N）、撤销／重做、查找替换、快速打开、软换行和 piece tree 文本缓冲 |
 | 语言工具 | 增量语法高亮，以及 LSP 补全、诊断、导航、重命名、格式化和代码操作，具体取决于语言服务器能力 |
 | 内置终端 | 多 shell 会话，Linux/macOS PTY、Windows ConPTY，Unicode、真彩色和滚屏历史 |
-| 调试 | Go、PHP、Python、Dart、C#、C、C++、Objective-C、Objective-C++、Rust、Zig 和 Swift 的 DAP 启动器，支持本地与 SSH 工作区的断点、单步、调用栈、变量和表达式求值 |
+| 调试 | 支持 Go、PHP、Python、Dart、C#、C、C++、Objective-C、Objective-C++、Rust、Zig、Swift 和 Bash，可在 Firefox 中调试 JavaScript 和 TypeScript，也可附加到 Ruby 的 rdbg 进程。本地与 SSH 工作区均支持断点、单步、调用栈、变量和表达式求值 |
 | 本地历史 | 在文件树中右键文件或文件夹，选择“查看本地历史”。在 Source Control 中单击一个版本可与当前文件对比，包括尚未保存的编辑。右键选择“恢复此版本”可还原文件。外部工具直接改写文件时不会生成版本。默认记录在 pencode 中保存且不超过 256 KiB 的文件，同一来源在 10 秒内连续保存会合并，每个文件最多保留最近 50 个版本。移动文件或文件夹时，已有历史随之迁移。可在工作区主机的 `settings.json` 中设置 `workbench.localHistory.enabled`、`maxFileSize`（KiB）、`maxFileEntries`、`mergeWindow`（秒）和 `exclude`。这五项都使用 `workbench.localHistory.` 前缀，例如 `"workbench.localHistory.exclude": {"**/dist/**": true}`。 |
 | Git | 暂存、提交、分支与历史视图、文件比较和三方合并编辑器 |
 | 远程开发 | 使用系统 OpenSSH 或带 token 的 WebSocket 直连工作区，文件操作、终端、语言服务器和扩展在工作区所在设备运行 |
@@ -107,7 +107,7 @@ make run
 
 运行 `make release VERSION=v0.1.0` 构建当前主机平台的原生安装包（版本默认 `dev`，可用 `DIST_DIR` 指定输出目录）。构建复用 Onix 的 release 流程，将模块执行计划和资源编译为 `catalog.bin` 与 `.dat` 包，再使用 `onix_release` 编译程序。Windows 输出 `dist/pencode-<版本>-windows-<架构>.exe`，macOS 输出 `dist/pencode-<版本>-darwin-<架构>.pkg`，Linux 输出 `dist/pencode-<版本>-linux-<架构>.deb`，每个安装包附带 `.sha256` 校验文件。Windows 使用 Inno Setup 7（可用 `ISCC` 指定编译器），显示安装目录选择页，默认安装到 `%LOCALAPPDATA%\Programs\Pencode`，并注册快捷方式、卸载程序及支持的文本和源码文件的“打开方式”。文件关联仅注册到当前用户，卸载时自动清理，保留原有默认应用。macOS 使用 `productbuild` 将 `Pencode.app` 安装到 `/Applications`。Debian/Ubuntu 使用 `dpkg-deb`，安装到 `/opt/pencode`，提供 `pencode` 命令和应用菜单入口。桌面程序的可执行文件名为 `Pencode`（Windows 为 `Pencode.exe`）。所有安装包包含许可证、图标声明及中英文 README。扩展需另行安装；安装包不包含离线 SSH 服务端程序。
 
-可使用 `pencode [--] <文件或目录> ...` 打开本地文件或文件夹。单文件以父目录作为工作区，直接打开为固定的可编辑标签页；同一目录的多个文件共用工作区。本地路径不能与远程连接参数同时使用。也可以将文件或文件夹拖到启动页或编辑器中打开，重复打开会保留标签页中的未保存内容；在远程会话中拖入本地文件会另开本地窗口。原生安装包会将 Pencode 注册到 Windows、macOS、Linux 的“打开方式”中，并保留现有默认应用。macOS 支持 Finder 在首次启动和程序已运行时发送的文档打开事件。
+可使用 `pencode [--] <文件或目录> ...` 打开本地文件或文件夹。文件以固定标签页在当前项目中打开，包括项目目录外的文件。未打开项目时，窗口只显示文件标签页。本地路径不能与远程连接参数同时使用。也可以将文件或文件夹拖到启动页或编辑器中打开，重复打开会保留标签页中的未保存内容；在远程会话中拖入本地文件会另开本地窗口。原生安装包会将 Pencode 注册到 Windows、macOS、Linux 的“打开方式”中，并保留现有默认应用。macOS 支持 Finder 在首次启动和程序已运行时发送的文档打开事件。
 
 推送 `v*` tag 会触发[发布工作流](.github/workflows/release.yml)，分别构建 Linux、Windows、macOS 的 amd64 和 arm64 版本，校验后将六个原生安装包、六个独立服务端程序、浏览器 WASM ZIP 及 `SHA256SUMS` 上传到 GitHub Release。服务端附件名为 `pencode-server-<版本>-<系统>-<架构>`（Windows 附带 `.exe`），使用 `CGO_ENABLED=0` 编译，可单独下载并部署到远程主机。工作流固定使用兼容的 Onix 提交，可通过仓库的 Actions 变量 `ONIX_REF` 覆盖。推送到 `main` 或手动构建分支时，也会生成可下载的构建产物。构建依赖 Onix 文档列出的原生开发库；Windows 使用 MinGW-w64（LLVM MinGW 支持 arm64）。macOS 应用使用临时签名，尚未配置 Developer ID 签名和公证。
 
@@ -115,7 +115,7 @@ make run
 
 安装 `brotli` 和当前主机的编译依赖后，运行 `make release-wasm VERSION=v0.1.0` 构建浏览器版本。GitHub Actions 发布工作流使用同一命令，并发布 `pencode-<版本>-web-wasm.zip`。ZIP 和 SHA-256 文件默认输出到 `dist/`。ZIP 包含 `index.html`、配套的 Go 运行时、WASM、Onix 资源和 Noto Sans Mono CJK SC 字体及其许可证。解包后通过 HTTP 或 HTTPS 托管整个目录，并为 `.wasm` 使用 `application/wasm`。浏览器从同一站点加载字体，无需字体授权或访问外网。本地预览可运行 `python3 -m http.server 8000 --bind 127.0.0.1 --directory dist/web`，再访问 `http://127.0.0.1:8000/`。
 
-设置 → 关于通过一个按钮完成更新操作：初始显示“检查更新”，发现新版本后变为“下载更新”，下载并校验完成后变为“安装并重启”。程序读取 GitHub tag 对应的 Release，按本机系统与架构选择原生安装包，校验 SHA-256 后暂存到临时目录。重启沿用未保存文件确认流程；编辑器退出后，由辅助进程运行系统安装程序并重新启动 Pencode，取消安装或安装失败时也会尝试启动已安装的编辑器。Windows 更新沿用原安装路径；macOS 打开 Installer；Debian/Ubuntu 通过 `pkexec` 与 `apt-get` 请求系统授权安装。软件注册和卸载信息由原生安装程序维护。正式版跳过预发行版。更新检测要求安装目录中包含 `pencode-version`；现有压缩包发行版需手动安装一次新版安装包以切换更新流程。
+设置 → 关于通过一个按钮完成更新操作：初始显示“检查更新”，发现新版本后变为“下载更新”，下载时显示进度条、百分比和已下载大小；服务器未提供总大小时仅显示已下载大小。校验通过后，点击“立即安装”启动安装流程。程序读取 GitHub tag 对应的 Release，按本机系统与架构选择原生安装包，校验 SHA-256 后暂存到临时目录。更新时，各窗口会先提示保存未保存的文件。编辑器退出后，由辅助进程运行系统安装程序并重新启动 Pencode，取消安装或安装失败时也会尝试启动已安装的编辑器。Windows 更新沿用原安装路径；macOS 打开 Installer；Debian/Ubuntu 通过 `pkexec` 与 `apt-get` 请求系统授权安装。软件注册和卸载信息由原生安装程序维护。正式版跳过预发行版。更新检测要求安装目录中包含 `pencode-version`；现有压缩包发行版需手动安装一次新版安装包以切换更新流程。
 
 WebSocket 直连时，先在远端启动服务：
 
@@ -125,7 +125,7 @@ pencode-server --listen 0.0.0.0:8080 --token 'your-secret-token'
 
 然后在「远程管理 → 添加」选择「WebSocket 直连」，填写 `ws://服务器地址:8080/ws` 和相同的 token（显示名称可选）。保存后从连接菜单连接，再选择远程项目目录。客户端也支持通过 TLS 反向代理提供的 `wss://` 地址。
 
-桌面端使用 AES-256-GCM 加密保存的 WebSocket 和 TCP 令牌。每个用户的密钥单独保存在用户配置目录的 `pencode/credentials/` 中。加密覆盖连接配置、最近项目、窗口恢复和桌面监听令牌。Pencode 读取旧记录时会迁移其中的明文令牌。
+桌面端使用 AES-256-GCM 加密保存的 WebSocket 和 TCP 令牌。每个用户的密钥单独保存在用户配置目录的 `pencode/credentials/` 中。加密覆盖连接配置、最近项目、窗口恢复和桌面监听令牌。旧连接配置中的明文令牌需要在连接设置中重新输入。原先使用明文令牌的桌面监听器需要重新启用，并将新令牌复制到客户端。
 
 `--listen` 模式必须指定非空 token。桌面端通过 HTTP `Authorization: Bearer` 请求头提交。浏览器版需要支持浏览器认证的新版 `pencode-server`，由它通过 WebSocket 子协议校验令牌，并支持跨源连接。使用反向代理时需转发 WebSocket Upgrade 和 `Sec-WebSocket-Protocol` 请求头。通过 HTTPS 打开编辑器时，请连接 `wss://` 地址。省略 `--listen` 时，服务端使用标准输入输出。
 
@@ -187,7 +187,7 @@ GUI 管理交互文本缓冲、撤销历史、布局与渲染；服务端管理�
 仓库包含以下扩展，各扩展目录提供对应许可证和构建说明：
 
 - [Docker 管理器](https://github.com/pencode-labs/docker)：从右上角管理容器列表，启动、停止、重启容器并查看自动刷新的日志。
-- [Office Viewer](extensions/office-viewer/README.md)：TypeScript 插件，本地只读预览 Word `.docx`、Excel `.xlsx` 和 PowerPoint `.pptx`。
+- [Office Viewer](extensions/office-viewer/README.md)：TypeScript 插件，本地只读预览 Word `.docx`、Excel `.xlsx`、CSV `.csv` 和 PowerPoint `.pptx`。
 - [Markdown 预览](https://github.com/pencode-labs/markdown-preview)：只读预览，支持与宿主源码编辑器双栏显示。
 - [Material 文件图标](https://github.com/pencode-labs/material-icons)：文件图标主题。
 - [扩展 UI](https://github.com/pencode-labs/ui-demo)：工作台按钮、弹窗、菜单、浮窗与面板。
@@ -198,7 +198,7 @@ GUI 管理交互文本缓冲、撤销历史、布局与渲染；服务端管理�
 (cd extensions/docker && go build -o bin/docker .)
 ```
 
-当前扩展协议为 peb v20（CS v26），旧扩展需要使用当前 SDK 重新构建。
+当前扩展协议为 peb v20（CS v28），旧扩展需要使用当前 SDK 重新构建。
 
 JavaScript 入口按 `.js`、`.mjs`、`.cjs` 后缀识别，自动使用工作区主机 PATH 中的 Node.js，没有时使用 Bun。运行时不调用包管理器；TS 需要先编译并打包依赖。参见 [TS SDK](peb/ts/README.md)。`make install-extensions` 使用 npm（没有时使用 Bun）按锁文件安装构建依赖、运行 build，并安装输出目录、资源和 package.json；`.js` 的 ESM/CJS 类型随 package.json 保留，各平台入口不添加 `.exe`。
 

@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"unicode/utf8"
+
+	"github.com/onix-engine/onix/text/piecetree"
 )
 
 const MaxMessage = 32 << 20
@@ -118,33 +120,49 @@ func (r *Reader) Read() ([]byte, error) {
 }
 
 type Writer struct {
+	stream *bufio.Writer
 	Target io.Writer
 	header [64]byte
 }
 
 func (w *Writer) Write(data []byte) error {
-	if len(data) == 0 || len(data) > MaxMessage {
+	if err := w.writeHeader(len(data)); err != nil {
+		return err
+	}
+	_, err := (frameWriter{w.Target}).Write(data)
+	return err
+}
+
+func (w *Writer) writeHeader(size int) error {
+	if size <= 0 || size > MaxMessage {
 		return errors.New("lsp: invalid message size")
 	}
 	h := append(w.header[:0], "Content-Length: "...)
-	h = strconv.AppendInt(h, int64(len(data)), 10)
+	h = strconv.AppendInt(h, int64(size), 10)
 	h = append(h, "\r\n\r\n"...)
-	for _, part := range [][]byte{h, data} {
-		for len(part) != 0 {
-			n, err := w.Target.Write(part)
-			if n < 0 || n > len(part) {
-				return io.ErrShortWrite
-			}
-			part = part[n:]
-			if err != nil {
-				return err
-			}
-			if n == 0 {
-				return io.ErrShortWrite
-			}
+	_, err := (frameWriter{w.Target}).Write(h)
+	return err
+}
+
+// Frame headers and buffered document bodies both support partial stream writes.
+type frameWriter struct{ target io.Writer }
+
+func (w frameWriter) Write(data []byte) (int, error) {
+	written := 0
+	for written < len(data) {
+		n, err := w.target.Write(data[written:])
+		if n < 0 || n > len(data)-written {
+			return written, io.ErrShortWrite
+		}
+		written += n
+		if err != nil {
+			return written, err
+		}
+		if n == 0 {
+			return written, io.ErrShortWrite
 		}
 	}
-	return nil
+	return written, nil
 }
 
 type Handler func(context.Context, string, json.RawMessage) (any, error)
@@ -153,8 +171,11 @@ type response struct {
 	data json.RawMessage
 }
 type outbound struct {
-	data *bytes.Buffer
-	ack  chan struct{}
+	data             *bytes.Buffer
+	ack              chan struct{}
+	source           piecetree.Snapshot
+	suffix           string
+	start, end, size int
 }
 type inbound struct {
 	ctx     context.Context
@@ -476,7 +497,7 @@ func (c *Conn) write(output io.Writer) {
 			return
 		case packet := <-c.outgoing:
 			if packet.data != nil {
-				err := w.Write(packet.data.Bytes())
+				err := w.writePacket(packet)
 				releaseMessage(packet.data)
 				if err != nil {
 					c.fail(err)

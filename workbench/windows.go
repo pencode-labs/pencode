@@ -48,13 +48,6 @@ func (s *Session) ConfigureWindows(id string, restore bool) ([]string, error) {
 	}
 	s.window = &pencodeWindow{store: store, seed: maphash.MakeSeed()}
 	if store.Restored {
-		if profile := store.Value.Profile; profile != profile.WithoutTokens() {
-			if err := store.Save(&store.Value); err != nil {
-				store.Release()
-				s.window = nil
-				return nil, err
-			}
-		}
 		s.window.restore = &store.Value
 	}
 	return others, nil

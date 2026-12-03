@@ -38,14 +38,9 @@ type Settings struct {
 
 func (s Settings) listeners() [2]ListenerSettings { return [2]ListenerSettings{s.WebSocket, s.TCP} }
 
-type savedSettings struct {
-	Token string `json:"token,omitempty"`
-	Settings
-}
-
 type storedSettings struct {
 	EncryptedToken string `json:"tokenEncrypted,omitempty"`
-	savedSettings
+	Settings
 }
 
 const tokenPurpose = "pencode desktop listener"
@@ -68,19 +63,20 @@ type Controller struct {
 	problems  [2]error
 	runs      [2]*listenerRun
 	path      string
-	config    savedSettings
+	token     string
 	workers   sync.WaitGroup
+	settings  Settings
 }
 
 func Open(directory string) *Controller {
 	c := &Controller{
 		path: filepath.Join(directory, "remote-listeners.json"),
-		config: savedSettings{Settings: Settings{
+		settings: Settings{
 			WebSocket: ListenerSettings{Port: 8080},
 			TCP:       ListenerSettings{Port: 8081},
-		}},
+		},
 	}
-	stored := storedSettings{savedSettings: c.config}
+	stored := storedSettings{Settings: c.settings}
 	data, err := os.ReadFile(c.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return c
@@ -88,26 +84,22 @@ func Open(directory string) *Controller {
 	if err == nil {
 		err = json.Unmarshal(data, &stored)
 	}
-	config := stored.savedSettings
-	legacy := config.Token != "" && stored.EncryptedToken == ""
-	if err == nil && stored.EncryptedToken != "" {
-		config.Token, err = secrets.OpenDesktop(stored.EncryptedToken, tokenPurpose)
+	var token string
+	if err == nil {
+		token, err = secrets.OpenDesktop(stored.EncryptedToken, tokenPurpose)
 	}
 	if err == nil {
-		err = config.Settings.validate()
+		err = stored.Settings.validate()
 	}
-	if err == nil && (config.Token != "" || config.WebSocket.Enabled || config.TCP.Enabled) {
-		err = remote.ValidateToken(config.Token)
+	if err == nil && (token != "" || stored.WebSocket.Enabled || stored.TCP.Enabled) {
+		err = remote.ValidateToken(token)
 	}
 	if err != nil {
 		c.loadError = err
 		return c
 	}
-	c.config = config
-	if legacy {
-		c.loadError = save(c.path, config)
-	}
-	for kind, setting := range config.listeners() {
+	c.settings, c.token = stored.Settings, token
+	for kind, setting := range c.settings.listeners() {
 		if setting.Enabled {
 			listener, err := bind(kind, setting.Port)
 			c.problems[kind] = err
@@ -119,8 +111,8 @@ func Open(directory string) *Controller {
 	return c
 }
 
-func (c *Controller) Settings() Settings { return c.config.Settings }
-func (c *Controller) Token() string      { return c.config.Token }
+func (c *Controller) Settings() Settings { return c.settings }
+func (c *Controller) Token() string      { return c.token }
 func (c *Controller) LoadError() error   { return c.loadError }
 
 func (c *Controller) Status(kind int) (bool, error) {
@@ -159,8 +151,8 @@ func (c *Controller) Apply(settings Settings) error {
 	if err := settings.validate(); err != nil {
 		return err
 	}
-	current, next := c.config.listeners(), settings.listeners()
-	retry := settings == c.config.Settings
+	current, next := c.settings.listeners(), settings.listeners()
+	retry := settings == c.settings
 	var pending [2]net.Listener
 	defer func() {
 		for _, listener := range pending {
@@ -183,16 +175,16 @@ func (c *Controller) Apply(settings Settings) error {
 		}
 		pending[kind] = listener
 	}
-	config := savedSettings{Settings: settings, Token: c.config.Token}
-	if config.Token == "" && (settings.WebSocket.Enabled || settings.TCP.Enabled) {
-		config.Token = rand.Text()
+	token := c.token
+	if token == "" && (settings.WebSocket.Enabled || settings.TCP.Enabled) {
+		token = rand.Text()
 	}
-	if config != c.config || c.loadError != nil {
-		if err := save(c.path, config); err != nil {
+	if settings != c.settings || token != c.token || c.loadError != nil {
+		if err := save(c.path, settings, token); err != nil {
 			return err
 		}
 	}
-	c.config, c.loadError = config, nil
+	c.settings, c.token, c.loadError = settings, token, nil
 	for kind, setting := range next {
 		if setting.Enabled && pending[kind] == nil {
 			continue
@@ -212,7 +204,7 @@ func (c *Controller) Apply(settings Settings) error {
 func (c *Controller) serve(kind int, listener net.Listener) *listenerRun {
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &listenerRun{listener: listener, cancel: cancel, done: make(chan struct{})}
-	token := c.config.Token
+	token := c.token
 	c.workers.Go(func() {
 		defer close(r.done)
 		serve := server.ServeWebSocket
@@ -234,13 +226,12 @@ func (c *Controller) Close() {
 	c.workers.Wait()
 }
 
-func save(path string, config savedSettings) error {
-	token, err := secrets.SealDesktop(config.Token, tokenPurpose)
+func save(path string, settings Settings, token string) error {
+	encrypted, err := secrets.SealDesktop(token, tokenPurpose)
 	if err != nil {
 		return err
 	}
-	config.Token = ""
-	data, err := json.MarshalIndent(storedSettings{EncryptedToken: token, savedSettings: config}, "", "  ")
+	data, err := json.MarshalIndent(storedSettings{EncryptedToken: encrypted, Settings: settings}, "", "  ")
 	if err != nil {
 		return err
 	}

@@ -111,9 +111,13 @@ func (model *workspaceModel) renderFileContext(view *htmlui.View) {
 		view.Text("file-context-open-label", label)
 		view.Text("file-context-history-label", model.tr("查看本地历史"))
 		view.Text("file-context-reveal-label", model.tr(fileManagerLabel(runtime.GOOS)))
+		model.ensureSettings()
 		for i, ref := range pencodeFileContextRefs {
-			model.ensureSettings()
-			view.Text(pencodeFileContextHints[i].ref, model.settings.Bindings[pencodeFileContextRefs[i]].label(runtime.GOOS))
+			hint := ""
+			if binding := model.settings.Bindings[ref]; binding.Key != 0 {
+				hint = binding.label(runtime.GOOS)
+			}
+			view.Text(pencodeFileContextHints[i].ref, hint)
 			view.Event(ref, htmlui.EventClick)
 			class := ""
 			if i == c.index {
@@ -371,6 +375,13 @@ func (model *workspaceModel) handleFileContextKeys(world *module.Content, state 
 			model.handleFileContextEvent(world, ref, "")
 			return true
 		}
+	}
+	if model.commandMatches("new-untitled", state, goos) {
+		project := c.project
+		*c = pencodeFileContext{}
+		model.activateProject(project)
+		model.runShortcut(world, pencodeShortcutNewUntitled)
+		return true
 	}
 	switch {
 	case model.uiKey(state, input.KeyDown):

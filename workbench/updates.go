@@ -2,7 +2,9 @@ package workbench
 
 import (
 	"context"
+	"fmt"
 	"os"
+	"strconv"
 	"time"
 
 	htmlui "github.com/onix-engine/onix/ui/html"
@@ -15,15 +17,22 @@ type pencodeUpdateResult struct {
 	stage   string
 }
 
+type updateProgress struct {
+	done, total int64
+}
+
 type pencodeUpdates struct {
 	cancel     context.CancelFunc
 	results    chan pencodeUpdateResult
+	progress   chan updateProgress
 	release    updater.Release
 	root       string
 	executable string
 	version    string
 	message    string
 	stage      string
+	percent    string
+	fillStyle  string
 	busy       bool
 	requested  bool
 	approved   bool
@@ -56,12 +65,7 @@ func (m *workspaceModel) handleUpdateEvent(ref string) bool {
 		return true
 	}
 	if u.stage != "" {
-		if m.app != nil {
-			u.requested = true
-			if m.requestWindowClose() {
-				m.app.RequestClose()
-			}
-		}
+		m.requestUpdateInstall()
 		return true
 	}
 	if u.root == "" {
@@ -74,11 +78,12 @@ func (m *workspaceModel) handleUpdateEvent(ref string) bool {
 	u.message = m.tr("正在检查 GitHub 发布页…")
 	if !check {
 		u.message = m.tr("正在下载并校验更新包…")
+		u.progress = make(chan updateProgress, 1)
 	}
 	u.results = make(chan pencodeUpdateResult, 1)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	u.cancel = cancel
-	results, wake := u.results, m.backgroundWake()
+	results, progress, wake := u.results, u.progress, m.backgroundWake()
 	root, executable, version, release := u.root, u.executable, u.version, u.release
 	go func() {
 		defer cancel()
@@ -88,7 +93,17 @@ func (m *workspaceModel) handleUpdateEvent(ref string) bool {
 			r.release, r.err = c.Check(ctx, version)
 		} else {
 			r.release = release
-			r.stage, r.err = c.Stage(ctx, root, executable, release)
+			r.stage, r.err = c.Stage(ctx, root, executable, release, func(done, total int64) {
+				// Only the latest sample matters if the window is idle or minimized.
+				select {
+				case <-progress:
+				default:
+				}
+				progress <- updateProgress{done, total}
+				if wake != nil {
+					wake()
+				}
+			})
 		}
 		if ctx.Err() != nil {
 			if r.stage != "" {
@@ -114,7 +129,8 @@ func (m *workspaceModel) pollUpdates() bool {
 	u := m.session.updates
 	select {
 	case r := <-u.results:
-		u.busy, u.results = false, nil
+		u.busy, u.results, u.progress, u.cancel = false, nil, nil, nil
+		u.percent, u.fillStyle = "", ""
 		if r.err != nil {
 			u.message = m.tr("更新失败：") + r.err.Error()
 			return true
@@ -122,13 +138,28 @@ func (m *workspaceModel) pollUpdates() bool {
 		u.release, u.stage = r.release, r.stage
 		switch {
 		case r.stage != "":
-			u.message = m.tr("安装包已校验，安装并重启将打开系统安装程序")
+			u.message = m.tr("安装包已校验，安装完成后将自动重启 Pencode。")
 		case r.release.Tag != "":
 			u.message = m.tr("发现新版本：") + r.release.Tag
 		default:
 			u.message = m.tr("当前已是最新可用版本")
 		}
 		return true
+	default:
+	}
+	select {
+	case p := <-u.progress:
+		done := storageBytes(uint64(p.done))
+		if p.total > 0 {
+			percent := int(min(100, p.done*100/p.total))
+			u.percent = strconv.Itoa(percent)
+			u.fillStyle = paneSizeStyle(u.fillStyle, "width:", percent, "%")
+			u.message = u.percent + "% · " + done + " / " + storageBytes(uint64(p.total))
+		} else {
+			u.percent, u.fillStyle = "", ""
+			u.message = fmt.Sprintf(m.tr("已下载 %s"), done)
+		}
+		return m.settingsOpen && m.settingsAbout
 	default:
 		return false
 	}
@@ -157,10 +188,15 @@ func (m *workspaceModel) renderUpdates(v *htmlui.View) {
 	v.Text("update-version", u.version)
 	v.Text("update-status", u.message)
 	v.Attr("update-status", "title", u.message)
+	setPanelVisible(v, "update-progress", u.percent != "")
+	if u.percent != "" {
+		v.Attr("update-progress", "aria-valuenow", u.percent)
+		v.Attr("update-progress-fill", "style", u.fillStyle)
+	}
 	label := "检查更新"
 	switch {
 	case u.stage != "":
-		label = "安装并重启"
+		label = "立即安装"
 	case u.release.URL != "":
 		if u.busy {
 			label = "正在下载…"
@@ -178,27 +214,59 @@ func (m *workspaceModel) renderUpdates(v *htmlui.View) {
 	}
 }
 
-// FinishUpdate is called after the UI and backend have released their resources.
-func (s *Session) FinishUpdate() error {
+func (m *workspaceModel) requestUpdateInstall() {
+	if m.app == nil {
+		return
+	}
+	u := m.session.updates
+	u.requested = true
+	if m.requestWindowClose() {
+		m.app.RequestClose()
+	} else if m.closing.action != pencodeCloseWindow && m.fileClose.action != pencodeCloseWindow && m.customClose.action != pencodeCloseWindow {
+		u.requested = false
+	}
+}
+
+// ContinueUpdate passes the verified installer through each remaining window's
+// normal close flow. Cancelling leaves the package available for another click.
+func (s *Session) ContinueUpdate(stage string) bool {
+	if s.active == nil {
+		return false
+	}
+	m := s.active.model
+	if old := s.FinishUpdate(); old != "" {
+		_ = os.RemoveAll(old)
+	}
+	s.initUpdates()
+	u := s.updates
+	u.stage = stage
+	u.message = m.tr("安装包已校验，安装完成后将自动重启 Pencode。")
+	m.requestUpdateInstall()
+	markPencodeRootDirtyByModel(m.fontResources, m)
+	return true
+}
+
+// FinishUpdate returns ownership of an approved installer to the desktop app.
+func (s *Session) FinishUpdate() string {
 	u := s.updates
 	if u == nil {
-		return nil
+		return ""
 	}
+	s.updates = nil
 	if u.cancel != nil {
 		u.cancel()
 	}
 	if u.busy {
 		r := <-u.results
-		u.busy = false
 		if r.stage != "" {
 			_ = os.RemoveAll(r.stage)
 		}
 	}
 	if u.approved {
-		return updater.Launch(u.stage)
+		return u.stage
 	}
 	if u.stage != "" {
 		_ = os.RemoveAll(u.stage)
 	}
-	return nil
+	return ""
 }

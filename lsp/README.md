@@ -4,7 +4,7 @@
 
 ## 内置语言服务器
 
-在「设置 → 语言服务器」选择语言即可查看候选服务器、工作区主机检测到的路径及安装状态。Pencode 按用户设置的可执行文件路径、托管副本、系统 PATH 的顺序查找工具。托管副本可在设置中安装、更新和卸载；安装所需的包管理器显示在候选项中。每种语言只运行选中的服务，支持 semantic tokens 的服务会自动为打开的文件提供语义高亮。远程项目的检测、安装、设置和进程均属于相应的工作区主机。
+在「设置 → 语言服务器」选择语言即可查看候选服务器、工作区主机检测到的路径及安装状态。Pencode 按用户设置的可执行文件路径、托管副本、系统 PATH 的顺序查找工具。打开对应文件时会自动启动检测到的服务器。列表可安装和卸载托管副本。随系统或 SDK 提供的服务器可按安装提示在工作区主机上配置。远程项目的检测、安装、设置和进程均属于相应的工作区主机。
 
 | 语言 | 服务器 | 安装方式 |
 | --- | --- | --- |
@@ -12,7 +12,7 @@
 | Swift | SourceKit-LSP | 使用 Swift 工具链附带的 `sourcekit-lsp`，可直接打开包含 `Package.swift` 的项目。 [SourceKit-LSP](https://github.com/swiftlang/sourcekit-lsp) |
 | Dart | Dart Analysis Server | 将 Dart SDK 的 `dart` 加入 PATH，打开 `.dart` 文件即启动 `dart language-server`。 [Dart LSP 文档](https://github.com/dart-lang/sdk/blob/main/pkg/analysis_server/tool/lsp_spec/README.md) |
 | C# | csharp-ls | 在设置中通过 .NET SDK 安装托管副本，或使用 PATH 上的 `csharp-ls`。csharp-ls 0.29 使用 .NET 11。 [csharp-ls 0.29 项目配置](https://github.com/razzmatazz/csharp-language-server/blob/0.29.0/src/CSharpLanguageServer/CSharpLanguageServer.fsproj) |
-| Rust | rust-analyzer | 执行 `rustup component add rust-analyzer`，或使用独立可执行文件。 |
+| Rust | rust-analyzer | 在设置中安装托管副本，或使用 `rustup component add rust-analyzer` 安装到 Rust 工具链。 |
 | Lua | Lua Language Server | 在工作区主机安装 `lua-language-server`。 |
 | Zig | ZLS | 安装与项目 Zig 工具链匹配的 `zls`。 |
 | Ruby | Ruby LSP | 在项目所用的 Ruby 环境中安装 `ruby-lsp`。 |

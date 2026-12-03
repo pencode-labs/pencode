@@ -640,9 +640,9 @@ publisher.Show(peb.UI{
 
 ## 窗口与项目关闭事件
 
-PEB v18 增加 `Handlers.Lifecycle`，在 action 会话中接收 `WindowClosing`、`ProjectClosing`、`ProjectClosed`；所有扩展界面关闭后仍会收到。事件按 `kind:u32, projectPath:string` 编码，kind 分别为 0、1、2；窗口事件的项目路径为空，项目事件使用绝对路径。返回 `LifecycleReply{Message: "…"}`，编码为 `message:string`。关闭前事件返回非空消息时，宿主汇总所有扩展的消息并要求用户确认；空消息允许继续。用户取消后保留窗口、项目和扩展任务，下次关闭重新检查。
+PEB v18 增加 `Handlers.Lifecycle`，在 action 会话中接收 `WindowClosing`、`ProjectClosing`、`ProjectClosed`；所有扩展界面关闭后仍会收到。事件按 `kind:u32, projectPath:string` 编码，kind 分别为 0、1、2；窗口事件的项目路径为空，项目事件使用绝对路径。返回 `LifecycleReply{Message: "…"}`，编码为 `message:string`。宿主将非空消息写入扩展输出，并自动继续关闭流程。
 
-宿主在确认扩展任务之后继续处理未保存文件。`ProjectClosed` 只在项目实际关闭后发送，其回复不能阻止关闭；扩展可在此释放对应项目的状态。窗口关闭前使用 `WindowClosing` 检查，进程退出由激活上下文取消负责清理。回调与其他 action 请求串行执行，必须及时返回，不应等待用户交互。
+宿主在关闭前的回调结束后检查未保存文件，有更改时提示用户保存。`ProjectClosed` 只在项目实际关闭后发送，其回复不能阻止关闭；扩展可在此释放对应项目的状态。窗口关闭前使用 `WindowClosing` 检查，进程退出由激活上下文取消负责清理。回调与其他 action 请求串行执行，必须及时返回，不应等待用户交互。
 
 ```go
 Lifecycle: func(event peb.LifecycleEvent) (peb.LifecycleReply, error) {

@@ -70,7 +70,7 @@ var pencodeExtraShortcuts = []pencodeCommandBinding{
 	{"terminal-scroll-up", "终端向上翻页", "terminal", "Shift+PageUp"},
 	{"terminal-scroll-down", "终端向下翻页", "terminal", "Shift+PageDown"},
 	{"file-context-open", "打开文件", "files", "Enter"},
-	{"file-context-new-file", "新建文件", "files", "Primary+N"},
+	{"file-context-new-file", "新建文件", "files", ""},
 	{"file-context-new-folder", "新建文件夹", "files", "Primary+Alt+N"},
 	{"file-context-history", "查看本地历史", "files", ""},
 	{"file-context-find", "在此文件夹中查找", "files", "Primary+Shift+F"},
@@ -125,6 +125,10 @@ func resolvePencodeBindings(saved map[string]pencodeKeybinding) map[string]penco
 			bindings[id] = binding
 		}
 	}
+	// Both creation commands are available in the file menu. A shared chord opens a draft.
+	if named := bindings["file-context-new-file"]; named.Key != 0 && samePencodeBinding(named, bindings["new-untitled"], runtime.GOOS) {
+		bindings["file-context-new-file"] = pencodeKeybinding{}
+	}
 	return bindings
 }
 
@@ -159,7 +163,10 @@ func (m *workspaceModel) shortcutConflict(id string, binding pencodeKeybinding, 
 		}
 	}
 	check := func(other, name, otherScope string, b pencodeKeybinding) string {
-		if other != id && pencodeScopesOverlap(scope, otherScope) && b.Key != 0 && samePencodeBinding(binding, b, goos) {
+		if other == id || b.Key == 0 || !samePencodeBinding(binding, b, goos) {
+			return ""
+		}
+		if pencodeScopesOverlap(scope, otherScope) || id == "new-untitled" && otherScope == "files" || other == "new-untitled" && scope == "files" {
 			return name
 		}
 		return ""

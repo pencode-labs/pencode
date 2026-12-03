@@ -114,7 +114,7 @@ func (model *workspaceModel) prepareReferencePreviews(groups map[lsp.URI]int) {
 	}
 	visit := func(root string, files map[string]*openFile) {
 		for _, file := range files {
-			uri := lsp.FileURI(filepath.Join(root, filepath.FromSlash(file.Path)))
+			uri := lsp.FileURI(filepath.FromSlash(editorFilePath(root, file.Path)))
 			if index, exists := groups[uri]; exists && !loaded[index] {
 				lineStarts = panel.referenceGroups[index].setPreviews(file.content(), lineStarts, encoding)
 				loaded[index] = true

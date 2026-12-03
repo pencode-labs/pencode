@@ -697,7 +697,7 @@ func TestDebugTemplateMenuOpensFromButton(t *testing.T) {
 	editorContextClick(t, app, m, state, "debug-add")
 	menu := editorContextBounds(t, m, "debug-template-menu")
 	root := editorContextBounds(t, m, "pencode-root")
-	want := []string{"Go: 当前项目", "Go: 包测试", "Go: 远程附加", "PHP: 当前文件", "PHP: 监听 Xdebug", "Python: 当前文件", "Dart: 当前文件", "C#: 启动程序集", "LLDB: 启动可执行文件", "DAP: 远程附加"}
+	want := []string{"Go: 当前项目", "Go: 包测试", "Go: 远程附加", "PHP: 当前文件", "PHP: 监听 Xdebug", "Python: 当前文件", "Dart: 当前文件", "C#: 启动程序集", "LLDB: 启动可执行文件", "JavaScript / TypeScript: Firefox 网页", "Bash: 当前脚本", "Ruby: 附加 rdbg", "DAP: 远程附加"}
 	if !m.debug.adding || len(m.debugTemplateRows) != len(want)+1 {
 		t.Fatal("button did not open template menu")
 	}

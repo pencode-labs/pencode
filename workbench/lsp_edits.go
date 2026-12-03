@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"github.com/pencode-labs/pencode/client"
 	"path/filepath"
-	"strings"
 
 	"github.com/onix-engine/onix/module"
 	"github.com/pencode-labs/pencode/lsp"
@@ -84,10 +83,14 @@ func (model *workspaceModel) applyLanguageWorkspaceEdit(session *pencodeLanguage
 		}
 		seen[uri] = struct{}{}
 		relative, err := filepath.Rel(session.key.root, filename)
-		if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) || filepath.IsAbs(relative) {
-			return fmt.Errorf("编辑超出语言服务的工作区：%s", uri)
+		if err != nil || !filepath.IsLocal(relative) {
+			relative = filepath.ToSlash(filename)
+			if !filepath.IsAbs(relative) || files[relative] == nil {
+				return fmt.Errorf("编辑超出语言服务的工作区：%s", uri)
+			}
+		} else {
+			relative = filepath.ToSlash(relative)
 		}
-		relative = filepath.ToSlash(relative)
 		if !isTextFile(relative) {
 			return fmt.Errorf("不能修改二进制文件：%s", relative)
 		}
@@ -247,24 +250,24 @@ func (model *workspaceModel) navigateLanguageLocation(world *module.Content, loc
 		model.setActiveStatus(err.Error())
 		return false
 	}
-	var project *pencodeProject
+	project := model.activeProjectState()
 	root := model.projectPath
-	for _, candidate := range model.projects {
-		relative, err := filepath.Rel(candidate.Path, filename)
-		if err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-			project = candidate
-			root = candidate.Path
-			break
+	if project == nil || project.Files[filepath.ToSlash(filename)] == nil {
+		for _, candidate := range model.projects {
+			relative, err := filepath.Rel(candidate.Path, filename)
+			if err == nil && filepath.IsLocal(relative) {
+				project, root = candidate, candidate.Path
+				break
+			}
 		}
 	}
 	if root == "" {
 		return false
 	}
-	relative, err := filepath.Rel(root, filename)
-	if err != nil {
+	relative := externalTabPath(root, filename)
+	if filepath.IsAbs(relative) && (project == nil || project.Files[relative] == nil) {
 		return false
 	}
-	relative = filepath.ToSlash(relative)
 	r := location.Range
 	if selection != nil {
 		r = *selection

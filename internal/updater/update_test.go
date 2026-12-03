@@ -160,11 +160,15 @@ func TestStageVerifiesAndPreservesInstallation(t *testing.T) {
 	defer s.Close()
 	c := Client{HTTP: s.Client()}
 	r := Release{Tag: "v1.1.0", Name: name, URL: s.URL + "/package", Checksums: s.URL + "/sums"}
-	stage, err := c.Stage(context.Background(), root, exe, r)
+	var received, total int64
+	stage, err := c.Stage(context.Background(), root, exe, r, func(done, size int64) { received, total = done, size })
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(stage)
+	if received != int64(len(data)) || total != received {
+		t.Fatalf("download progress = %d/%d, want %d bytes", received, total, len(data))
+	}
 	if b, err := os.ReadFile(filepath.Join(stage, name)); err != nil || string(b) != string(data) {
 		t.Fatalf("installer: %q %v", b, err)
 	}
@@ -176,7 +180,7 @@ func TestStageVerifiesAndPreservesInstallation(t *testing.T) {
 	}
 	for _, failure := range []string{"corrupt", "missing-checksum"} {
 		bad, missingChecksum = failure == "corrupt", failure == "missing-checksum"
-		failedStage, err := c.Stage(context.Background(), root, exe, r)
+		failedStage, err := c.Stage(context.Background(), root, exe, r, nil)
 		if err == nil || !strings.Contains(err.Error(), "SHA-256") {
 			t.Fatal("invalid download accepted", err)
 		}
@@ -189,7 +193,7 @@ func TestStageVerifiesAndPreservesInstallation(t *testing.T) {
 func TestStageRejectsInvalidInstallerPaths(t *testing.T) {
 	for _, name := range []string{"../escape.exe", "/escape.exe", "sub/package.exe", "package.zip", "package.tar.gz"} {
 		c := Client{}
-		if _, err := c.Stage(context.Background(), "root", "root/pencode", Release{Name: name}); err == nil {
+		if _, err := c.Stage(context.Background(), "root", "root/pencode", Release{Name: name}, nil); err == nil {
 			t.Fatalf("invalid installer name accepted: %q", name)
 		}
 	}

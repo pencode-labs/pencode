@@ -146,8 +146,8 @@ func (model *workspaceModel) refreshQuickMatches() {
 			result.job = job
 			ctx, cancel := context.WithTimeout(workerCtx, 10*time.Second)
 			defer cancel()
-			query, _ := pencodeQuickLocation(job.query)
-			result.paths, result.err = job.backend.SearchPaths(ctx, job.index, query, job.history[:job.historyCount])
+			query, line := pencodeQuickLocation(job.query)
+			result.paths, result.err = job.backend.SearchPaths(ctx, job.index, query, line == 0, job.history[:job.historyCount])
 			return true
 		}, func(result *pencodeQuickResult) { *result = pencodeQuickResult{} }, nil, model.backgroundWake())
 	}
@@ -205,6 +205,16 @@ func (model *workspaceModel) openQuickMatch(world *module.Content, index int) {
 		return
 	}
 	path := model.quickMatches[index]
+	if directory, ok := strings.CutSuffix(path, "/"); ok {
+		project := model.activeProjectState()
+		model.cancelFileOpens()
+		project.sidebarCollapsed = false
+		project.tree.selection.set(directory)
+		model.queueProjectTreeReveal(project, directory, true)
+		model.finishQuickOpen(project, path)
+		model.quickFocusEditor, model.quickTargetLine = false, 0
+		return
+	}
 	_, line := pencodeQuickLocation(model.quickQuery)
 	navigation := &fileNavigation{line: max(1, line), history: true, query: model.quickQuery}
 	if err := model.requestFileOpen(model.activeProjectState(), path, false, true, navigation); err != nil {
@@ -212,14 +222,33 @@ func (model *workspaceModel) openQuickMatch(world *module.Content, index int) {
 		return
 	}
 	setPencodeEditorValue(world, model.surface, model.activeContent())
+}
 
+func (m *workspaceModel) finishQuickOpen(p *pencodeProject, path string) {
+	if m.session != nil && m.session.quickHistory != nil {
+		key := m.projectPath
+		if p != nil {
+			key = p.historyKey
+		}
+		if err := m.session.quickHistory.remember(key, path); err != nil {
+			m.setProjectStatus(p, m.tr("保存搜索历史失败：")+err.Error())
+		}
+	}
+	m.quickOpen, m.quickNeedsFocus = false, false
+	m.quickQuery = ""
+	m.quickCount = -1
+	if m.fontResources != nil {
+		if control, ok := m.fontResources.HTMLControl(m.surface, "quick-open-query"); ok {
+			m.fontResources.SetControlValue(control, "")
+		}
+	}
 }
 
 func (model *workspaceModel) handleQuickOpenEvent(context *module.ContentEventContext[appProps, appState]) bool {
 	if context.Ref == "quick-open-query" && context.Event.Kind == htmlui.EventFocus {
 		// Focus notifications can arrive after a result has already been opened.
 		field, ok := context.World.Get[ui.TextField](context.Event.Target)
-		if model.quickFocusEditor || !ok || !field.Focused {
+		if model.quickFocusEditor || model.revealProject != nil && model.revealDirectory || !ok || !field.Focused {
 			return true
 		}
 	}

@@ -159,6 +159,11 @@ func (m *workspaceModel) renderProjectTabs(view *htmlui.View, definition *htmlui
 		view.Text("project-tab-preview-initial", projectTabInitial(drag.source.Name))
 		view.Text("project-tab-preview-name", drag.source.Name)
 	}
+	standalone := len(m.projects) == 1 && active != nil && active.Loose
+	setPanelVisible(view, "project-tabs", !standalone)
+	if standalone {
+		return
+	}
 	preview := drag.active && drag.from < len(m.projects) && drag.to < len(m.projects) && m.projects[drag.from] == drag.source
 	for slot, project := range m.projects {
 		if preview {

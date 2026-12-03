@@ -2,7 +2,6 @@ package workbench
 
 import (
 	"fmt"
-	"path"
 	"strconv"
 	"strings"
 
@@ -58,10 +57,7 @@ func (model *workspaceModel) actionRegistry() *actions.Registry {
 func (model *workspaceModel) syncActions() bool {
 	state := &model.actions
 	file := model.activeFile()
-	name := ""
-	if file != nil {
-		name = file.Name
-	}
+	name := file.customEditorName()
 	previous := state.revision
 	state.snapshot, state.revision = model.actionRegistry().Snapshot(state.snapshot, state.revision)
 	if previous == state.revision && state.theme == model.workbenchTheme && state.owner == model && state.file == file && state.fileName == name {
@@ -80,7 +76,7 @@ func (model *workspaceModel) syncActions() bool {
 			continue
 		}
 		if a.Location == peb.OpenWith {
-			if state.file == nil || state.file.untitled() || state.file.page.Paged || editorMatch(&a, state.file.Name) == 0 {
+			if name == "" || state.file.untitled() || editorMatch(&a, name) == 0 {
 				continue
 			}
 			state.openWithCount++
@@ -226,7 +222,7 @@ func (model *workspaceModel) runAction(world *module.Content, id string) {
 	}
 	c := peb.ActionContext{ID: id, ProjectPath: model.projectPath}
 	if model.activePath != "" && !strings.HasPrefix(model.activePath, untitledPrefix) {
-		c.Path = path.Join(strings.ReplaceAll(model.projectPath, "\\", "/"), model.activePath)
+		c.Path = editorFilePath(model.projectPath, model.activePath)
 	}
 	if world != nil {
 		if field, ok := world.Get[engineui.TextField](model.editor.control); ok {
@@ -239,7 +235,7 @@ func (model *workspaceModel) runAction(world *module.Content, id string) {
 			return
 		}
 		c.ProjectPath = model.fileContext.project.Path
-		c.Path = path.Join(strings.ReplaceAll(c.ProjectPath, "\\", "/"), model.fileContext.path)
+		c.Path = editorFilePath(c.ProjectPath, model.fileContext.path)
 		c.Directory = model.fileContext.directory
 		model.fileContext.open = false
 	case peb.RightContextMenu:
@@ -336,7 +332,7 @@ func (model *workspaceModel) removeActions(id string) {
 	for _, group := range model.actionGroups {
 		if session := group.sessions[id]; session != nil {
 			session.Close()
-			model.resolveExtensionClose(session, model.closing.lifecycleToken, peb.LifecycleReply{Message: model.tr("扩展 ") + id + model.tr(" 已断开，无法确认后台任务状态。")})
+			delete(model.closing.lifecyclePending, session)
 		}
 		delete(group.sessions, id)
 		for key := range group.changes {
@@ -354,6 +350,7 @@ func (model *workspaceModel) removeActions(id string) {
 	model.actionRegistry().RemovePrefix("extensions/" + id + "/")
 }
 func (model *workspaceModel) closeActions() {
+	clear(model.closing.lifecyclePending)
 	model.clearExtensionUI("")
 	for _, group := range model.actionGroups {
 		for _, session := range group.sessions {
@@ -374,6 +371,16 @@ func (model *workspaceModel) pollActions() bool {
 			changed = true
 		}
 	}
+	// Closing a project can remove an action group. Finish after polling them all
+	// so the save prompt also includes edits made while extensions were replying.
+	r := &model.closing
+	if r.lifecyclePending != nil && len(r.lifecyclePending) == 0 {
+		r.lifecyclePending = nil
+		if !model.promptUnsavedChanges(r.action, r.project, r.path) {
+			model.finishClose()
+		}
+		changed = true
+	}
 	return model.syncActions() || changed
 }
 
@@ -393,9 +400,13 @@ func (model *workspaceModel) pollProjectActions(project *pencodeProject, group *
 					goto nextSession
 				}
 				if result.Lifecycle != nil {
-					model.resolveExtensionClose(session, result.Token, *result.Lifecycle)
-					// The reply may close this project and change the foreground group.
-					return true
+					if result.Lifecycle.Message != "" {
+						model.logProjectOutput(project, "Extension: "+id, result.Lifecycle.Message)
+					}
+					if result.Token == model.actions.closeToken {
+						delete(model.closing.lifecyclePending, session)
+					}
+					continue
 				}
 				if result.Err != nil {
 					changed = true
@@ -558,5 +569,5 @@ func (m *workspaceModel) disconnectProjectActions(p *pencodeProject, group *penc
 		}
 	}
 	group.sessions[id] = nil
-	m.resolveExtensionClose(session, m.closing.lifecycleToken, peb.LifecycleReply{Message: m.tr("扩展 ") + id + m.tr(" 已断开，无法确认后台任务状态。")})
+	delete(m.closing.lifecyclePending, session)
 }

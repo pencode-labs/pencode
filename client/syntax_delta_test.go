@@ -71,7 +71,7 @@ func TestRemoteSyntaxKeepsEditedSnapshotUnmaterialized(t *testing.T) {
 func TestSyntaxRejectsMalformedCaptureDelta(t *testing.T) {
 	for _, kind := range []string{"prefix", "removed", "count", "capture-id", "reversed", "outside", "overlap", "suffix-shift", "truncated", "trailing"} {
 		t.Run(kind, func(t *testing.T) {
-			session := Syntax{source: piecetree.FromString("abcd"), captures: []syntax.Token{{Start: 0, End: 1, Capture: "a"}, {Start: 2, End: 3, Capture: "a"}}, names: []syntax.Capture{{Capture: "a"}}}
+			session := Syntax{source: piecetree.FromString("abcd"), captures: []syntax.TokenRange{{Start: 0, End: 1}, {Start: 2, End: 3}}, names: []syntax.Token{{Capture: "a"}}}
 			prefix, removed, count := uint32(0), uint32(2), uint32(1)
 			start, end, id := uint32(0), uint32(1), uint32(0)
 			source := "abcd"
@@ -119,9 +119,9 @@ func TestSyntaxRejectsMalformedCaptureDelta(t *testing.T) {
 
 func BenchmarkSyntaxCaptureDeltaApply(b *testing.B) {
 	source := strings.Repeat("word ", 10000)
-	session := Syntax{source: piecetree.FromString(source), captures: make([]syntax.Token, 10000), names: []syntax.Capture{{Capture: "variable"}}}
+	session := Syntax{source: piecetree.FromString(source), captures: make([]syntax.TokenRange, 10000), names: []syntax.Token{{Capture: "variable"}}}
 	for i := range session.captures {
-		session.captures[i] = syntax.Token{Start: i * 5, End: i*5 + 4, Capture: "variable"}
+		session.captures[i] = syntax.TokenRange{Start: uint32(i * 5), End: uint32(i*5 + 4)}
 	}
 	encoded := protocol.Encoder{}
 	encoded.U32(5000)

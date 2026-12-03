@@ -16,7 +16,7 @@ import (
 
 type highlightDocument interface {
 	UpdateSnapshot(string, piecetree.Snapshot) error
-	Tokens(*syntax.Theme, *syntax.Definitions) []syntax.Token
+	PaintedTokens(*syntax.Theme, *syntax.Definitions) syntax.TokenSet
 	Close()
 }
 
@@ -120,9 +120,9 @@ func processPencodeHighlight(document highlightDocument, job pencodeHighlightJob
 		languagePath = "xml"
 	}
 	result.err = document.UpdateSnapshot(languagePath, source)
-	var tokens []syntax.Token
+	var tokens syntax.TokenSet
 	if result.err == nil {
-		tokens = document.Tokens(job.theme, job.definitions)
+		tokens = document.PaintedTokens(job.theme, job.definitions)
 	}
 	if job.counted && job.sourceDoc == nil {
 		result.lines, result.characters = job.lines, job.characters
@@ -175,13 +175,14 @@ func processPencodeHighlight(document highlightDocument, job pencodeHighlightJob
 		}
 	}
 	if result.err == nil {
-		for _, token := range tokens {
+		for _, r := range tokens.Ranges {
+			color := pencodeSyntaxColor(tokens.Kinds[r.Kind].Style.Foreground)
 			count := len(result.spans)
 			result.spans = appendPencodeSpan(result.spans, scene.TextSpan2D{
-				Start: token.Start, End: token.End, Color: pencodeSyntaxColor(token.Style.Foreground),
+				Start: int(r.Start), End: int(r.End), Color: color,
 			})
 			if job.lineStyles && len(result.spans) > count {
-				result.sourceStyles = append(result.sourceStyles, "color:"+pencodeSyntaxColor(token.Style.Foreground).String())
+				result.sourceStyles = append(result.sourceStyles, "color:"+color.String())
 			}
 		}
 	}

@@ -122,3 +122,16 @@ func TestIgnoredTreeAndTabNamesRenderWithThemeColor(t *testing.T) {
 		}
 	}
 }
+
+func TestTreeIgnoreRootsUseRemotePathBoundaries(t *testing.T) {
+	roots := newTreeIgnoreRoots(`C:\Work\Scope`, []string{"c:/work", "C:/WORK/SCOPE/Nested", "C:/work/scope-other", "D:/unrelated"})
+	if len(roots) != 2 || roots[0].prefix != "Nested" || roots[1].directory != `C:\Work\Scope` || roots[1].prefix != "" {
+		t.Fatalf("remote repository scopes = %+v", roots)
+	}
+	if name, ok := cutTreeDirectory("nested/:build", roots[0].prefix, roots[0].foldCase); !ok || name != ":build" {
+		t.Fatalf("repository-relative name = %q, %v", name, ok)
+	}
+	if _, ok := cutTreeDirectory("Nested-other/file", roots[0].prefix, roots[0].foldCase); ok {
+		t.Fatal("repository claimed a sibling with the same prefix")
+	}
+}

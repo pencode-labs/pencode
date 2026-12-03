@@ -70,6 +70,7 @@ type sourcePanelKey struct {
 	Busy, Modal, HasMore, Multiline, Syncing bool
 	Resizing                                 bool
 	Rebasing                                 bool
+	GraphRefreshing                          bool
 }
 
 type sourceToolsKey struct {
@@ -77,6 +78,7 @@ type sourceToolsKey struct {
 	Busy        bool
 	Unavailable bool
 	Rebasing    bool
+	Refreshing  bool
 }
 
 func sourceFirst[T any](values []T) *T {
@@ -105,6 +107,7 @@ type pencodeSourceControl struct {
 	branchPicker, promptPicker              *sourceBranchPicker
 	BranchTrigger                           string
 	jobRoot                                 string
+	refreshButton                           string
 	RepositoryError                         string
 	RepositoriesWidthStyle                  string
 	lastClick                               string
@@ -214,6 +217,7 @@ func (s *pencodeSourceControl) cancelRefresh() {
 		s.RefreshCancel()
 		s.RefreshCancel = nil
 		s.Done = nil
+		s.refreshButton = ""
 	}
 }
 
@@ -254,7 +258,7 @@ func (m *workspaceModel) sourceHasDraftsIn(root string) bool {
 	// Repository roots can enclose more than one open project.
 	for _, p := range m.projects {
 		for _, f := range p.Files {
-			if f.Dirty && !f.untitled() && sourceRepositoryForPath([]string{root}, filepath.ToSlash(filepath.Join(p.Path, filepath.FromSlash(f.Path)))) != "" {
+			if f.Dirty && !f.untitled() && sourceRepositoryForPath([]string{root}, editorFilePath(p.Path, f.Path)) != "" {
 				return true
 			}
 		}
@@ -345,7 +349,7 @@ func (m *workspaceModel) refreshProjectSourceControl(owner *pencodeProject) {
 				directory = repositories[0]
 			}
 			if activePath != "" {
-				if root := sourceRepositoryForPath(repositories, filepath.ToSlash(filepath.Join(project, filepath.FromSlash(activePath)))); root != "" {
+				if root := sourceRepositoryForPath(repositories, editorFilePath(project, activePath)); root != "" {
 					directory = root
 				}
 			}

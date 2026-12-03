@@ -40,20 +40,21 @@ func TestOpenPathsFilesAndDirectories(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(m.projects) != 3 || len(m.projects[0].Tabs) != 0 || len(m.projects[1].Tabs) != 2 || len(m.projects[2].Tabs) != 1 || m.activePath != "last.json" || m.screen != pencodeWorkspace {
-		t.Fatal("files were not pinned in their parent workspaces or directory opened an unwanted file")
+	firstKey := filepath.ToSlash(LocalOpenPath(filepath.Join(first, "中文 file.go")))
+	if len(m.projects) != 1 || len(m.tabs) != 3 || m.activeFile().Name != "last.json" || m.screen != pencodeWorkspace {
+		t.Fatalf("files did not stay in the requested folder: projects=%d tabs=%v", len(m.projects), m.tabs)
 	}
-	p := m.projects[1]
-	f := p.Files["中文 file.go"]
+	p := m.activeProjectState()
+	f := p.Files[firstKey]
 	if f == nil || f.Preview || f.content() != "original\n" || f.document == nil {
-		t.Fatal("single file did not open as an editable pinned tab")
+		t.Fatal("external file did not open as an editable pinned tab")
 	}
-	m.activateProject(p)
+	m.selectProjectTab(p, firstKey)
 	m.updateActiveContent("edited\n")
 	if err := saveFileAndWait(t, m, p.Path, f); err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(filepath.Join(first, f.Path))
+	data, err := os.ReadFile(filepath.Join(first, "中文 file.go"))
 	if err != nil || string(data) != "edited\n" {
 		t.Fatalf("single-file save: %q, %v", data, err)
 	}

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"path"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strconv"
@@ -64,10 +65,18 @@ func editorMatch(editor *peb.Action, name string) int {
 	return score
 }
 
+// Text previews require a complete snapshot that fits in one PEB request.
+func (f *openFile) customEditorName() string {
+	if f == nil || f.page.Paged || f.snapshot().Len() > peb.MaxDocument {
+		return ""
+	}
+	return f.Name
+}
+
 // File associations are resolved once per file/registry change. Exact names
 // beat suffixes. Ties on specificity prefer Default, then the first sorted ID.
 func (model *workspaceModel) fileEditor(file *openFile) *extensions.Editor {
-	if file == nil || file.page.Paged || file.editorID == pencodeTextEditor {
+	if file.customEditorName() == "" || file.editorID == pencodeTextEditor {
 		return nil
 	}
 	if file.editorGeneration != 0 && file.editorGeneration == model.editorGeneration {
@@ -166,6 +175,28 @@ func (model *workspaceModel) removeEditors(prefix string) {
 	model.refreshQuickMatches()
 }
 
+func (d *pencodeCustomDocument) workspacePath() string {
+	if d.project != nil {
+		return d.project.Path
+	}
+	return d.model.projectPath
+}
+
+// Only native local opens produce absolute tab keys. Remote resources always
+// go through the connection that owns the project.
+func (d *pencodeCustomDocument) localDocumentDir() string {
+	if filepath.IsAbs(d.file.Path) && !d.model.session.windowProfile().Remote() {
+		return filepath.Dir(d.file.Path)
+	}
+	return ""
+}
+
+func (d *pencodeCustomDocument) scopedEditor() extensions.Editor {
+	editor := *d.provider
+	editor.LocalDocumentDir = d.localDocumentDir()
+	return editor
+}
+
 func (model *workspaceModel) customDocument() *pencodeCustomDocument {
 	if !model.backendConnected() {
 		return nil
@@ -185,18 +216,14 @@ func (model *workspaceModel) customDocument() *pencodeCustomDocument {
 		model.customDocuments = make(map[*openFile]*pencodeCustomDocument)
 	}
 	document := &pencodeCustomDocument{file: file, project: model.activeProjectState(), provider: provider, model: model, content: file.content(), message: model.tr("正在加载编辑工具…")}
-	root := model.projectPath
-	if document.project != nil {
-		root = document.project.Path
-	}
 	model.customDocuments[file] = document
 	if provider == &pencodeImageEditor {
 		document.loadImage()
 		return document
 	}
-	scoped := *provider
+	scoped := document.scopedEditor()
 	scoped.Output = model.projectOutput(document.project).Channel("Editor: " + provider.Text)
-	document.process = scoped.Start(root, model.extensionSettingValues(extensionOwner(provider.ID)), model.backgroundWake())
+	document.process = scoped.Start(document.workspacePath(), model.extensionSettingValues(extensionOwner(provider.ID)), model.backgroundWake())
 	document.enqueue(peb.EditorEvent{Kind: "open"})
 	document.dispatch()
 	return document
@@ -225,11 +252,7 @@ func (document *pencodeCustomDocument) dispatch() {
 		}
 		document.enqueue(peb.EditorEvent{Kind: "documentchange"})
 	}
-	root := document.model.projectPath
-	if document.project != nil {
-		root = document.project.Path
-	}
-	message := peb.EditorMessage{Editor: document.provider.LocalID, Path: path.Join(strings.ReplaceAll(root, "\\", "/"), document.file.Path), Content: document.file.content(), Binary: !document.file.text(), Event: document.queue[document.head]}
+	message := peb.EditorMessage{Editor: document.provider.LocalID, Path: editorFilePath(document.workspacePath(), document.file.Path), Content: document.file.content(), Binary: !document.file.text(), Event: document.queue[document.head]}
 	if message.Binary {
 		message.Content = ""
 	}
@@ -583,12 +606,20 @@ func (document *pencodeCustomDocument) openLink(href string) {
 		if u.Path == "" {
 			return
 		}
-		name := path.Clean(path.Join(path.Dir(document.file.Path), u.Path))
+		file := document.file.Path
+		localDir := document.localDocumentDir()
+		if localDir != "" {
+			file = filepath.Base(file)
+		}
+		name := path.Join(path.Dir(file), u.Path)
 		if strings.HasPrefix(u.Path, "/") {
 			name = strings.TrimPrefix(path.Clean(u.Path), "/")
 		}
 		if name == ".." || strings.HasPrefix(name, "../") {
 			return
+		}
+		if localDir != "" {
+			name = externalTabPath(document.workspacePath(), filepath.Join(localDir, filepath.FromSlash(name)))
 		}
 		if document.project != nil {
 			document.model.openProjectFile(document.project, name)
@@ -706,7 +737,7 @@ func (model *workspaceModel) selectEditor(id string) bool {
 	} else {
 		found := false
 		for _, editor := range model.customEditors {
-			if editor.ID == id && !editor.Hidden && !editor.Disabled && editorMatch(&editor.Action, file.Name) != 0 {
+			if editor.ID == id && !editor.Hidden && !editor.Disabled && editorMatch(&editor.Action, file.customEditorName()) != 0 {
 				found = true
 				break
 			}

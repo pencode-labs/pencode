@@ -98,7 +98,7 @@ func (s *ActionSession) submit(request actionRequest) bool {
 	}
 }
 func (s *ActionSession) Close() {
-	if s != nil {
+	if s != nil && s.cancel != nil {
 		s.cancel()
 	}
 }

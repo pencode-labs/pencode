@@ -61,7 +61,7 @@ func TestPencodeQuickHistoryRanking(t *testing.T) {
 	}
 	model := workspaceModel{backend: backend, projects: projects, activeProjectIndex: 0, projectPath: a, session: &Session{quickHistory: history}}
 	for _, p := range projects {
-		model.startProjectScan(p, true)
+		model.startProjectScan(p, treeScanInitial)
 		waitPencodeProjectScan(t, p, func() { model.pollProjectScans() })
 	}
 	model.openQuickOpen()

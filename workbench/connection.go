@@ -586,7 +586,7 @@ func (model *workspaceModel) acceptConnection(result pencodeConnectionResult) {
 			}
 		}
 		model.startProjectWatch(project)
-		model.startProjectScan(project, false)
+		model.startProjectScan(project, treeScanDisk)
 	}
 	c.launchProfile = connection.Profile{}
 	c.workspaceProfile, c.namespace = result.profile, result.profile.Namespace()

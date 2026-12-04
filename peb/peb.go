@@ -10,6 +10,8 @@ import (
 	"io"
 	"sync"
 	"unicode/utf8"
+
+	"github.com/pencode-labs/pencode/internal/buffer"
 )
 
 const (
@@ -76,7 +78,7 @@ type Frame struct {
 
 type Reader struct {
 	Source io.Reader
-	buffer []byte
+	buffer buffer.Scratch
 	header [HeaderSize]byte
 }
 
@@ -84,23 +86,29 @@ func (r *Reader) Read() (Frame, error) {
 	if _, err := io.ReadFull(r.Source, r.header[:]); err != nil {
 		return Frame{}, err
 	}
-	h := r.header[:]
-	if string(h[:4]) != "peb\x00" || binary.LittleEndian.Uint16(h[4:]) != Version {
-		return Frame{}, ErrProtocol
+	frame, size, err := DecodeHeader(r.header[:])
+	if err != nil {
+		return Frame{}, err
+	}
+	frame.Payload = r.buffer.AtLeast(size)[:size]
+	_, err = io.ReadFull(r.Source, frame.Payload)
+	if err != nil {
+		return Frame{}, err
+	}
+	return frame, nil
+}
+
+// DecodeHeader validates the wire header and returns the frame metadata and payload length.
+func DecodeHeader(h []byte) (Frame, int, error) {
+	if len(h) < HeaderSize || string(h[:4]) != "peb\x00" || binary.LittleEndian.Uint16(h[4:]) != Version {
+		return Frame{}, 0, ErrProtocol
 	}
 	kind, id := Kind(binary.LittleEndian.Uint16(h[6:])), binary.LittleEndian.Uint32(h[8:])
 	size := binary.LittleEndian.Uint32(h[12:])
 	if !validFrame(kind, id, int(size)) {
-		return Frame{}, ErrProtocol
+		return Frame{}, 0, ErrProtocol
 	}
-	if int(size) > cap(r.buffer) {
-		r.buffer = make([]byte, size)
-	}
-	r.buffer = r.buffer[:size]
-	if _, err := io.ReadFull(r.Source, r.buffer); err != nil {
-		return Frame{}, err
-	}
-	return Frame{Kind: kind, ID: id, Session: binary.LittleEndian.Uint32(h[16:]), Payload: r.buffer}, nil
+	return Frame{Kind: kind, ID: id, Session: binary.LittleEndian.Uint32(h[16:])}, int(size), nil
 }
 
 type Writer struct {

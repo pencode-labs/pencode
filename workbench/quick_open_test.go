@@ -74,7 +74,7 @@ func TestTitlebarSearchOpensFileAtLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	project := model.activeProjectState()
-	model.startProjectScan(project, false)
+	model.startProjectScan(project, treeScanDisk)
 	waitPencodeProjectScan(t, project, func() { model.pollProjectScans() })
 	for _, query := range [...]string{"location.go", "location.go:51", "location.go", "location.go:1", "location.go:999"} {
 		model.quickQuery = query
@@ -133,7 +133,7 @@ func TestTitlebarSearchMatchesPaths(t *testing.T) {
 	const name = "workbench/exec_windows_test.go"
 	resourceTestWrite(t, project, name, "package workbench\n")
 	resourceTestWrite(t, project, "other/exec_windows_test.go", "package other\n")
-	model.startProjectScan(project, false)
+	model.startProjectScan(project, treeScanDisk)
 	waitPencodeProjectScan(t, project, func() { model.pollProjectScans() })
 	for _, query := range []string{
 		name,
@@ -163,7 +163,7 @@ func TestTitlebarSearchRevealsFolder(t *testing.T) {
 	const directory = "xiuxing-server/game-common"
 	const child = directory + "/app/HUTemp.php"
 	resourceTestWrite(t, p, child, "<?php")
-	m.startProjectScan(p, false)
+	m.startProjectScan(p, treeScanDisk)
 	waitPencodeProjectScan(t, p, func() { m.pollProjectScans() })
 	if err := session.quickHistory.remember(m.historyProject(), child); err != nil {
 		t.Fatal(err)
@@ -355,7 +355,7 @@ func TestTitlebarSearchOutsideClickAndResultSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	project := model.activeProjectState()
-	model.startProjectScan(project, false)
+	model.startProjectScan(project, treeScanDisk)
 	waitPencodeProjectScan(t, project, func() { model.pollProjectScans() })
 	model.quickQuery = selectedFile
 	state, _ := app.World.GetResource[*input.State]()

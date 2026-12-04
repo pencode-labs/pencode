@@ -102,7 +102,7 @@ func (model *workspaceModel) applyFileDialog() error {
 func (model *workspaceModel) refreshResourceProject(project *pencodeProject) {
 	// Rescan entries without reloading buffers: unsaved edits and history belong
 	// to the open documents, independently of the filesystem tree.
-	model.startProjectScan(project, false)
+	model.startProjectScan(project, treeScanDisk)
 	model.syncActiveProjectFields()
 	model.syncLanguageDocuments()
 }
@@ -163,14 +163,12 @@ func (model *workspaceModel) relocateProjectResources(source, target *pencodePro
 	if target != nil && target.ExpandedDirs == nil {
 		target.ExpandedDirs = make(map[string]bool)
 	}
-	source.tree.revision++
-	if target != nil {
-		target.tree.revision++
-	}
 	for relative, expanded := range source.ExpandedDirs {
 		if pencodeResourceContains(old, relative) {
 			delete(source.ExpandedDirs, relative)
+			source.tree.revision++
 			if target != nil {
+				target.tree.revision++
 				target.ExpandedDirs[next+strings.TrimPrefix(relative, old)] = expanded
 			}
 		}
@@ -308,14 +306,14 @@ func (model *workspaceModel) acceptResourceIO(r *fileIOResult) {
 	if j.kind == fileTransfer {
 		target = j.target
 		if !model.projectLive(target) {
-			model.startProjectSnapshot(j.project, false, true)
+			model.startProjectScan(j.project, treeScanChanges)
 			return
 		}
 	}
 	if j.kind == fileRemove || j.kind == fileRename || j.kind == fileTransfer && j.cut {
 		model.acceptResourceMoves(r, target)
 	}
-	if r.err == nil || len(r.completed) != 0 {
+	if j.kind != fileRemove && (r.err == nil || len(r.completed) != 0) {
 		if target.ExpandedDirs == nil {
 			target.ExpandedDirs = make(map[string]bool)
 		}
@@ -330,6 +328,15 @@ func (model *workspaceModel) acceptResourceIO(r *fileIOResult) {
 	}
 	if j.kind == fileTransfer && j.cut {
 		model.refreshMovedResources(r)
+	} else if j.kind == fileRemove && r.err == nil {
+		if target.scan == nil {
+			model.startProjectScan(target, treeScanChanges)
+		} else {
+			target.treePending = true
+		}
+		model.setProjectStatus(target, "")
+		model.syncActiveProjectFields()
+		model.syncLanguageDocuments()
 	} else if r.err != nil {
 		model.refreshResourceProject(j.project)
 		if target != j.project {
@@ -389,10 +396,10 @@ func (model *workspaceModel) refreshMovedResources(r *fileIOResult) {
 	// Projects without a subscription need an explicit snapshot as well.
 	source.tree.moved, target.tree.moved = true, true
 	if reconcile || r.err != nil || source.watch == nil {
-		model.startProjectSnapshot(source, false, true)
+		model.startProjectScan(source, treeScanChanges)
 	}
 	if source != target && (reconcile || r.err != nil || target.watch == nil) {
-		model.startProjectSnapshot(target, false, true)
+		model.startProjectScan(target, treeScanChanges)
 	}
 	model.setProjectStatus(source, "")
 	if !j.duplicate && source == target && source == model.activeProjectState() && model.activePath != source.ActivePath {

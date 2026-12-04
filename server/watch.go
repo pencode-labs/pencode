@@ -308,7 +308,7 @@ func (w *workspaceWatch) event(ctx context.Context, event filewatch.Event) error
 				changes |= protocol.WorkspaceRepositoriesChanged
 			}
 			for directory := range w.directories {
-				if directory == event.Name || strings.HasPrefix(directory, event.Name+string(filepath.Separator)) {
+				if _, within := watchRelativePath(event.Name, directory); within {
 					_ = w.watcher.Remove(directory)
 					delete(w.directories, directory)
 				}
@@ -425,7 +425,7 @@ func (w *workspaceWatch) rebuild(ctx context.Context, root string) error {
 	return nil
 }
 
-func (s *services) watchWorkspace(ctx context.Context, root string, after uint64, e *protocol.Encoder) error {
+func (s *services) watchWorkspace(ctx context.Context, root string, after uint64, reply *serviceReply) error {
 	s.mu.Lock()
 	if !s.roots[root] {
 		s.mu.Unlock()
@@ -453,7 +453,7 @@ func (s *services) watchWorkspace(ctx context.Context, root string, after uint64
 	s.mu.Unlock()
 	for {
 		w.journal.mu.Lock()
-		if w.journal.encode(after, e) {
+		if w.journal.encode(after, reply) {
 			w.journal.mu.Unlock()
 			return nil
 		}

@@ -74,7 +74,7 @@ func TestPencodeTreeVirtualWindowAndHitTargets(t *testing.T) {
 	// A staged background refresh must not block navigation within the
 	// visible snapshot, including rows that have no mounted component.
 	project.stopScan()
-	project.scan = &pencodeProjectScan{staged: true, cancel: func() {}}
+	project.scan = &pencodeProjectScan{mode: treeScanChanges, cancel: func() {}}
 	t.Cleanup(project.stopScan)
 	entry := project.Entries[count-1]
 	project.Files[entry.Path] = &openFile{Path: entry.Path, Name: entry.Name()}

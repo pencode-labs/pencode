@@ -555,7 +555,9 @@ func (s *pencodeExtensionSurface) setView(view *peb.EditorView) error {
 			}
 			for _, output := range surface.terminals {
 				target.Attr(output.ref, "id", output.id)
-				target.Text(output.ref, output.paint.value)
+				// The native textarea owns the VT transcript. Its DOM text would
+				// also shape the entire scrollback during flex layout.
+				target.Text(output.ref, "")
 			}
 			for _, f := range surface.focus {
 				target.Attr(f.ref, "id", f.id)

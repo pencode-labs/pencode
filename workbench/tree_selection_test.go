@@ -20,7 +20,7 @@ func TestFileTreeMultiSelectionActions(t *testing.T) {
 	}
 	resourceTestWrite(t, project, "copies/keep.txt", "keep")
 	resourceTestWrite(t, project, "moved/keep.txt", "keep")
-	model.startProjectScan(project, false)
+	model.startProjectScan(project, treeScanDisk)
 	waitTree := func() {
 		waitPencodeProjectScan(t, project, func() { languageInteractionStep(t, app) })
 		languageInteractionStep(t, app)

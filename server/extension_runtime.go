@@ -1,11 +1,10 @@
 package server
 
 import (
-	"bytes"
-	"encoding/binary"
 	"io"
 	"sync"
 
+	"github.com/pencode-labs/pencode/internal/buffer"
 	"github.com/pencode-labs/pencode/peb"
 	"github.com/pencode-labs/pencode/protocol"
 )
@@ -33,7 +32,7 @@ func newExtensionRuntime(peer io.ReadWriteCloser, logs io.ReadCloser) *extension
 	r := &extensionRuntime{peer: peer, writer: peb.Writer{Target: peer}, sessions: make(map[uint32]*extensionPipe),
 		done: make(chan struct{}), reaped: make(chan struct{}), readerDone: make(chan struct{}), logsDone: make(chan struct{}), controlDone: make(chan struct{}), closing: make(chan *extensionPipe, peb.MaxSessions)}
 	r.logs.ready.L = &r.logs.mu
-	go func() { defer close(r.logsDone); defer logs.Close(); _, _ = io.Copy(&r.logs, logs); r.logs.finish() }()
+	go func() { defer close(r.logsDone); defer logs.Close(); r.logs.collect(logs) }()
 	go func() {
 		defer close(r.readerDone)
 		reader := peb.Reader{Source: peer}
@@ -99,7 +98,6 @@ func (r *extensionRuntime) open() (*extensionPipe, *extensionLogReader, error) {
 	r.next++
 	s := &extensionPipe{runtime: r, id: r.next}
 	s.buffer.ready.L = &s.buffer.mu
-	s.reader.Source = &s.source
 	s.output.Target = &s.buffer
 	log := &extensionLogReader{logs: &r.logs}
 	r.logs.mu.Lock()
@@ -143,14 +141,15 @@ func (r *extensionRuntime) alive() bool {
 type extensionPipe struct {
 	runtime     *extensionRuntime
 	logs        *extensionLogReader
+	inputStore  buffer.Scratch
 	input       []byte
 	output      peb.Writer
-	source      bytes.Reader
 	buffer      extensionBuffer
-	reader      peb.Reader
+	headerBytes int
 	once        sync.Once
 	mu          sync.Mutex
 	id          uint32
+	header      [peb.HeaderSize]byte
 	initialized bool
 }
 
@@ -179,43 +178,41 @@ func (s *extensionPipe) Write(data []byte) (int, error) {
 	size := len(data)
 	// CS writes may split a frame anywhere, including inside the PEB header.
 	for len(data) != 0 {
-		need := peb.HeaderSize
-		if len(s.input) >= peb.HeaderSize {
-			payload := binary.LittleEndian.Uint32(s.input[12:])
-			if payload > peb.MaxPayload {
-				return 0, peb.ErrProtocol
-			}
-			need += int(payload)
-		}
-		n := min(need-len(s.input), len(data))
-		s.input = append(s.input, data[:n]...)
+		n := copy(s.header[s.headerBytes:], data)
+		s.headerBytes += n
 		data = data[n:]
-		if len(s.input) < peb.HeaderSize {
-			continue
+		if s.headerBytes < peb.HeaderSize {
+			break
 		}
-		payload := binary.LittleEndian.Uint32(s.input[12:])
-		if payload > peb.MaxPayload {
+		frame, length, err := peb.DecodeHeader(s.header[:])
+		if err != nil || frame.Session != 0 {
 			return 0, peb.ErrProtocol
 		}
-		if len(s.input) != peb.HeaderSize+int(payload) {
-			continue
+		n = min(length-len(s.input), len(data))
+		frame.Payload = data[:n]
+		data = data[n:]
+		if n != length {
+			// Buffer only bytes received. A header alone reserves no payload storage.
+			used := len(s.input)
+			if used+n > cap(s.input) {
+				next := s.inputStore.AtLeast(min(length, max(used+n, 2*cap(s.input))))
+				copy(next, s.input)
+				s.input = next[:used]
+			}
+			s.input = append(s.input, frame.Payload...)
+			if len(s.input) < length {
+				break
+			}
+			frame.Payload = s.input
 		}
-		s.source.Reset(s.input)
-		f, err := s.reader.Read()
-		if err != nil {
-			return 0, err
-		}
-		if f.Session != 0 {
-			return 0, peb.ErrProtocol
-		}
-		if err = s.runtime.writer.WriteSession(s.id, f.Kind, f.ID, f.Payload); err != nil {
+		if err := s.runtime.writer.WriteSession(s.id, frame.Kind, frame.ID, frame.Payload); err != nil {
 			s.runtime.stop(err)
 			return 0, err
 		}
-		if f.Kind == peb.Initialize {
+		if frame.Kind == peb.Initialize {
 			s.initialized = true
 		}
-		s.input = s.input[:0]
+		s.headerBytes, s.input = 0, nil
 	}
 	return size, nil
 }
@@ -242,6 +239,7 @@ func (s *extensionPipe) Close() error {
 type extensionBuffer struct {
 	err   error
 	ready sync.Cond
+	store buffer.Scratch
 	data  []byte
 	start int
 	used  int
@@ -261,7 +259,7 @@ func (b *extensionBuffer) Write(data []byte) (int, error) {
 		return 0, io.ErrShortBuffer
 	}
 	if required > len(b.data) {
-		next := make([]byte, min(extensionBacklog, max(4096, required, 2*len(b.data))))
+		next := b.store.AtLeast(min(extensionBacklog, max(4096, required, 2*len(b.data))))
 		n := copy(next, b.data[b.start:min(len(b.data), b.start+b.used)])
 		copy(next[n:], b.data[:b.used-n])
 		b.data, b.start = next, 0
@@ -291,6 +289,9 @@ func (b *extensionBuffer) Read(p []byte) (int, error) {
 	n += copy(p[n:], b.data[:min(b.used-n, len(p)-n)])
 	b.start = (b.start + n) % len(b.data)
 	b.used -= n
+	if b.used == 0 {
+		b.data, b.start = nil, 0
+	}
 	return n, nil
 }
 func (b *extensionBuffer) finish(err error) {
@@ -302,20 +303,51 @@ func (b *extensionBuffer) finish(err error) {
 	b.mu.Unlock()
 }
 
+const extensionLogLimit = 64 << 10
+
 // Diagnostics are retained once per process. Independent readers replay the
 // bounded tail and then follow it without blocking stderr or other views.
 type extensionLogs struct {
 	ready   sync.Cond
+	data    []byte
 	written uint64
 	mu      sync.Mutex
 	closed  bool
-	data    [64 << 10]byte
+}
+
+func (l *extensionLogs) collect(source io.Reader) {
+	defer l.finish()
+	// Most extensions are quiet. Switch to bulk copying on the first full read.
+	var chunk [4096]byte
+	for {
+		n, err := source.Read(chunk[:])
+		l.Write(chunk[:n])
+		if err != nil {
+			return
+		}
+		if n == len(chunk) {
+			_, _ = io.Copy(l, source)
+			return
+		}
+	}
 }
 
 func (l *extensionLogs) Write(data []byte) (int, error) {
+	if len(data) == 0 {
+		return 0, nil
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	size := len(data)
+	// Until the history fills for the first time its contents start at zero.
+	want := int(min(l.written+uint64(size), uint64(extensionLogLimit)))
+	if want > len(l.data) {
+		next := make([]byte, min(extensionLogLimit, max(want, 2*len(l.data))))
+		if size < len(next) {
+			copy(next, l.data)
+		}
+		l.data = next
+	}
 	if len(data) > len(l.data) {
 		l.written += uint64(len(data) - len(l.data))
 		data = data[len(data)-len(l.data):]

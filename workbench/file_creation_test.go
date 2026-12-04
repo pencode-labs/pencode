@@ -16,7 +16,7 @@ func TestFileCreationInlineValidationAndCancellation(t *testing.T) {
 	app, model, _, state := languageInteractionFixture(t)
 	world, project := model.fontResources, model.activeProjectState()
 	resourceTestWrite(t, project, "src/nested/existing.txt", "saved")
-	model.startProjectScan(project, false)
+	model.startProjectScan(project, treeScanDisk)
 	waitPencodeProjectScan(t, project, func() { languageInteractionStep(t, app) })
 	clear(project.ExpandedDirs)
 	project.tree.revision++

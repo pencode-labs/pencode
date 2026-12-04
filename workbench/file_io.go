@@ -488,7 +488,7 @@ func (m *workspaceModel) acceptFileIO(r *fileIOResult) {
 	}
 	if j.project != nil && !m.projectLive(j.project) {
 		if j.target != nil && m.projectLive(j.target) {
-			m.startProjectSnapshot(j.target, false, true)
+			m.startProjectScan(j.target, treeScanChanges)
 		}
 		return
 	}

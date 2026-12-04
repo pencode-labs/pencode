@@ -122,7 +122,7 @@ func testRetainedWorkspace(t *testing.T, preload bool) {
 		}
 		return nil
 	}}
-	loadingProject.scan = newPencodeProjectScan(func(name string) ([]fs.DirEntry, error) { return fs.ReadDir(slowSource, name) }, true, launcher.model.app.RequestRender)
+	loadingProject.scan = newPencodeProjectScan(func(name string) ([]fs.DirEntry, error) { return fs.ReadDir(slowSource, name) }, launcher.model.app.RequestRender)
 	t.Cleanup(loadingProject.stopScan)
 	waitPencodeScanSignal(t, entered)
 	step()

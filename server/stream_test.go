@@ -27,7 +27,7 @@ func TestStreamWindowAndWarmReadAllocations(t *testing.T) {
 		for i := range count {
 			queue(protocol.ChunkSize, byte(i), nil)
 		}
-		if err := s.read(context.Background(), &e); err != nil {
+		if err := s.read(context.Background(), &serviceReply{result: &e}); err != nil {
 			panic(err)
 		}
 		d := protocol.Decoder{Buffer: e.Buffer}
@@ -50,7 +50,7 @@ func TestStreamWindowAndWarmReadAllocations(t *testing.T) {
 	defer cancel()
 	queue(1, 'x', nil)
 	e.Reset()
-	if err := s.read(ctx, &e); err != nil {
+	if err := s.read(ctx, &serviceReply{result: &e}); err != nil {
 		t.Fatal("interactive read waited for more data", err)
 	}
 	d := protocol.Decoder{Buffer: e.Buffer}
@@ -60,7 +60,7 @@ func TestStreamWindowAndWarmReadAllocations(t *testing.T) {
 	// EOF may accompany the final bytes, including a partial UTF-8 sequence.
 	queue(1, 0xf0, io.EOF)
 	e.Reset()
-	if err := s.read(ctx, &e); err != nil {
+	if err := s.read(ctx, &serviceReply{result: &e}); err != nil {
 		t.Fatal(err)
 	}
 	d = protocol.Decoder{Buffer: e.Buffer}

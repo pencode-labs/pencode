@@ -205,7 +205,7 @@ For an existing checkout, initialize the submodules with `git submodule update -
 (cd extensions/docker && go build -o bin/docker .)
 ```
 
-The current extension protocol is peb v20 (CS v28). Older extensions must be rebuilt with the current SDK.
+The current extension protocol is peb v20 (CS v29). Older extensions must be rebuilt with the current SDK.
 
 The workspace host recognizes `.js`, `.mjs`, and `.cjs` entries and launches them with Node.js from its PATH, falling back to Bun. Runtime loading never invokes a package manager; compile TypeScript and bundle dependencies first. See the [TypeScript SDK](peb/ts/README.md). `make install-extensions` uses npm (or Bun) with the lockfile, runs the package build, and installs its output directory, resources and package.json. The package metadata preserves ESM/CJS behavior for `.js`; JavaScript entries keep the same name on every platform.
 

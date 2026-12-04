@@ -7,8 +7,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/scene"
 	engineui "github.com/onix-engine/onix/ui"
+	htmlui "github.com/onix-engine/onix/ui/html"
 	"github.com/pencode-labs/pencode/extensions"
 	"github.com/pencode-labs/pencode/peb"
 )
@@ -167,6 +169,70 @@ func TestExtensionFillPanelScrollsLogsBelowFixedHeader(t *testing.T) {
 		want := pencodeSyntaxColor(m.workbenchTheme.theme.Color("scrollbarSlider.background"))
 		if !ok || !bar.HasThumbColor || bar.ThumbColor != want || !bar.HasTrackColor || bar.TrackColor.A != 0 || terminal().BarSize != bar.BarSize {
 			t.Fatalf("log scrollbar does not follow %s: %+v", theme, bar)
+		}
+	}
+}
+
+func TestExtensionLogDividerDrag(t *testing.T) {
+	app, m, _, state := languageInteractionFixture(t)
+	w := m.fontResources
+	css, err := os.ReadFile("../extensions/docker/resources/docker.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := strings.Repeat(strings.Repeat("任务 status=200 ", 24)+"\n", 300)
+	view := peb.EditorView{
+		HTML: `<section class="docker-logs" data-pencode-layout="fill"><div class="docker-log-body"><textarea class="docker-log-terminal" readonly wrap="off" data-ref="terminal" data-pencode-terminal-output="web">` + source + `</textarea></div></section>`,
+		CSS:  string(css),
+	}
+	if err := m.applyExtensionUI("docker", &extensions.ActionSession{}, peb.UI{ID: "logs", Kind: peb.Panel, View: &view}); err != nil {
+		t.Fatal(err)
+	}
+	markPencodeRootDirtyByModel(w, m)
+	for range 3 {
+		languageInteractionStep(t, app)
+	}
+	output := m.actions.ui.panel.terminals[0].paint
+	if control := w.Ref[htmlui.Control](output.control); control == nil || control.DefaultValue != "" || output.value == "" {
+		t.Fatal("the transcript must be owned by the native textarea")
+	}
+	for _, ref := range []string{"sidebar-resize", "panel-resize"} {
+		cols, rows, revision := output.cols, output.rows, output.screen.Revision
+		area := w.Mut[engineui.Textarea](output.control)
+		area.RestoreScroll(0, 100)
+		field := w.Mut[engineui.TextField](output.control)
+		field.Anchor, field.Caret = 2, 8
+		handle := editorContextBounds(t, m, ref)
+		x, y := float64(handle.X+handle.Width/2), float64(handle.Y+handle.Height/2)
+		state.Enqueue(input.Event{Kind: input.EventMouseDown, Button: input.MouseLeft, X: x, Y: y})
+		languageInteractionStep(t, app)
+		for range 3 {
+			if ref == "sidebar-resize" {
+				x += 16
+			} else {
+				y -= 16
+			}
+			state.Enqueue(input.Event{Kind: input.EventMouseMove, X: x, Y: y})
+			languageInteractionStep(t, app)
+			if output.screen.Revision != revision || editorContextBounds(t, m, ref) == handle {
+				t.Fatalf("%s did not move independently of the VT history", ref)
+			}
+		}
+		state.Enqueue(input.Event{Kind: input.EventMouseUp, Button: input.MouseLeft, X: x, Y: y})
+		languageInteractionStep(t, app)
+		languageInteractionStep(t, app)
+		if ref == "sidebar-resize" && cols == output.cols || ref == "panel-resize" && rows == output.rows {
+			t.Fatalf("%s did not apply the final terminal size", ref)
+		}
+		field = w.Ref[engineui.TextField](output.control)
+		area = w.Ref[engineui.Textarea](output.control)
+		if field.Anchor != 2 || field.Caret != 8 || area.ScrollY != 100 {
+			t.Fatalf("%s lost the reading position: selection %d..%d, scroll %g", ref, field.Anchor, field.Caret, area.ScrollY)
+		}
+		fresh := extensionTerminal{source: source}
+		fresh.render(m, output.cols, output.rows)
+		if field.Value != fresh.value {
+			t.Fatalf("%s left stale text after release", ref)
 		}
 	}
 }

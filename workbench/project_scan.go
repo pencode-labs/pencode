@@ -20,6 +20,14 @@ const (
 	pencodeTreeReloading    = "正在从磁盘重新加载…"
 )
 
+type treeScanMode uint8
+
+const (
+	treeScanInitial treeScanMode = iota // Publish the first tree progressively.
+	treeScanDisk                        // Verify every directory against disk.
+	treeScanChanges                     // Use the watcher's dirty directories.
+)
+
 // Only the foreground model owns project state. The worker transfers entries
 // through two reusable buffers, bounding both memory and work per frame.
 type pencodeTreeBatch struct {
@@ -41,21 +49,20 @@ type pencodeProjectScan struct {
 	previous     uint64
 	loaded       int // Initial indexed rows, or consumed rows of the previous tree during refresh.
 	first, last  int
-	initial      bool
-	staged       bool
+	mode         treeScanMode
 	rowsChanged  bool
 	preview      bool
 }
 
-func newBackendProjectScan(backend *client.Client, workspace protocol.Workspace, initial bool, previous uint64, previousRows int, repositories []string, wake func(), ready <-chan struct{}) *pencodeProjectScan {
+func newBackendProjectScan(backend *client.Client, workspace protocol.Workspace, mode treeScanMode, previous uint64, previousRows int, repositories []string, wake func(), ready <-chan struct{}) *pencodeProjectScan {
 	ctx, cancel := context.WithCancel(context.Background())
-	scan := &pencodeProjectScan{cancel: cancel, initial: initial, previous: previous, results: make(chan *pencodeTreeBatch, 2), buffers: make(chan *pencodeTreeBatch, 2)}
+	scan := &pencodeProjectScan{cancel: cancel, mode: mode, previous: previous, results: make(chan *pencodeTreeBatch, 2), buffers: make(chan *pencodeTreeBatch, 2)}
 	for range 2 {
 		scan.buffers <- new(pencodeTreeBatch)
 	}
 	go func() {
 		defer close(scan.results)
-		if previous == 0 {
+		if mode == treeScanInitial {
 			// Root rows must not wait for recursive watch setup or indexing.
 			entries, err := (client.Directories{Client: backend, Workspace: workspace.ID, Context: ctx}).ReadDir(".")
 			if err == nil && scan.publishRoot(ctx, entries, wake) != nil {
@@ -71,10 +78,10 @@ func newBackendProjectScan(backend *client.Client, workspace protocol.Workspace,
 		}
 		var id uint64
 		var err error
-		if previous != 0 {
+		if mode == treeScanChanges {
 			id, err = backend.RefreshIndex(ctx, workspace.Path, previous)
 		} else {
-			id, err = backend.OpenIndex(ctx, workspace.Path)
+			id, err = backend.RescanIndex(ctx, workspace.Path, previous)
 		}
 		complete := false
 		defer func() {
@@ -221,6 +228,10 @@ func (scan *pencodeProjectScan) appendBatch(project *pencodeProject, batch *penc
 	scan.loaded = end
 }
 
+func (project *pencodeProject) loadingTree() bool {
+	return project.scan != nil && project.scan.mode == treeScanInitial
+}
+
 func (project *pencodeProject) stopScan() {
 	if project.scan != nil {
 		project.scan.cancel()
@@ -264,7 +275,12 @@ func (scan *pencodeProjectScan) stage(previous, page []treeEntry) {
 		sameRow := false
 		if order == 0 {
 			old := previous[scan.loaded]
-			sameRow = start == scan.loaded && old.Depth == entry.Depth
+			if scan.loaded > start {
+				scan.rowsChanged = true
+				scan.replace(previous, start, scan.loaded)
+				start = scan.loaded
+			}
+			sameRow = old.Depth == entry.Depth
 			scan.loaded++
 			if sameRow && old.Ignored == entry.Ignored && old.Openable == entry.Openable {
 				continue
@@ -301,12 +317,7 @@ func (scan *pencodeProjectScan) commit(project *pencodeProject) bool {
 		}
 		return len(scan.entries) != 0
 	}
-	rows = slices.Replace(rows, scan.first, scan.last, scan.entries...)
-	if cap(rows) > max(pencodeTreeBatchSize, 2*len(rows)) {
-		rows = slices.Clone(rows)
-	}
-	project.Entries = rows
-	project.tree.entriesChanged()
+	project.applyIndexEdits([]protocol.IndexEdit{{Start: scan.first, Removed: scan.last - scan.first, Inserted: len(scan.entries)}}, scan.entries)
 	return true
 }
 
@@ -314,6 +325,11 @@ func (scan *pencodeProjectScan) commit(project *pencodeProject) bool {
 // expand backwards to insert the new rows without overwriting unread rows.
 func (project *pencodeProject) applyIndexEdits(edits []protocol.IndexEdit, added []treeEntry) {
 	rows := project.Entries
+	tree := &project.tree
+	indexedRemoval := len(added) == 0 && tree.source == sourceFirst(rows) && tree.indexed == len(rows)
+	if indexedRemoval {
+		tree.removeIndexedRows(rows, edits)
+	}
 	if len(edits) == 1 {
 		edit := edits[0]
 		rows = slices.Replace(rows, edit.Start, edit.Start+edit.Removed, added...)
@@ -346,43 +362,36 @@ func (project *pencodeProject) applyIndexEdits(edits []protocol.IndexEdit, added
 		rows = slices.Clone(rows)
 	}
 	project.Entries = rows
-	project.tree.entriesChanged()
+	tree.revision++
+	if indexedRemoval && tree.source != nil {
+		tree.source, tree.indexed, tree.entries = sourceFirst(rows), len(rows), len(rows)
+	} else {
+		tree.source = nil
+	}
 }
 
-func (model *workspaceModel) startProjectScan(project *pencodeProject, initial bool) {
-	model.startProjectSnapshot(project, initial, false)
-}
-
-func (model *workspaceModel) startProjectSnapshot(project *pencodeProject, initial, refresh bool) {
+func (model *workspaceModel) startProjectScan(project *pencodeProject, mode treeScanMode) {
 	if project.Loose {
 		return
 	}
+	previous := project.index
+	if mode == treeScanInitial && (previous != 0 || len(project.Entries) != 0) {
+		mode = treeScanDisk
+	}
 	previousRows := -1
-	if refresh && project.scan == nil && !project.tree.moved && project.treeRepositories != nil {
-		previousRows = len(project.Entries)
+	var repositories []string
+	if mode == treeScanChanges {
+		repositories = project.treeRepositories
+		if project.scan == nil && !project.tree.moved && repositories != nil {
+			previousRows = len(project.Entries)
+		}
 	}
 	project.stopScan()
-	var previous uint64
-	if refresh {
-		previous = project.index
-	} else {
-		project.index = 0
-		project.treeRepositories = nil
-	}
-	if !refresh {
-		model.quickRevision++
-		clear(project.Entries)
-		project.Entries = project.Entries[:0]
-		project.tree.entriesChanged()
-	}
-	if !refresh && project == model.activeProjectState() {
-		model.quickCount = -1
-	}
-	if !refresh {
+	switch mode {
+	case treeScanInitial:
 		project.Status = pencodeTreeLoading
-		if !initial {
-			project.Status = pencodeTreeReloading
-		}
+	case treeScanDisk:
+		project.Status = pencodeTreeReloading
 	}
 	var wake func()
 	if model.app != nil {
@@ -397,12 +406,7 @@ func (model *workspaceModel) startProjectSnapshot(project *pencodeProject, initi
 	if project.watch != nil {
 		ready = project.watch.ready
 	}
-	repositories := project.treeRepositories
-	if !refresh {
-		repositories = nil
-	}
-	project.scan = newBackendProjectScan(project.backend, project.workspace, initial, previous, previousRows, repositories, wake, ready)
-	project.scan.staged = refresh
+	project.scan = newBackendProjectScan(project.backend, project.workspace, mode, previous, previousRows, repositories, wake, ready)
 }
 
 func (model *workspaceModel) pollProjectScans() bool {
@@ -419,7 +423,7 @@ func (model *workspaceModel) pollProjectScans() bool {
 				if !ok {
 					break read
 				}
-				if scan.staged {
+				if scan.mode != treeScanInitial {
 					if !batch.preview && batch.edits == nil {
 						scan.stage(project.Entries, batch.entries[:batch.count])
 					}
@@ -428,18 +432,18 @@ func (model *workspaceModel) pollProjectScans() bool {
 					project.tree.entriesChanged()
 					changed = true
 				}
-				if batch.index != 0 && !scan.staged {
+				if batch.index != 0 && scan.mode == treeScanInitial {
 					project.index = batch.index
 				}
-				if !scan.staged && project == model.activeProjectState() {
+				if scan.mode == treeScanInitial && project == model.activeProjectState() {
 					model.quickCount = -1
 				}
 				if batch.done {
-					changed = changed || !project.tree.moved
+					changed = changed || scan.mode != treeScanChanges
 					if batch.err == nil && (!project.treePending || scan.repositories == nil) {
 						project.treeRepositories = scan.repositories
 					}
-					if scan.staged && batch.err == nil {
+					if scan.mode != treeScanInitial && batch.err == nil {
 						if batch.edits == nil {
 							changed = scan.commit(project) || changed
 						} else if len(batch.edits) != 0 {
@@ -465,12 +469,14 @@ func (model *workspaceModel) pollProjectScans() bool {
 						changed = true
 					} else {
 						project.tree.moved = false
-						project.tree.selection.prune(project.Entries)
+						if scan.mode == treeScanInitial || scan.rowsChanged || len(batch.edits) != 0 {
+							project.tree.selection.prune(project.Entries)
+						}
 					}
 					if batch.err == nil && (project.Status == pencodeTreeLoading || project.Status == pencodeTreeReloading) {
 						changed = true
 						project.Status = ""
-						if !scan.initial {
+						if scan.mode != treeScanInitial {
 							project.Status = model.tr("已从磁盘重新加载")
 						}
 					}

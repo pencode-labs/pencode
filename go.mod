@@ -22,7 +22,7 @@ require (
 	github.com/binzume/modelconv v0.3.6-0.20240207142816-1eb06bec8e82 // indirect
 	github.com/ebitengine/oto/v3 v3.5.1 // indirect
 	github.com/eugenioenko/regexp2/v2 v2.8.3 // indirect
-	github.com/eugenioenko/textmate-go v0.4.1 // indirect
+	github.com/eugenioenko/textmate-go v0.5.0 // indirect
 	github.com/godbus/dbus/v5 v5.2.4 // indirect
 	github.com/gogpu/naga v0.20.5 // indirect
 	github.com/hajimehoshi/go-mp3 v0.3.4 // indirect

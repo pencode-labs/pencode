@@ -34,7 +34,7 @@ func TestSourceControlProjectActivationRefreshesHistory(t *testing.T) {
 			s := &next.sourceControl
 			t.Cleanup(s.stop)
 			s.Snapshot.Repository = r
-			m.refreshProjectSourceControl(next)
+			m.refreshProjectSourceControl(next, true)
 			select {
 			case result := <-s.Done:
 				if !result.StatusOnly || result.Snapshot == nil || len(result.Snapshot.Commits) != 0 {
@@ -185,6 +185,60 @@ func TestSourceControlRefreshKeepsRepositoryContextAlive(t *testing.T) {
 	if !m.pollSourceResult(s, nil) || ctx.Err() == nil || s.Snapshot.Repository.Context.Err() != nil {
 		t.Fatal("refresh published a cancelled repository context")
 	}
+}
+
+func TestSourceControlBackgroundRepositoryIndex(t *testing.T) {
+	ctx := t.Context()
+	root := t.TempDir()
+	backend := newPencodeBackend(t)
+	if _, err := backend.OpenWorkspace(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+	id, err := backend.OpenIndex(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots, err := backend.IndexRepositories(ctx, root, id)
+	if err != nil || roots == nil || len(roots) != 0 {
+		t.Fatalf("empty indexed workspace: %v, %v", roots, err)
+	}
+	p := &pencodeProject{Path: root, backend: backend, index: id, watch: &pencodeProjectWatch{}, treeRepositories: roots}
+	m := &workspaceModel{projectPath: root, backend: backend, projects: []*pencodeProject{p}}
+	s := &p.sourceControl
+	t.Cleanup(s.stop)
+	nested := filepath.ToSlash(filepath.Join(root, "nested"))
+	sourceTestGit(t, sourceRepository{Root: root, Backend: backend}, "init", nested)
+
+	// Hold watch delivery to distinguish an indexed refresh from a fresh walk.
+	check := func(background bool, want ...string) {
+		t.Helper()
+		s.RepositoriesLoaded = false
+		if background {
+			s.RefreshPending = true
+			m.updateSourceControl(nil, nil)
+		} else {
+			m.sourceAction("sc-repositories-refresh")
+		}
+		select {
+		case result := <-s.Done:
+			if result.Err != nil || result.Repositories == nil || !slices.Equal(result.Repositories, want) {
+				t.Fatalf("repositories = %q, want %q, error %v, %s", result.Repositories, want, result.Err, result.RepositoryError)
+			}
+			s.Done <- result
+			m.pollSourceResult(s, p)
+		case <-time.After(5 * time.Second):
+			t.Fatal("repository discovery did not complete")
+		}
+	}
+	check(true)
+	check(false, nested)
+	p.watch.failed.Store(true)
+	check(true, nested)
+	p.watch.failed.Store(false)
+	if err := backend.CloseIndex(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	check(true, nested)
 }
 
 func TestSourceControlBackgroundStatusOutsideRepository(t *testing.T) {

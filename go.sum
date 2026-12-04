@@ -13,6 +13,8 @@ github.com/eugenioenko/regexp2/v2 v2.8.3 h1:rOd8fihGZOOkKWOy/Sl7uCowdNELQKFcJA0d
 github.com/eugenioenko/regexp2/v2 v2.8.3/go.mod h1:59/YhHVxgrxxHgjTuG4YFRRxynIz4E0bI+rqNBzwOrs=
 github.com/eugenioenko/textmate-go v0.4.1 h1:8cAEI/j5bws2aGHxWJx2GuWp8q7gaSvGXXPTuxyTrYA=
 github.com/eugenioenko/textmate-go v0.4.1/go.mod h1:ND3yzVj2aMRvc3vlQrVkflz51fkIEenEtGzXDohCxEM=
+github.com/eugenioenko/textmate-go v0.5.0 h1:aY/fDpAxEZ+b+BjBdvqR2d1X3sKegouVM1NaJReFHW8=
+github.com/eugenioenko/textmate-go v0.5.0/go.mod h1:ND3yzVj2aMRvc3vlQrVkflz51fkIEenEtGzXDohCxEM=
 github.com/ftrvxmtrx/tga v0.0.0-20150524081124-bd8e8d5be13a/go.mod h1:US5WvgEHtG+BvWNNs6gk937h0QL2g2x+r7RH8m3g80Y=
 github.com/go-gl/mathgl v1.2.0 h1:v2eOj/y1B2afDxF6URV1qCYmo1KW08lAMtTbOn3KXCY=
 github.com/go-gl/mathgl v1.2.0/go.mod h1:pf9+b5J3LFP7iZ4XXaVzZrCle0Q/vNpB/vDe5+3ulRE=

@@ -21,6 +21,20 @@ type response struct {
 	kind   protocol.Kind
 }
 
+// A service borrows output storage when its first result is ready. A parked
+// stream read, process wait or file watch holds only this request-local handle.
+type serviceReply struct {
+	pool   *responses
+	result *protocol.Encoder
+}
+
+func (r *serviceReply) encoder() *protocol.Encoder {
+	if r.result == nil {
+		r.result = r.pool.encoder()
+	}
+	return r.result
+}
+
 // responses owns queued buffers until their last frame is written. Producers
 // never write to the transport; a slow download cannot hold the request reader.
 // The byte/count budgets apply to queued and currently transmitting responses.

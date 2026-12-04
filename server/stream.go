@@ -92,10 +92,11 @@ func newServiceStream(ctx context.Context, p io.ReadWriteCloser, related *servic
 	}()
 	return s
 }
-func (s *serviceStream) read(ctx context.Context, e *protocol.Encoder) error {
+func (s *serviceStream) read(ctx context.Context, reply *serviceReply) error {
 	s.readMu.Lock()
 	defer s.readMu.Unlock()
 	if s.ended {
+		e := reply.encoder()
 		e.U32(1)
 		e.Bytes(nil)
 		return nil
@@ -107,11 +108,13 @@ func (s *serviceStream) read(ctx context.Context, e *protocol.Encoder) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-s.done:
+		e := reply.encoder()
 		e.U32(1)
 		e.Bytes(nil)
 		return nil
 	case chunk = <-s.ready:
 	}
+	e := reply.encoder()
 	header := len(e.Buffer)
 	e.U32(0)
 	e.U32(0)

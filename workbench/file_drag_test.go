@@ -75,7 +75,7 @@ func TestFileDragMovesBuffersAndFolderToRoot(t *testing.T) {
 			project := model.activeProjectState()
 			resourceTestWrite(t, project, "target/keep.txt", "keep")
 			resourceTestWrite(t, project, "src/nested/note.txt", "note")
-			model.startProjectScan(project, false)
+			model.startProjectScan(project, treeScanDisk)
 			waitPencodeProjectScan(t, project, func() { languageInteractionStep(t, app) })
 			model.setZoom(model.fontResources, zoom)
 			model.updateActiveContent("unsaved drag text")
@@ -128,7 +128,7 @@ func TestFileDragUpdatesTreeBeforeWatchConfirmation(t *testing.T) {
 	}
 	model.startProjectWatch(project)
 	t.Cleanup(project.stopWatch)
-	model.startProjectScan(project, true)
+	model.startProjectScan(project, treeScanInitial)
 	waitPencodeProjectScan(t, project, func() { model.pollProjectScans() })
 	model.pollProjectWatches()
 	project.ExpandedDirs["keep"] = true
@@ -169,7 +169,7 @@ func TestFileDragCancelClickAndHoverExpansion(t *testing.T) {
 	app, model, _, state := languageInteractionFixture(t)
 	project := model.activeProjectState()
 	resourceTestWrite(t, project, "target/nested/note.txt", "note")
-	model.startProjectScan(project, false)
+	model.startProjectScan(project, treeScanDisk)
 	waitPencodeProjectScan(t, project, func() { languageInteractionStep(t, app) })
 	project.ExpandedDirs = map[string]bool{"target": false}
 	markPencodeRootDirtyByModel(model.fontResources, model)
@@ -239,7 +239,7 @@ func TestFileDragPreviewFollowsPointerAndFitsViewport(t *testing.T) {
 	project := model.activeProjectState()
 	name := "dragged-file-" + strings.Repeat("文件", 20) + ".go"
 	resourceTestWrite(t, project, name, "package demo")
-	model.startProjectScan(project, false)
+	model.startProjectScan(project, treeScanDisk)
 	waitPencodeProjectScan(t, project, func() { languageInteractionStep(t, app) })
 	markPencodeRootDirtyByModel(model.fontResources, model)
 	for _, zoom := range []int{70, 100, 150} {
@@ -297,7 +297,7 @@ func TestFileDragInvalidTargetsAndCoalescedInput(t *testing.T) {
 	resourceTestWrite(t, project, "src/nested/note.txt", "note")
 	resourceTestWrite(t, project, "target/keep.txt", "keep")
 	project.ExpandedDirs = map[string]bool{"src": true}
-	model.startProjectScan(project, false)
+	model.startProjectScan(project, treeScanDisk)
 	waitPencodeProjectScan(t, project, func() { languageInteractionStep(t, app) })
 	languageInteractionStep(t, app)
 	fileDragStart(t, app, model, state, model.projectTreeRowID(project, "src"))

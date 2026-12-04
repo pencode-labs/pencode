@@ -57,6 +57,15 @@ func (m *workspaceModel) updateWorkbenchResize(world *module.Content, state *inp
 			if r.target == pencodeResizeBottom {
 				r.size = bounds.Height
 			}
+			if r.target == pencodeResizeSidebar || r.target == pencodeResizeBottom {
+				for _, surface := range m.actions.ui.surfaces {
+					if surface.visible {
+						for _, output := range surface.terminals {
+							output.paint.capture(world)
+						}
+					}
+				}
+			}
 		}
 	}
 	if !p.Down && !p.Released ||

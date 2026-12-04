@@ -11,7 +11,7 @@ import (
 	"github.com/pencode-labs/pencode/transport"
 )
 
-func (s *services) process(ctx context.Context, op protocol.Operation, root string, d *protocol.Decoder, e *protocol.Encoder) error {
+func (s *services) process(ctx context.Context, op protocol.Operation, root string, d *protocol.Decoder, reply *serviceReply) error {
 	switch op {
 	case protocol.ProcessOpen, protocol.TerminalOpen:
 		var p io.ReadWriteCloser
@@ -67,7 +67,7 @@ func (s *services) process(ctx context.Context, op protocol.Operation, root stri
 			}
 			return err
 		}
-		s.attachProcess(p, logs, root, 0, e)
+		s.attachProcess(p, logs, root, 0, reply.encoder())
 
 	case protocol.StreamRead, protocol.StreamWrite, protocol.StreamResize, protocol.StreamClose, protocol.StreamWait, protocol.StreamCloseWrite:
 		id := d.U64()
@@ -110,7 +110,7 @@ func (s *services) process(ctx context.Context, op protocol.Operation, root stri
 			if err := d.Done(); err != nil {
 				return err
 			}
-			return p.read(ctx, e)
+			return p.read(ctx, reply)
 		case protocol.StreamWrite:
 			data := d.Bytes()
 			if err := d.Done(); err != nil {

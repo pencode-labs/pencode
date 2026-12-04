@@ -3,7 +3,11 @@ package server
 import (
 	"bytes"
 	"io"
+	"net"
+	"runtime"
+	"slices"
 	"testing"
+	"testing/iotest"
 
 	"github.com/pencode-labs/pencode/peb"
 )
@@ -11,7 +15,6 @@ import (
 func TestExtensionSessionFramingWarmPathAllocatesNothing(t *testing.T) {
 	r := extensionRuntime{writer: peb.Writer{Target: io.Discard}}
 	s := extensionPipe{runtime: &r, id: 7}
-	s.reader.Source = &s.source
 	writer := peb.Writer{Target: &s}
 	payload, _ := peb.EncodeHello(nil, peb.Hello{Host: "test", Capabilities: peb.Capabilities})
 	if err := writer.Write(peb.Initialize, 1, payload); err != nil {
@@ -23,6 +26,95 @@ func TestExtensionSessionFramingWarmPathAllocatesNothing(t *testing.T) {
 		}
 	}); allocations != 0 {
 		t.Fatalf("cached session framing allocated %g times", allocations)
+	}
+}
+
+func TestExtensionInputSplitAndCoalescedFrames(t *testing.T) {
+	var input, want, got bytes.Buffer
+	r := extensionRuntime{writer: peb.Writer{Target: &got}, sessions: make(map[uint32]*extensionPipe)}
+	view, _, err := r.open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dst := range []struct {
+		wire    *bytes.Buffer
+		session uint32
+	}{{&input, 0}, {&want, view.id}} {
+		w := peb.Writer{Target: dst.wire}
+		if err := w.WriteSession(dst.session, peb.EditorRequest, 23, []byte("fragmented payload")); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.WriteSession(dst.session, peb.Shutdown, 0, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for step := 1; step <= input.Len(); step++ {
+		got.Reset()
+		for chunk := range slices.Chunk(input.Bytes(), step) {
+			part := bytes.Clone(chunk)
+			if n, err := view.Write(part); n != len(part) || err != nil {
+				t.Fatalf("chunk size %d: wrote %d, %v", step, n, err)
+			}
+			clear(part) // The caller can reuse a fragment as soon as Write returns.
+		}
+		if !bytes.Equal(got.Bytes(), want.Bytes()) {
+			t.Fatalf("modified or lost frame at chunk size %d", step)
+		}
+	}
+}
+
+func TestExtensionLogHistoryGrowsAndWraps(t *testing.T) {
+	var logs extensionLogs
+	logs.ready.L = &logs.mu
+	reader := extensionLogReader{logs: &logs}
+	var all []byte
+	for _, size := range []int{0, 17, 31, 4096, extensionLogLimit - 100, 100, extensionLogLimit + 19, 23} {
+		data := make([]byte, size)
+		for i := range data {
+			data[i] = byte((len(all) + i) % 251)
+		}
+		all = append(all, data...)
+		offset := int(reader.offset)
+		if n, err := logs.Write(data); err != nil || n != size {
+			t.Fatalf("log write: %d, %v", n, err)
+		}
+		if len(all) < 1024 && cap(logs.data) > 1024 {
+			t.Fatalf("%d bytes of logs reserved %d bytes", len(all), cap(logs.data))
+		}
+		offset = max(offset, len(all)-extensionLogLimit)
+		got := make([]byte, len(all)-offset)
+		if _, err := io.ReadFull(&reader, got); err != nil || !bytes.Equal(got, all[offset:]) {
+			t.Fatalf("following reader changed after %d bytes: %v", len(all), err)
+		}
+	}
+	bulk := bytes.Repeat([]byte("bulk"), 2048)
+	logs.collect(iotest.DataErrReader(bytes.NewReader(bulk)))
+	all = append(all, bulk...)
+	late := extensionLogReader{logs: &logs}
+	got, err := io.ReadAll(&late)
+	if err != nil || !bytes.Equal(got, all[len(all)-extensionLogLimit:]) {
+		t.Fatalf("late subscriber lost the log tail: %v", err)
+	}
+}
+
+func TestExtensionViewReleasesFragmentedInput(t *testing.T) {
+	r := extensionRuntime{writer: peb.Writer{Target: io.Discard}, sessions: make(map[uint32]*extensionPipe)}
+	view, _, err := r.open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wire bytes.Buffer
+	writer := peb.Writer{Target: &wire}
+	if err := writer.Write(peb.EditorRequest, 1, make([]byte, 512<<10)); err != nil {
+		t.Fatal(err)
+	}
+	for chunk := range slices.Chunk(wire.Bytes(), 128<<10) {
+		if _, err := view.Write(chunk); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if cap(view.input) != 0 {
+		t.Fatalf("completed request retained %d bytes of input", cap(view.input))
 	}
 }
 
@@ -51,6 +143,45 @@ func TestExtensionBufferWrapAndOverflow(t *testing.T) {
 	if _, err := buffer.Read(rest); err != io.EOF {
 		t.Fatal(err)
 	}
+}
+
+func TestIdleExtensionViewsReleaseBurstStorage(t *testing.T) {
+	serverEnd, extensionEnd := net.Pipe()
+	r := newExtensionRuntime(serverEnd, io.NopCloser(bytes.NewReader(nil)))
+	defer r.Close()
+	defer extensionEnd.Close()
+	var views [8]*extensionPipe
+	for i := range views {
+		view, _, err := r.open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		views[i] = view
+	}
+	payload := bytes.Repeat([]byte("view"), 128<<10)
+	wire := make([]byte, peb.HeaderSize+len(payload))
+	writer := peb.Writer{Target: extensionEnd}
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	for _, view := range views {
+		if err := writer.WriteSession(view.id, peb.UIUpdate, 0, payload); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.ReadFull(view, wire); err != nil || !bytes.Equal(wire[peb.HeaderSize:], payload) {
+			t.Fatal("view frame changed", err)
+		}
+	}
+	runtime.GC()
+	runtime.ReadMemStats(&after)
+	used := int64(after.HeapAlloc) - int64(before.HeapAlloc)
+	t.Logf("8 idle views after a 512 KiB message each retain %.3f MiB above baseline", float64(used)/(1<<20))
+	if used > 384<<10 {
+		t.Fatalf("idle views retained %d bytes of burst storage", used)
+	}
+	runtime.KeepAlive(views)
+	runtime.KeepAlive(payload)
+	runtime.KeepAlive(wire)
 }
 
 func TestExtensionSessionDoesNotConsumeProcessSlots(t *testing.T) {

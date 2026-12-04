@@ -43,7 +43,7 @@ func (j *fileEventJournal) publish(changes protocol.WorkspaceChange, files []pro
 }
 
 // Caller holds mu. Encoding borrows retained paths and does not copy a batch.
-func (j *fileEventJournal) encode(after uint64, e *protocol.Encoder) bool {
+func (j *fileEventJournal) encode(after uint64, reply *serviceReply) bool {
 	if j.version == j.base || after == j.version {
 		return false
 	}
@@ -66,6 +66,7 @@ func (j *fileEventJournal) encode(after uint64, e *protocol.Encoder) bool {
 	if reset {
 		changes |= allWorkspaceChanges
 	}
+	e := reply.encoder()
 	e.U64(j.version)
 	e.U32(uint32(changes))
 	e.U32(boolNumber(reset))

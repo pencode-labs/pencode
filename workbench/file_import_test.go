@@ -126,7 +126,7 @@ func TestFileTreePasteShortcutTargetsFocusedDirectory(t *testing.T) {
 	app, model, _, _ := languageInteractionFixture(t)
 	project, world := model.activeProjectState(), model.fontResources
 	resourceTestWrite(t, project, "target/keep.txt", "keep")
-	model.startProjectScan(project, false)
+	model.startProjectScan(project, treeScanDisk)
 	waitPencodeProjectScan(t, project, func() { languageInteractionStep(t, app) })
 	languageInteractionStep(t, app)
 	model.fileClipboard = pencodeFileClipboard{project: project, paths: []string{"main.go"}}

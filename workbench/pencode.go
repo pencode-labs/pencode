@@ -58,7 +58,7 @@ const (
 
 type treeEntry struct {
 	Path     string
-	end      uint32
+	subtree  uint32 // Directory and descendants in preorder.
 	Depth    uint16
 	IsDir    bool
 	Openable bool
@@ -555,7 +555,7 @@ func newPencodeDefinitions(content *module.Content, page string) (*pencodeDefini
 				view.Attr("project", "class", className)
 				props.TreeID = treeRowID(props.Project.Path)
 				view.Attr("tree", "id", props.TreeID)
-				view.Attr("tree", "aria-busy", boolAttribute(props.Project.scan != nil && !props.Project.tree.moved))
+				view.Attr("tree", "aria-busy", boolAttribute(props.Project.scan != nil && props.Project.scan.mode != treeScanChanges && !props.Project.tree.moved))
 				renderPencodeTree(context, view, definitions.tree, editDefinition)
 			},
 			Unmount: func(c *module.ContentRenderContext[projectProps, struct{}]) {
@@ -1611,7 +1611,7 @@ func (model *workspaceModel) acceptWorkspace(backend *client.Client, workspace p
 		if project.Loose && !loose {
 			project.Loose = false
 			model.startProjectWatch(project)
-			model.startProjectScan(project, true)
+			model.startProjectScan(project, treeScanInitial)
 		}
 		model.activeProjectIndex = index
 		model.screen = pencodeWorkspace
@@ -1630,7 +1630,7 @@ func (model *workspaceModel) acceptWorkspace(backend *client.Client, workspace p
 	}
 	if !loose {
 		model.startProjectWatch(project)
-		model.startProjectScan(project, true)
+		model.startProjectScan(project, treeScanInitial)
 	}
 	model.projects = append(model.projects, project)
 	model.activeProjectIndex = len(model.projects) - 1
@@ -2038,7 +2038,7 @@ func (model *workspaceModel) centerRevealedTreeRow(world *module.Content) (moved
 		model.revealProject, model.revealPath = nil, ""
 		return
 	}
-	if project.sidebarCollapsed || project.scan != nil && !project.scan.staged {
+	if project.sidebarCollapsed || project.loadingTree() {
 		return
 	}
 	viewportID := treeRowID(project.Path)
@@ -2136,7 +2136,7 @@ func (model *workspaceModel) reloadProjectFromDisk(project *pencodeProject) {
 		model.setProjectStatus(project, err.Error())
 		return
 	}
-	model.startProjectScan(project, false)
+	model.startProjectScan(project, treeScanDisk)
 }
 
 func skipProjectEntry(name string) bool {

@@ -101,7 +101,7 @@ func TestPencodeNavigationCentersExplorerRows(t *testing.T) {
 	for i := range 80 {
 		resourceTestWrite(t, project, fmt.Sprintf("%s/item-%02d.go", directory, i), "package target\n")
 	}
-	model.startProjectScan(project, false)
+	model.startProjectScan(project, treeScanDisk)
 	waitPencodeProjectScan(t, project, func() { languageInteractionStep(t, app) })
 	for _, action := range []string{"open", "tab", "quick", "language", "locate", "first", "last", "tree"} {
 		t.Run(action, func(t *testing.T) {

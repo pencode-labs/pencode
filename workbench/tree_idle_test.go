@@ -18,7 +18,7 @@ func TestPencodeTreeHoverKeepsWorkbenchStable(t *testing.T) {
 	model := session.active.model
 	project := model.activeProjectState()
 	resourceTestWrite(t, project, "folder/child.txt", "child")
-	model.startProjectScan(project, false)
+	model.startProjectScan(project, treeScanDisk)
 	waitPencodeProjectScan(t, project, func() { languageInteractionStep(t, app) })
 	markPencodeRootDirtyByModel(model.fontResources, model)
 	for range 4 {
@@ -60,7 +60,7 @@ func TestPencodeTreeClickPublishesWithoutMouseMove(t *testing.T) {
 	}
 	project := model.activeProjectState()
 	resourceTestWrite(t, project, "folder/child.txt", "child")
-	model.startProjectScan(project, false)
+	model.startProjectScan(project, treeScanDisk)
 	waitPencodeProjectScan(t, project, func() { languageInteractionStep(t, app) })
 	project.ExpandedDirs = map[string]bool{"folder": false}
 	markPencodeRootDirtyByModel(model.fontResources, model)

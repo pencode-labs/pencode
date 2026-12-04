@@ -60,7 +60,7 @@ func TestContributedDebugAdapterUsesStdioAndIsRevoked(t *testing.T) {
 	}
 	want := "prefix with spaces|user argument\n"
 	var data protocol.Encoder
-	if err := stream.read(ctx, &data); err != nil {
+	if err := stream.read(ctx, &serviceReply{result: &data}); err != nil {
 		t.Fatal(err)
 	}
 	d = protocol.Decoder{Buffer: data.Buffer}

@@ -27,6 +27,10 @@ func TestReadAllSizeHintsAndLimits(t *testing.T) {
 		if !errors.Is(err, test.err) || string(b.Bytes) != test.text {
 			t.Fatalf("hint=%d limit=%d: bytes=%d error=%v", test.size, test.limit, len(b.Bytes), err)
 		}
+		frame, err := AppendReadAll([]byte("header"), strings.NewReader(test.text), test.size, test.limit)
+		if !errors.Is(err, test.err) || string(frame) != "header"+test.text {
+			t.Fatalf("appended read changed prefix, contents or byte limit: size=%d err=%v", test.size, err)
+		}
 	}
 	failure := errors.New("read failed")
 	if err := b.ReadAll(io.MultiReader(strings.NewReader("partial"), failingReader{failure}), 20, 32); !errors.Is(err, failure) || string(b.Bytes) != "partial" {

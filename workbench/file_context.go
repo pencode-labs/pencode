@@ -484,7 +484,7 @@ func (model *workspaceModel) handleFileContextEvent(world *module.Content, ref, 
 		}
 		setPencodeEditorValue(world, model.surface, model.activeContent())
 	case "refresh":
-		model.startProjectScan(project, false)
+		model.startProjectScan(project, treeScanDisk)
 	}
 	return true
 }

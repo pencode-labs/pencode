@@ -198,7 +198,7 @@ GUI 管理交互文本缓冲、撤销历史、布局与渲染；服务端管理�
 (cd extensions/docker && go build -o bin/docker .)
 ```
 
-当前扩展协议为 peb v20（CS v28），旧扩展需要使用当前 SDK 重新构建。
+当前扩展协议为 peb v20（CS v29），旧扩展需要使用当前 SDK 重新构建。
 
 JavaScript 入口按 `.js`、`.mjs`、`.cjs` 后缀识别，自动使用工作区主机 PATH 中的 Node.js，没有时使用 Bun。运行时不调用包管理器；TS 需要先编译并打包依赖。参见 [TS SDK](peb/ts/README.md)。`make install-extensions` 使用 npm（没有时使用 Bun）按锁文件安装构建依赖、运行 build，并安装输出目录、资源和 package.json；`.js` 的 ESM/CJS 类型随 package.json 保留，各平台入口不添加 `.exe`。
 

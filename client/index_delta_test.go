@@ -111,6 +111,34 @@ func TestIndexDeltaTransfersOnlyChangedPaths(t *testing.T) {
 	if e, a, err := c.IndexDelta(ctx, clean, id, len(rows)); err != nil || e == nil || len(e)+len(a) != 0 {
 		t.Fatalf("clean delta = %v %v %v", e, a, err)
 	}
+	// Manual refresh checks disk even when the watch reports a clean tree.
+	verified, err := c.RescanIndex(ctx, w.Path, clean)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e, _, err := c.IndexDelta(ctx, verified, clean, len(rows)); err != nil || e != nil {
+		t.Fatalf("manual refresh reused watcher hints: %v %v", e, err)
+	}
+	if paths, err := c.SearchPaths(ctx, clean, "src/z.go", false, nil); err != nil || !slices.Equal(paths, []string{"src/z.go"}) {
+		t.Fatalf("manual refresh lost the visible search index: %v %v", paths, err)
+	}
+	// Removing through the file service can refresh before the native event is delivered.
+	if err := c.Remove(ctx, w.ID, "src/z.go"); err != nil {
+		t.Fatal(err)
+	}
+	deleted, err := c.RefreshIndex(ctx, w.Path, verified)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before = conn.written.Load()
+	edits, added, err = c.IndexDelta(ctx, deleted, verified, len(rows))
+	deleteBytes := conn.written.Load() - before
+	if err != nil || !slices.Equal(edits, []protocol.IndexEdit{{Start: len(rows) - 1, Removed: 1}}) || len(added) != 0 || deleteBytes >= 256 {
+		t.Fatalf("delete delta: %v, added %v, %d bytes, %v", edits, added, deleteBytes, err)
+	}
+	t.Logf("deleting one file from %d rows used %d delta reply bytes", len(rows), deleteBytes)
+	rows = rows[:len(rows)-1]
+	clean = deleted
 	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("*.go\n"), 0600); err != nil {
 		t.Fatal(err)
 	}

@@ -73,7 +73,7 @@ func (s *services) root(name string) error {
 	}
 	return nil
 }
-func (s *services) dispatch(ctx context.Context, payload []byte, e *protocol.Encoder) error {
+func (s *services) dispatch(ctx context.Context, payload []byte, reply *serviceReply) error {
 	d := protocol.Decoder{Buffer: payload}
 	op := protocol.Operation(d.U32())
 	root := d.String()
@@ -105,6 +105,7 @@ func (s *services) dispatch(ctx context.Context, payload []byte, e *protocol.Enc
 		if err != nil {
 			return err
 		}
+		e := reply.encoder()
 		e.String(report.Host)
 		e.String(report.Problem)
 		e.U64(report.Removed.Bytes)
@@ -118,12 +119,12 @@ func (s *services) dispatch(ctx context.Context, payload []byte, e *protocol.Enc
 		if root != "" {
 			return protocol.ErrProtocol
 		}
-		return s.languageTools(ctx, &d, e)
+		return s.languageTools(ctx, &d, reply.encoder())
 	case protocol.PortList, protocol.PortConnect:
 		if root != "" {
 			return protocol.ErrProtocol
 		}
-		return s.port(ctx, op, &d, e)
+		return s.port(ctx, op, &d, reply.encoder())
 	case protocol.ConfigurationRead, protocol.SettingsSave:
 		if root != "" {
 			return protocol.ErrProtocol
@@ -146,6 +147,7 @@ func (s *services) dispatch(ctx context.Context, payload []byte, e *protocol.Enc
 		if err != nil {
 			return err
 		}
+		e := reply.encoder()
 		e.String(directory)
 		e.U32(uint32(len(snapshot.Files)))
 		names := make([]string, 0, len(snapshot.Files))
@@ -164,7 +166,7 @@ func (s *services) dispatch(ctx context.Context, payload []byte, e *protocol.Enc
 		if err := d.Done(); err != nil {
 			return err
 		}
-		return browseDirectory(ctx, directory, e)
+		return browseDirectory(ctx, directory, reply.encoder())
 	case protocol.GitCommand, protocol.GitRepositories, protocol.GitCheckIgnore, protocol.GitRebasing, protocol.FileRead, protocol.FileSave, protocol.FileHistoryList, protocol.FileHistoryRestore, protocol.FileHistoryRead, protocol.ProcessOpen, protocol.TerminalOpen, protocol.IndexOpen, protocol.TextSearch, protocol.WorkspaceWatch:
 		if root == "" {
 			return protocol.ErrProtocol
@@ -176,38 +178,38 @@ func (s *services) dispatch(ctx context.Context, payload []byte, e *protocol.Enc
 		if err := d.Done(); err != nil {
 			return err
 		}
-		return s.watchWorkspace(ctx, root, after, e)
+		return s.watchWorkspace(ctx, root, after, reply)
 	case protocol.DebugAdapterOpen:
-		return s.openDebugAdapter(ctx, root, &d, e)
+		return s.openDebugAdapter(ctx, root, &d, reply.encoder())
 	case protocol.DebugTerminalOpen:
-		return s.openDebugTerminal(ctx, root, &d, e)
+		return s.openDebugTerminal(ctx, root, &d, reply.encoder())
 	case protocol.TextSearch:
-		return s.searchText(ctx, root, &d, e)
+		return s.searchText(ctx, root, &d, reply.encoder())
 	case protocol.GitCommand:
-		return s.git(ctx, root, &d, e)
+		return s.git(ctx, root, &d, reply.encoder())
 	case protocol.GitRepositories:
-		return s.gitRepositories(ctx, root, &d, e)
+		return s.gitRepositories(ctx, root, &d, reply.encoder())
 	case protocol.GitCheckIgnore:
-		return s.gitCheckIgnore(ctx, root, &d, e)
+		return s.gitCheckIgnore(ctx, root, &d, reply.encoder())
 	case protocol.GitRebasing:
 		if err := d.Done(); err != nil {
 			return err
 		}
-		return s.gitRebasing(ctx, root, e)
+		return s.gitRebasing(ctx, root, reply.encoder())
 	case protocol.FileHistoryList, protocol.FileHistoryRestore, protocol.FileHistoryRead:
-		return s.fileHistory(ctx, op, root, &d, e)
+		return s.fileHistory(ctx, op, root, &d, reply.encoder())
 	case protocol.FileRead, protocol.FileSave:
-		return s.file(op, root, &d, e)
+		return s.file(op, root, &d, reply.encoder())
 	case protocol.DiffPatch:
-		return s.diff(ctx, &d, e)
+		return s.diff(ctx, &d, reply.encoder())
 	case protocol.ProcessOpen, protocol.TerminalOpen, protocol.StreamRead, protocol.StreamWrite, protocol.StreamResize, protocol.StreamClose, protocol.StreamWait, protocol.StreamCloseWrite:
-		return s.process(ctx, op, root, &d, e)
+		return s.process(ctx, op, root, &d, reply)
 	case protocol.IndexOpen, protocol.IndexNext, protocol.IndexClose, protocol.IndexDelta, protocol.PathSearch:
-		return s.index(ctx, op, root, &d, e)
+		return s.index(ctx, op, root, &d, reply.encoder())
 	case protocol.SyntaxAnalyze, protocol.SyntaxRelease:
-		return s.analyze(ctx, op, &d, e)
+		return s.analyze(ctx, op, &d, reply.encoder())
 	case protocol.ExtensionList, protocol.ExtensionLoad, protocol.ExtensionResource, protocol.ExtensionResources, protocol.ExtensionProcess, protocol.ExtensionLanguageProcess, protocol.ExtensionBegin, protocol.ExtensionWrite, protocol.ExtensionPrepare, protocol.ExtensionCommit, protocol.ExtensionAbort, protocol.ExtensionEnable, protocol.ExtensionRemove:
-		return s.extensions.dispatch(ctx, op, root, &d, e)
+		return s.extensions.dispatch(ctx, op, root, &d, reply.encoder())
 	default:
 		return protocol.ErrProtocol
 	}

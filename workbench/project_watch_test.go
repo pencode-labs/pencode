@@ -196,7 +196,7 @@ func TestProjectWatchPublishesCompleteTreeSnapshot(t *testing.T) {
 	for _, fail := range []bool{false, true} {
 		t.Run(fmt.Sprint(fail), func(t *testing.T) {
 			old := treeEntry{Path: "old.go"}
-			scan := &pencodeProjectScan{staged: true, cancel: func() {}, results: make(chan *pencodeTreeBatch, 1), buffers: make(chan *pencodeTreeBatch, 2)}
+			scan := &pencodeProjectScan{mode: treeScanChanges, cancel: func() {}, results: make(chan *pencodeTreeBatch, 1), buffers: make(chan *pencodeTreeBatch, 2)}
 			p := &pencodeProject{Path: "/project", Entries: []treeEntry{old}, scan: scan, index: 3}
 			m := &workspaceModel{projects: []*pencodeProject{p}, activeProjectIndex: 0}
 			batch := &pencodeTreeBatch{index: 7, count: 1}

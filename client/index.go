@@ -7,18 +7,28 @@ import (
 )
 
 func (c *Client) OpenIndex(ctx context.Context, root string) (uint64, error) {
-	return c.openIndex(ctx, root, 0)
+	return c.RescanIndex(ctx, root, 0)
 }
 
 // RefreshIndex reuses the previous snapshot and rereads directories reported by
 // the native watcher. A missing or invalid snapshot is rebuilt in full.
 func (c *Client) RefreshIndex(ctx context.Context, root string, previous uint64) (uint64, error) {
-	return c.openIndex(ctx, root, previous)
+	return c.openIndex(ctx, root, previous, false)
 }
 
-func (c *Client) openIndex(ctx context.Context, root string, previous uint64) (uint64, error) {
+// RescanIndex verifies the whole workspace on disk while previous remains queryable.
+func (c *Client) RescanIndex(ctx context.Context, root string, previous uint64) (uint64, error) {
+	return c.openIndex(ctx, root, previous, true)
+}
+
+func (c *Client) openIndex(ctx context.Context, root string, previous uint64, full bool) (uint64, error) {
 	e := service(protocol.IndexOpen, root)
 	e.U64(previous)
+	if full {
+		e.U32(1)
+	} else {
+		e.U32(0)
+	}
 	d, err := c.execute(ctx, &e)
 	if err != nil {
 		return 0, err

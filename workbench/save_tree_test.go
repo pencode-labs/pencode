@@ -23,7 +23,7 @@ func TestSavePreservesExplorer(t *testing.T) {
 		resourceTestWrite(t, p, fmt.Sprintf("item-%02d.go", i), "package demo\n")
 	}
 	resourceTestWrite(t, p, "folder/child.go", "package demo\n")
-	m.startProjectScan(p, false)
+	m.startProjectScan(p, treeScanDisk)
 	waitPencodeProjectScan(t, p, func() { languageInteractionStep(t, app) })
 	// Drain setup notifications before measuring an ordinary save.
 	deadline := time.Now().Add(5 * time.Second)

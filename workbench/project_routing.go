@@ -65,7 +65,7 @@ func (m *workspaceModel) activateOpenProject(profile connection.Profile, directo
 				p.Loose = false
 				m.rememberRecentProject(p.workspace)
 				m.startProjectWatch(p)
-				m.startProjectScan(p, true)
+				m.startProjectScan(p, treeScanInitial)
 			}
 			m.activateProject(p)
 			setPencodeEditorValue(m.fontResources, m.surface, m.activeContent())

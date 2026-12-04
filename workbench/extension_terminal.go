@@ -89,6 +89,9 @@ func (t *extensionTerminal) capture(w *module.Content) {
 	t.anchor, t.caretOffset = field.Anchor, field.Caret
 	t.scrollX, t.scrollY = area.ScrollX, area.ScrollY
 	t.follow = t.anchor == t.caretOffset && (!ok || height-link.Content.Height-area.ScrollY < 24)
+	if area.FollowTail != t.follow {
+		w.Mut[engineui.Textarea](t.control).FollowTail = t.follow
+	}
 }
 
 func (t *extensionTerminal) render(m *workspaceModel, cols, rows int) {
@@ -194,7 +197,12 @@ func (t *extensionTerminal) sync(w *module.Content, m *workspaceModel, id string
 		return false
 	}
 	cols := max(2, min(1000, int(link.Content.Width/width)))
-	rows := max(1, min(500, int(link.Content.Height/height)))
+	visibleRows := max(1, min(500, int(link.Content.Height/height)))
+	rows := visibleRows
+	if t.screen != nil && (m.resize.target == pencodeResizeSidebar || m.resize.target == pencodeResizeBottom) {
+		// The viewport tracks the pointer. Rewrap VT history once the divider settles.
+		cols, rows = t.cols, t.rows
+	}
 	changed := t.dirty || t.cols != cols || t.rows != rows || t.theme != m.workbenchTheme
 	if t.control != control {
 		t.unbind(w)
@@ -226,7 +234,7 @@ func (t *extensionTerminal) sync(w *module.Content, m *workspaceModel, id string
 	transform, _ := w.Get[scene.UITransform](visual)
 	stack, _ := w.Get[scene.UIStackIndex](visual)
 	first := max(0, int(area.ScrollY/height))
-	used := t.paintRows(w, control, stack, transform, width, height, first, first+rows+2)
+	used := t.paintRows(w, control, stack, transform, width, height, first, first+visibleRows+2)
 	for _, e := range t.decorations[used:] {
 		w.SetIfChanged(e, scene.Visibility{})
 	}

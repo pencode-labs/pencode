@@ -82,5 +82,5 @@ func (m *workspaceModel) nameUntitled(j *fileIOJob) {
 		}
 	}
 	m.syncActiveProjectFields()
-	m.startProjectSnapshot(p, false, true)
+	m.startProjectScan(p, treeScanChanges)
 }

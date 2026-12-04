@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/pencode-labs/pencode/protocol"
@@ -28,6 +29,53 @@ func TestIdleServiceStreamsMemory(t *testing.T) {
 			testIdleServiceStreamsMemory(t, burst)
 		})
 	}
+}
+
+func TestParkedServicesBorrowNoResponseBuffer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		const root = "/project"
+		stream := &serviceStream{done: make(chan struct{}), waitDone: make(chan struct{})}
+		watch := &workspaceWatch{journal: fileEventJournal{changed: make(chan struct{}), version: 1}}
+		s := services{
+			roots:   map[string]bool{root: true},
+			streams: map[uint64]*serviceStream{1: stream},
+			watches: map[string]*workspaceWatch{root: watch},
+		}
+		pool := newResponses(ctx)
+		for _, op := range []protocol.Operation{protocol.StreamRead, protocol.StreamWait, protocol.WorkspaceWatch} {
+			var request protocol.Encoder
+			request.U32(uint32(op))
+			if op == protocol.WorkspaceWatch {
+				request.String(root)
+			} else {
+				request.String("")
+			}
+			request.U64(1)
+			reply := serviceReply{pool: pool}
+			done := make(chan error, 1)
+			go func() { done <- s.dispatch(ctx, request.Buffer, &reply) }()
+			synctest.Wait()
+			if len(done) != 0 || reply.result != nil {
+				t.Fatalf("operation %v should be waiting without a response buffer", op)
+			}
+			switch op {
+			case protocol.StreamRead:
+				close(stream.done)
+			case protocol.StreamWait:
+				close(stream.waitDone)
+			case protocol.WorkspaceWatch:
+				watch.journal.publish(protocol.WorkspaceTreeChanged, nil, false)
+			}
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			if op != protocol.StreamWait && (reply.result == nil || len(reply.result.Buffer) == 0) {
+				t.Fatalf("operation %v did not encode its result", op)
+			}
+		}
+	})
 }
 
 func testIdleServiceStreamsMemory(t *testing.T, burst bool) {
@@ -56,7 +104,7 @@ func testIdleServiceStreamsMemory(t *testing.T, burst bool) {
 			}
 			for received := 0; received < len(payload); {
 				e.Reset()
-				if err := s.read(ctx, &e); err != nil {
+				if err := s.read(ctx, &serviceReply{result: &e}); err != nil {
 					t.Fatal(err)
 				}
 				received += len(e.Buffer) - 8
@@ -109,7 +157,7 @@ func TestServiceStreamBacklogGrowsToBoundedWindow(t *testing.T) {
 	offset := 0
 	for {
 		e.Reset()
-		if err := s.read(ctx, &e); err != nil {
+		if err := s.read(ctx, &serviceReply{result: &e}); err != nil {
 			t.Fatal(err)
 		}
 		d := protocol.Decoder{Buffer: e.Buffer}
@@ -200,7 +248,7 @@ func benchmarkServiceStream(b *testing.B, size int) {
 	for range 16 {
 		requests <- struct{}{}
 		e.Reset()
-		if err := s.read(ctx, &e); err != nil {
+		if err := s.read(ctx, &serviceReply{result: &e}); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -209,7 +257,7 @@ func benchmarkServiceStream(b *testing.B, size int) {
 	for b.Loop() {
 		requests <- struct{}{}
 		e.Reset()
-		if err := s.read(ctx, &e); err != nil {
+		if err := s.read(ctx, &serviceReply{result: &e}); err != nil {
 			b.Fatal(err)
 		}
 	}

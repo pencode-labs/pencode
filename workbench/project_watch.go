@@ -25,6 +25,7 @@ type pencodeProjectWatch struct {
 	fileCount int
 	mu        sync.Mutex
 	pending   atomic.Uint32
+	failed    atomic.Bool
 	reset     bool
 }
 
@@ -51,7 +52,6 @@ func (m *workspaceModel) startProjectWatch(project *pencodeProject) {
 
 func (w *pencodeProjectWatch) run(ctx context.Context, next func(context.Context) (protocol.WorkspaceChange, error), wake func()) {
 	initialized := false
-	failed := false
 	retryDelay := projectWatchRetryInitial
 	defer func() {
 		if !initialized {
@@ -68,10 +68,9 @@ func (w *pencodeProjectWatch) run(ctx context.Context, next func(context.Context
 				close(w.ready)
 				initialized = true
 			}
-			if !failed {
+			if !w.failed.Swap(true) {
 				// Reconcile once on failure, then once after recovery.
 				// Repeated retries do not keep rescanning an idle project.
-				failed = true
 				w.pending.Or(uint32(protocol.WorkspaceTreeChanged | protocol.WorkspaceGitChanged | protocol.WorkspaceRepositoriesChanged))
 				select {
 				case w.errors <- err:
@@ -87,7 +86,7 @@ func (w *pencodeProjectWatch) run(ctx context.Context, next func(context.Context
 			retryDelay = min(retryDelay*2, projectWatchRetryMax)
 			continue
 		}
-		if failed {
+		if w.failed.Swap(false) {
 			// Keep only the latest status if recovery beats the UI frame.
 			select {
 			case <-w.errors:
@@ -98,7 +97,6 @@ func (w *pencodeProjectWatch) run(ctx context.Context, next func(context.Context
 				wake()
 			}
 		}
-		failed = false
 		retryDelay = projectWatchRetryInitial
 		if !initialized {
 			// The initial scan waits for the native watch to be installed.
@@ -160,6 +158,7 @@ func (m *workspaceModel) pollProjectWatches() bool {
 			}
 			if changes&protocol.WorkspaceRepositoriesChanged != 0 {
 				project.sourceControl.RepositoriesLoaded = false
+				project.sourceControl.repositoriesChangedDuringJob = project.sourceControl.Done != nil
 			}
 			if changes&protocol.WorkspaceTreeChanged != 0 && (reset || changes&(protocol.WorkspaceRepositoriesChanged|protocol.WorkspaceIgnoreChanged) != 0) {
 				project.treeRepositories = nil
@@ -181,8 +180,7 @@ func (m *workspaceModel) pollProjectWatches() bool {
 		// Never restart a scan in flight. Keep one follow-up snapshot instead.
 		if project.treePending && project.scan == nil && (!m.quickOpen || project.tree.moved) {
 			project.treePending = false
-			m.startProjectSnapshot(project, false, true)
-			changed = changed || !project.tree.moved
+			m.startProjectScan(project, treeScanChanges)
 		}
 	}
 	return changed

@@ -138,7 +138,7 @@ func TestPencodeScanShowsRootBeforeWatchIsReady(t *testing.T) {
 	connectPencodeProject(t, p)
 	ready := make(chan struct{})
 	wakes := make(chan struct{}, 1)
-	p.scan = newBackendProjectScan(p.backend, p.workspace, true, 0, -1, nil, func() {
+	p.scan = newBackendProjectScan(p.backend, p.workspace, treeScanInitial, 0, -1, nil, func() {
 		select {
 		case wakes <- struct{}{}:
 		default:
@@ -252,7 +252,7 @@ func TestPencodeScanPublishesBeforeSlowSubtreeAndKeepsUserEdits(t *testing.T) {
 	}
 	project := &pencodeProject{Path: dir, Files: make(map[string]*openFile), Status: pencodeTreeLoading}
 	connectPencodeProject(t, project)
-	project.scan = newPencodeProjectScan(func(name string) ([]fs.DirEntry, error) { return fs.ReadDir(source, name) }, true, nil)
+	project.scan = newPencodeProjectScan(func(name string) ([]fs.DirEntry, error) { return fs.ReadDir(source, name) }, nil)
 	t.Cleanup(project.stopScan)
 	model := workspaceModel{backend: project.backend, projects: []*pencodeProject{project}, activeProjectIndex: 0}
 	t.Cleanup(model.stopFileIO)
@@ -288,7 +288,7 @@ func TestPencodeScanBatchesInvalidateQuickOpen(t *testing.T) {
 	}
 	project := &pencodeProject{Path: root, Files: make(map[string]*openFile)}
 	connectPencodeProject(t, project)
-	project.scan = newBackendProjectScan(project.backend, project.workspace, false, 0, -1, nil, nil, nil)
+	project.scan = newBackendProjectScan(project.backend, project.workspace, treeScanInitial, 0, -1, nil, nil, nil)
 	t.Cleanup(project.stopScan)
 	model := workspaceModel{backend: project.backend, projects: []*pencodeProject{project}, viewProject: project, activeProjectIndex: 0, pencodeProjectInteraction: pencodeProjectInteraction{quickQuery: "file-2999"}}
 	model.refreshQuickMatches()
@@ -315,7 +315,7 @@ func TestPencodeScanCancellationUnblocksBufferBackpressure(t *testing.T) {
 		source[fmt.Sprintf("file-%04d.go", index)] = &fstest.MapFile{}
 	}
 	wakes := make(chan struct{}, 2)
-	scan := newPencodeProjectScan(func(name string) ([]fs.DirEntry, error) { return fs.ReadDir(source, name) }, false, func() { wakes <- struct{}{} })
+	scan := newPencodeProjectScan(func(name string) ([]fs.DirEntry, error) { return fs.ReadDir(source, name) }, func() { wakes <- struct{}{} })
 	defer scan.cancel()
 	waitPencodeScanSignal(t, wakes)
 	waitPencodeScanSignal(t, wakes)
@@ -345,7 +345,7 @@ func TestPencodeScanWakesIdleWorkspace(t *testing.T) {
 		return nil
 	}}
 	project.Entries = nil
-	scan := newPencodeProjectScan(func(name string) ([]fs.DirEntry, error) { return fs.ReadDir(source, name) }, false, model.backgroundWake())
+	scan := newPencodeProjectScan(func(name string) ([]fs.DirEntry, error) { return fs.ReadDir(source, name) }, model.backgroundWake())
 	project.scan = scan
 	t.Cleanup(project.stopScan)
 	waitPencodeScanSignal(t, entered)
@@ -397,7 +397,7 @@ func TestPencodeRefreshAndCloseDiscardStaleScans(t *testing.T) {
 			}
 			project := &pencodeProject{Path: dir, Files: make(map[string]*openFile)}
 			connectPencodeProject(t, project)
-			old := newPencodeProjectScan(func(name string) ([]fs.DirEntry, error) { return fs.ReadDir(source, name) }, true, nil)
+			old := newPencodeProjectScan(func(name string) ([]fs.DirEntry, error) { return fs.ReadDir(source, name) }, nil)
 			project.scan = old
 			t.Cleanup(project.stopScan)
 			model := workspaceModel{backend: project.backend, projects: []*pencodeProject{project}, activeProjectIndex: 0}
@@ -435,7 +435,7 @@ func TestPencodeScanContinuesPastUnreadableSubtrees(t *testing.T) {
 		},
 	}
 	project := &pencodeProject{Path: "fixture", Files: make(map[string]*openFile)}
-	project.scan = newPencodeProjectScan(func(name string) ([]fs.DirEntry, error) { return fs.ReadDir(source, name) }, true, nil)
+	project.scan = newPencodeProjectScan(func(name string) ([]fs.DirEntry, error) { return fs.ReadDir(source, name) }, nil)
 	model := workspaceModel{backend: project.backend, projects: []*pencodeProject{project}, activeProjectIndex: 0}
 	t.Cleanup(model.stopFileIO)
 	waitPencodeProjectScan(t, project, func() { model.pollFileIO(); model.pollProjectScans() })
@@ -459,7 +459,7 @@ func BenchmarkProjectTreeRefresh(b *testing.B) {
 	if _, err := watch.Next(b.Context(), nil); err != nil {
 		b.Fatal(err)
 	}
-	m.startProjectScan(p, true)
+	m.startProjectScan(p, treeScanInitial)
 	waitPencodeProjectScan(b, p, func() { m.pollProjectScans() })
 	from, to := "nested/dir-08/source-file-064.go", "nested/dir-08/source-file-064a.go"
 	b.ReportAllocs()
@@ -470,7 +470,7 @@ func BenchmarkProjectTreeRefresh(b *testing.B) {
 		if _, err := watch.Next(b.Context(), nil); err != nil {
 			b.Fatal(err)
 		}
-		m.startProjectSnapshot(p, false, true)
+		m.startProjectScan(p, treeScanChanges)
 		waitPencodeProjectScan(b, p, func() { m.pollProjectScans() })
 		if !slices.ContainsFunc(p.Entries, func(e treeEntry) bool { return e.Path == to }) {
 			b.Fatal("missing renamed file", to, p.Status)
@@ -553,6 +553,36 @@ func TestIndexEditsMergeOverlappingMoves(t *testing.T) {
 			}
 			if capacity >= len(want) && testing.AllocsPerRun(50, run) != 0 {
 				t.Fatal("delta allocated with spare row capacity")
+			}
+		}
+	}
+}
+
+func TestTreeRemovalPatchesCachedRows(t *testing.T) {
+	base := []treeEntry{
+		{Path: "a", IsDir: true}, {Path: "a/b", IsDir: true, Depth: 1},
+		{Path: "a/b/x", Depth: 2}, {Path: "a/b/y", Depth: 2},
+		{Path: "a/c", IsDir: true, Depth: 1}, {Path: "a/c/z", Depth: 2}, {Path: "a/f", Depth: 1},
+		{Path: "d", IsDir: true}, {Path: "d/f", Depth: 1}, {Path: "z"},
+	}
+	model := workspaceModel{}
+	for _, edits := range [][]protocol.IndexEdit{
+		{{Start: 3, Removed: 1}},
+		{{Start: 2, Removed: 4}, {Start: 8, Removed: 1}},
+		{{Start: 2, Removed: 1}, {Start: 3, Removed: 1}, {Start: 6, Removed: 1}},
+		{{Start: 0, Removed: len(base)}},
+	} {
+		for _, expanded := range []map[string]bool{nil, {"a": true, "a/c": true}, {"a": true, "a/b": true, "a/c": true, "d": true}} {
+			p := pencodeProject{Entries: slices.Clone(base), ExpandedDirs: expanded}
+			want := pencodeProject{Entries: slices.Clone(base), ExpandedDirs: expanded}
+			for _, edit := range slices.Backward(edits) {
+				want.Entries = slices.Delete(want.Entries, edit.Start, edit.Start+edit.Removed)
+			}
+			p.visibleTreeRows(&model)
+			p.applyIndexEdits(edits, nil)
+			expected := want.visibleTreeRows(&model)
+			if p.tree.built != p.tree.revision || !slices.Equal(p.tree.rows, expected) || !slices.Equal(p.Entries, want.Entries) {
+				t.Fatalf("edits %v, rows %v want %v, entries %v want %v", edits, p.tree.rows, expected, p.Entries, want.Entries)
 			}
 		}
 	}

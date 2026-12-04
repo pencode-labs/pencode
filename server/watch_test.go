@@ -35,7 +35,7 @@ func TestWorkspaceWatchOverflowForcesRefresh(t *testing.T) {
 		for {
 			var e protocol.Encoder
 			w.journal.mu.Lock()
-			ready := w.journal.encode(after, &e)
+			ready := w.journal.encode(after, &serviceReply{result: &e})
 			changed := w.journal.changed
 			w.journal.mu.Unlock()
 			if ready {
@@ -126,7 +126,7 @@ func TestFileJournalFanoutAndOverflow(t *testing.T) {
 	j.publish(protocol.WorkspaceGitChanged, []protocol.FileEvent{file}, false)
 	for range 2 {
 		var e protocol.Encoder
-		if !j.encode(after, &e) {
+		if !j.encode(after, &serviceReply{result: &e}) {
 			t.Fatal("subscriber stole another reader's event")
 		}
 		d := protocol.Decoder{Buffer: e.Buffer}
@@ -139,7 +139,7 @@ func TestFileJournalFanoutAndOverflow(t *testing.T) {
 		j.publish(protocol.WorkspaceGitChanged, nil, false)
 	}
 	var e protocol.Encoder
-	if !j.encode(after, &e) {
+	if !j.encode(after, &serviceReply{result: &e}) {
 		t.Fatal("slow subscriber did not wake")
 	}
 	d := protocol.Decoder{Buffer: e.Buffer}
@@ -191,6 +191,32 @@ func TestWorkspaceWatchClassifiesEventsWithoutAllocating(t *testing.T) {
 	}
 }
 
+func TestWorkspaceWatchRemoveDirectoryAllocations(t *testing.T) {
+	root := t.TempDir()
+	w := testWorkspaceWatcher(t, root)
+	defer w.watcher.Close()
+	removed := filepath.Join(root, "removed-directory-with-a-long-name")
+	child := filepath.Join(removed, "child")
+	for i := range 1024 {
+		w.directories[fmt.Sprintf("%s-sibling-%d", removed, i)] = false
+	}
+	event := filewatch.Event{Name: removed, Op: filewatch.Remove}
+	if allocs := testing.AllocsPerRun(10, func() {
+		w.directories[removed], w.directories[child] = false, false
+		if err := w.event(t.Context(), event); err != nil {
+			t.Fatal(err)
+		}
+	}); allocs != 0 {
+		t.Fatalf("removing a watched directory allocated %g times", allocs)
+	}
+	if _, found := w.directories[removed]; found || len(w.directories) != 1024 {
+		t.Fatalf("incorrect watched subtree after removal: %d directories", len(w.directories))
+	}
+	if _, found := w.directories[child]; found {
+		t.Fatal("removed child is still watched")
+	}
+}
+
 func TestWorkspaceTreeChangesBoundedAndRetainedUntilSnapshot(t *testing.T) {
 	var tree workspaceTreeChanges
 	if allocations := testing.AllocsPerRun(1000, func() { tree.add("src") }); allocations != 0 {
@@ -218,7 +244,7 @@ func TestWorkspaceWatchFailureCanBeReinstalled(t *testing.T) {
 	root := filepath.ToSlash(t.TempDir())
 	s.roots[root] = true
 	var encoder protocol.Encoder
-	if err := s.watchWorkspace(ctx, root, 0, &encoder); err != nil {
+	if err := s.watchWorkspace(ctx, root, 0, &serviceReply{result: &encoder}); err != nil {
 		t.Fatal(err)
 	}
 	old := s.watches[root]
@@ -227,10 +253,10 @@ func TestWorkspaceWatchFailureCanBeReinstalled(t *testing.T) {
 	old.journal.mu.Lock()
 	after := old.journal.version
 	old.journal.mu.Unlock()
-	if err := s.watchWorkspace(ctx, root, after, &encoder); !errors.Is(err, failure) {
+	if err := s.watchWorkspace(ctx, root, after, &serviceReply{result: &encoder}); !errors.Is(err, failure) {
 		t.Fatalf("watcher error = %v", err)
 	}
-	if err := s.watchWorkspace(ctx, root, after, &encoder); err != nil {
+	if err := s.watchWorkspace(ctx, root, after, &serviceReply{result: &encoder}); err != nil {
 		t.Fatal(err)
 	}
 	if s.watches[root] == old {

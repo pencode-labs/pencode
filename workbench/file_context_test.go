@@ -225,7 +225,7 @@ func TestFileContextTargetsScrolledRowsAndInactiveProjects(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	model.startProjectScan(project, false)
+	model.startProjectScan(project, treeScanDisk)
 	waitPencodeProjectScan(t, project, func() { languageInteractionStep(t, app) })
 	languageInteractionStep(t, app)
 	rowID := model.projectTreeRowID(project, "item-35.txt")
@@ -368,7 +368,7 @@ func TestFileContextKeyboardPasteAndDisabledItems(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(project.Path, "target"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	model.startProjectScan(project, false)
+	model.startProjectScan(project, treeScanDisk)
 	waitPencodeProjectScan(t, project, func() { languageInteractionStep(t, app) })
 	languageInteractionStep(t, app)
 	press := func(key input.KeyCode) {

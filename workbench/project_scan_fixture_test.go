@@ -8,10 +8,10 @@ import (
 	"strings"
 )
 
-func newPencodeProjectScan(readDir func(string) ([]fs.DirEntry, error), initial bool, wake func()) *pencodeProjectScan {
+func newPencodeProjectScan(readDir func(string) ([]fs.DirEntry, error), wake func()) *pencodeProjectScan {
 	ctx, cancel := context.WithCancel(context.Background())
 	scan := &pencodeProjectScan{
-		cancel: cancel, initial: initial,
+		cancel:  cancel,
 		results: make(chan *pencodeTreeBatch, 2),
 		buffers: make(chan *pencodeTreeBatch, 2),
 	}

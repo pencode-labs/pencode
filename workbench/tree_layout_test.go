@@ -115,3 +115,62 @@ func TestPencodeTreeRefreshKeepsScrolledRowPositions(t *testing.T) {
 		verify()
 	}
 }
+
+func TestManualTreeRefreshKeepsScrolledSelection(t *testing.T) {
+	app, session := newPencodeTestApp(t)
+	m := session.active.model
+	p, world := m.activeProjectState(), m.fontResources
+	for i := range 80 {
+		resourceTestWrite(t, p, fmt.Sprintf("src/file-%02d.go", i), "")
+	}
+	m.startProjectScan(p, treeScanDisk)
+	waitPencodeProjectScan(t, p, func() { languageInteractionStep(t, app) })
+	m.toggleProjectDirectory(p, "src", 0)
+	const path = "src/file-34.go"
+	p.tree.selection.set(path)
+	markPencodeRootDirtyByModel(world, m)
+	languageInteractionStep(t, app)
+	world.Mut[scene.UIScroll](p.tree.area).Position[1] = -900
+	languageInteractionStep(t, app)
+	id := m.projectTreeRowID(p, path)
+	control, ok := world.HTMLControl(m.surface, id)
+	if !ok {
+		t.Fatal("missing selected row before refresh")
+	}
+	revision := p.tree.revision
+	verify := func() {
+		t.Helper()
+		got, ok := world.HTMLControl(m.surface, id)
+		if !ok || got != control || p.tree.selection.anchor != path || !p.ExpandedDirs["src"] {
+			t.Fatal("refresh replaced the selected row or folded its parent")
+		}
+		if pos := world.Ref[scene.UIScroll](p.tree.area).Position.Y(); pos != -900 {
+			t.Fatalf("refresh moved the viewport to %v", pos)
+		}
+	}
+	for _, action := range []string{"toolbar", "context"} {
+		before := p.index
+		ready := make(chan struct{})
+		watch := p.watch
+		p.watch = &pencodeProjectWatch{ready: ready}
+		if action == "toolbar" {
+			m.reloadFromDisk()
+		} else {
+			m.fileContext = pencodeFileContext{project: p, path: path, open: true}
+			m.handleFileContextEvent(world, "file-context-refresh", "")
+		}
+		p.watch = watch
+		markPencodeRootDirtyByModel(world, m)
+		languageInteractionStep(t, app)
+		close(ready)
+		verify()
+		if p.index != before || p.scan == nil || p.scan.mode != treeScanDisk {
+			t.Fatal("refresh discarded its baseline or skipped disk verification")
+		}
+		waitPencodeProjectScan(t, p, func() { languageInteractionStep(t, app) })
+		verify()
+		if p.tree.revision != revision {
+			t.Fatal("identical disk scan invalidated the visible row index")
+		}
+	}
+}

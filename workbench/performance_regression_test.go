@@ -24,7 +24,7 @@ func TestCachedSelectionRetainsTreeNodes(t *testing.T) {
 		resourceTestWrite(t, p, name, "package demo\n")
 	}
 	p.stopWatch()
-	m.startProjectScan(p, false)
+	m.startProjectScan(p, treeScanDisk)
 	waitPencodeProjectScan(t, p, func() { languageInteractionStep(t, app) })
 	openFileAndWait(t, m, "other.go")
 	markPencodeRootDirtyByModel(m.fontResources, m)

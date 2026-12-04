@@ -1,8 +1,10 @@
 package workbench
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -161,5 +163,42 @@ func TestProjectResourcesCreationValidationAndRootProtection(t *testing.T) {
 	}
 	if err := fileDialogAndWait(t, model); err == nil {
 		t.Fatal("creating an existing file was accepted")
+	}
+}
+
+func TestDeletingResourcesRetainsTreeUntilCommit(t *testing.T) {
+	for _, partial := range []bool{false, true} {
+		t.Run(fmt.Sprint(partial), func(t *testing.T) {
+			m, p := resourceTestModel(t)
+			for _, name := range []string{"a.txt", "keep/k.txt", "z/d.txt"} {
+				resourceTestWrite(t, p, name, "")
+			}
+			m.startProjectWatch(p)
+			t.Cleanup(p.stopWatch)
+			m.startProjectScan(p, treeScanInitial)
+			waitPencodeProjectScan(t, p, func() { m.pollProjectScans() })
+			previous := p.index
+			paths := []string{"a.txt", "z"}
+			if partial {
+				paths = []string{"a.txt", "missing", "z"}
+			}
+			m.fileContext = pencodeFileContext{project: p, dialog: "delete", paths: paths}
+			err := fileDialogAndWait(t, m)
+			if (err != nil) != partial || p.scan == nil || p.index != previous || len(p.Entries) != 5 {
+				t.Fatalf("deletion discarded the visible snapshot: %v, %v", p.Entries, err)
+			}
+			if !partial && p.scan.mode != treeScanChanges {
+				t.Fatal("successful deletion started a full disk scan")
+			}
+			p.visibleTreeRows(m)
+			waitPencodeProjectScan(t, p, func() { m.pollProjectScans() })
+			want := []string{"keep", "keep/k.txt"}
+			if partial {
+				want = append(want, "z", "z/d.txt")
+			}
+			if !slices.EqualFunc(p.Entries, want, func(row treeEntry, name string) bool { return row.Path == name }) {
+				t.Fatalf("visible paths after deletion: %v, want %v", p.Entries, want)
+			}
+		})
 	}
 }

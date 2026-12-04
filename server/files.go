@@ -2,18 +2,19 @@ package server
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"time"
 
+	"github.com/pencode-labs/pencode/internal/buffer"
 	"github.com/pencode-labs/pencode/protocol"
 	"github.com/pencode-labs/pencode/server/workspace"
 )
 
-func readServiceFile(root, name string, links bool, limit int) ([]byte, error) {
+func appendServiceFile(dst []byte, root, name string, links bool, limit int) ([]byte, error) {
 	if !filepath.IsLocal(name) {
 		return nil, protocol.ErrProtocol
 	}
@@ -24,14 +25,14 @@ func readServiceFile(root, name string, links bool, limit int) ([]byte, error) {
 	defer r.Close()
 	info, err := r.Lstat(name)
 	if links && os.IsNotExist(err) {
-		return nil, nil
+		return dst, nil
 	}
 	if err != nil {
 		return nil, err
 	}
 	if links && info.Mode()&os.ModeSymlink != 0 {
 		v, err := r.Readlink(name)
-		return []byte(v), err
+		return append(dst, v...), err
 	}
 	if links && (!info.Mode().IsRegular() || info.Size() > int64(limit)) {
 		return nil, errors.New("file exceeds read budget")
@@ -48,8 +49,8 @@ func readServiceFile(root, name string, links bool, limit int) ([]byte, error) {
 	if !info.Mode().IsRegular() || info.Size() > int64(limit) {
 		return nil, errors.New("file exceeds read budget")
 	}
-	data, err := io.ReadAll(io.LimitReader(f, int64(limit)+1))
-	if len(data) > limit {
+	data, err := buffer.AppendReadAll(dst, f, int(info.Size()), limit)
+	if errors.Is(err, buffer.ErrLimit) {
 		return nil, errors.New("file exceeds read budget")
 	}
 	return data, err
@@ -74,7 +75,7 @@ func (s *services) saveServiceFile(root, name, before, after string) error {
 		}
 		mode = info.Mode().Perm()
 	}
-	data, err := readServiceFile(root, name, true, protocol.MaxMessage-4096)
+	data, err := appendServiceFile(nil, root, name, true, protocol.MaxMessage-4096)
 	if err != nil {
 		return err
 	}
@@ -125,11 +126,14 @@ func (s *services) file(op protocol.Operation, root string, d *protocol.Decoder,
 		if err := d.Done(); err != nil {
 			return err
 		}
-		data, err := readServiceFile(root, name, flags != 0, limit)
+		header := len(e.Buffer)
+		e.U32(0)
+		data, err := appendServiceFile(e.Buffer, root, name, flags != 0, limit)
 		if err != nil {
 			return err
 		}
-		e.Bytes(data)
+		binary.LittleEndian.PutUint32(data[header:], uint32(len(data)-header-4))
+		e.Buffer = data
 	case protocol.FileSave:
 		name, before, after := d.String(), d.String(), d.String()
 		if err := d.Done(); err != nil {

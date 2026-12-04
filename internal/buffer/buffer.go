@@ -6,6 +6,7 @@ import (
 	"io"
 	"slices"
 	"sync"
+	"weak"
 )
 
 var sizes = [...]int{1 << 10, 2 << 10, 4 << 10, 8 << 10, 16 << 10, 32 << 10, 64 << 10, 128 << 10, 256 << 10, 512 << 10, 1 << 20}
@@ -15,6 +16,30 @@ var ErrLimit = errors.New("buffer: read exceeds limit")
 
 // Buffer must not be accessed after Put or shared while being resized.
 type Buffer struct{ Bytes []byte }
+
+// Scratch belongs to one reader. Small buffers stay warm, while a GC can
+// reclaim storage from an occasional large message once its caller lets go.
+type Scratch struct {
+	large weak.Pointer[[]byte]
+	small []byte
+}
+
+// AtLeast returns reusable storage with at least size bytes. Its contents
+// are borrowed until the next call.
+func (s *Scratch) AtLeast(size int) []byte {
+	if size <= 64<<10 {
+		if len(s.small) < size {
+			s.small = make([]byte, size)
+		}
+		return s.small
+	}
+	if cached := s.large.Value(); cached != nil && len(*cached) >= size {
+		return *cached
+	}
+	data := make([]byte, size)
+	s.large = weak.Make(&data)
+	return data
+}
 
 func Get(size int) *Buffer {
 	for i, capacity := range sizes {
@@ -61,24 +86,29 @@ func (b *Buffer) Resize(size int) {
 // ReadAll uses a size hint, detects files growing beyond limit, and retains its
 // storage for the next file. A successful read owns exactly the bytes returned.
 func (b *Buffer) ReadAll(r io.Reader, size, limit int) error {
-	b.Bytes = b.Bytes[:0]
-	b.Resize(min(size+1, limit+1))
-	used := 0
+	var err error
+	b.Bytes, err = AppendReadAll(b.Bytes[:0], r, size, limit)
+	return err
+}
+
+// AppendReadAll preserves dst's prefix and reads at most limit+1 additional bytes.
+func AppendReadAll(dst []byte, r io.Reader, size, limit int) ([]byte, error) {
+	start := len(dst)
+	want := min(size, limit) + 1
 	for {
-		n, err := io.ReadFull(r, b.Bytes[used:])
-		used += n
+		dst = slices.Grow(dst, want)
+		n, err := io.ReadFull(r, dst[len(dst):len(dst)+want])
+		dst = dst[:len(dst)+n]
+		used := len(dst) - start
 		if used > limit {
-			b.Bytes = b.Bytes[:used]
-			return ErrLimit
+			return dst, ErrLimit
 		}
 		if err == io.EOF || err == io.ErrUnexpectedEOF {
-			b.Bytes = b.Bytes[:used]
-			return nil
+			return dst, nil
 		}
 		if err != nil {
-			b.Bytes = b.Bytes[:used]
-			return err
+			return dst, err
 		}
-		b.Resize(min(limit+1, max(512, used*2)))
+		want = min(limit+1-used, max(512, used))
 	}
 }

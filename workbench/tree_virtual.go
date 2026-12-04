@@ -114,7 +114,8 @@ func (tree *pencodeTreeView) index(entries []treeEntry) {
 	for i := range entries {
 		for count > 0 && entries[stack[count-1]].Depth >= entries[i].Depth {
 			count--
-			entries[stack[count]].end = uint32(i)
+			start := int(stack[count])
+			entries[start].subtree = uint32(i - start)
 		}
 		if entries[i].IsDir {
 			stack[count] = int32(i)
@@ -122,9 +123,46 @@ func (tree *pencodeTreeView) index(entries []treeEntry) {
 		}
 	}
 	for _, i := range stack[:count] {
-		entries[i].end = uint32(len(entries))
+		entries[i].subtree = uint32(len(entries) - int(i))
 	}
 	tree.source, tree.indexed = first, len(entries)
+}
+
+// Deletions preserve the size of every surviving subtree except ancestors of
+// the first removed row in each range. Work backwards in old index coordinates.
+func (tree *pencodeTreeView) removeIndexedRows(entries []treeEntry, edits []protocol.IndexEdit) {
+	for _, edit := range slices.Backward(edits) {
+		before := edit.Start
+		for parent := path.Dir(entries[before].Path); parent != "."; parent = path.Dir(parent) {
+			i, found := slices.BinarySearchFunc(entries[:before], treeEntry{Path: parent, IsDir: true}, compareTreeEntries)
+			if !found {
+				// A progressive root preview can have an incomplete ancestry.
+				tree.source = nil
+				return
+			}
+			removed := min(edit.Removed, i+int(entries[i].subtree)-edit.Start)
+			entries[i].subtree -= uint32(removed)
+			before = i
+		}
+	}
+	if tree.rows == nil || tree.built != tree.revision || tree.creating {
+		return
+	}
+	// Keep the prefix and renumber surviving visible rows in one pass.
+	first, _ := slices.BinarySearch(tree.rows, int32(edits[0].Start))
+	write, shift := first, int32(0)
+	for _, row := range tree.rows[first:] {
+		for len(edits) > 0 && int(row) >= edits[0].Start+edits[0].Removed {
+			shift += int32(edits[0].Removed)
+			edits = edits[1:]
+		}
+		if len(edits) == 0 || int(row) < edits[0].Start {
+			tree.rows[write] = row - shift
+			write++
+		}
+	}
+	tree.rows = tree.rows[:write]
+	tree.built = tree.revision + 1
 }
 
 func (project *pencodeProject) visibleTreeRows(model *workspaceModel) []int32 {
@@ -146,7 +184,7 @@ func (project *pencodeProject) visibleTreeRows(model *workspaceModel) []int32 {
 			tree.rows = append(tree.rows, -1)
 		}
 		if entry.IsDir && !project.ExpandedDirs[entry.Path] {
-			i = int(entry.end)
+			i += int(entry.subtree)
 		} else {
 			i++
 		}
@@ -162,7 +200,7 @@ func (project *pencodeProject) treeRange(world *module.Content, model *workspace
 	if scroll := world.Ref[scene.UIScroll](project.tree.area); scroll != nil {
 		height, position = scroll.ViewportSize.Y(), scroll.Position.Y()
 	}
-	if project.tree.restore && project.scan == nil {
+	if project.tree.restore && !project.loadingTree() {
 		position = project.tree.position
 	}
 	// Layout clamps the native scrollbar to the refreshed content height.
@@ -171,7 +209,7 @@ func (project *pencodeProject) treeRange(world *module.Content, model *workspace
 	position = min(0, max(position, minPosition))
 	c := &model.fileContext
 	editing := c.project == project && c.inline() && c.needsFocus
-	if (model.revealProject == project || editing) && (project.scan == nil || project.scan.staged) {
+	if (model.revealProject == project || editing) && !project.loadingTree() {
 		target := model.revealPath
 		if editing {
 			target = c.path
@@ -248,7 +286,7 @@ func (model *workspaceModel) syncTreeScroll(world *module.Content) bool {
 			if project.tree.restore {
 				// Wait for indexing and layout before the scroll system can clamp
 				// the saved position against the complete content height.
-				if project.scan == nil && scroll.ViewportSize.Y() > 0 && scroll.ContentSize.Y() >= float32(len(project.visibleTreeRows(model))*pencodeTreeRowHeight) {
+				if !project.loadingTree() && scroll.ViewportSize.Y() > 0 && scroll.ContentSize.Y() >= float32(len(project.visibleTreeRows(model))*pencodeTreeRowHeight) {
 					scroll = world.Mut[scene.UIScroll](project.tree.area)
 					scroll.Position[1] = min(0, max(project.tree.position, -max(0, scroll.ContentSize.Y()-scroll.ViewportSize.Y())))
 					scroll.Momentum[1] = 0

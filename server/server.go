@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"path/filepath"
 	"sync"
 
 	"github.com/pencode-labs/pencode/internal/buffer"
@@ -138,14 +139,14 @@ func Serve(parent context.Context, conn io.ReadWriteCloser, options Options) err
 					activeMu.Unlock()
 					buffer.Put(payload)
 				}()
-				result := output.encoder()
-				err := services.dispatch(jobCtx, payload.Bytes, result)
-				output.reply(id, result, err)
+				reply := serviceReply{pool: output}
+				err := services.dispatch(jobCtx, payload.Bytes, &reply)
+				output.reply(id, reply.encoder(), err)
 			}(frame.ID)
 			continue
 		} else {
 			e = output.encoder()
-			err = dispatch(&store, frame, e)
+			err = dispatch(&store, services, frame, e)
 			if err == nil && frame.Kind == protocol.WorkspaceOpen {
 				d := protocol.Decoder{Buffer: e.Buffer}
 				id := d.U64()
@@ -164,7 +165,7 @@ func Serve(parent context.Context, conn io.ReadWriteCloser, options Options) err
 	}
 }
 
-func dispatch(s *workspace.Store, f protocol.Frame, e *protocol.Encoder) error {
+func dispatch(s *workspace.Store, services *services, f protocol.Frame, e *protocol.Encoder) error {
 	d := protocol.Decoder{Buffer: f.Payload}
 	switch f.Kind {
 	case protocol.WorkspaceOpen:
@@ -279,7 +280,16 @@ func dispatch(s *workspace.Store, f protocol.Frame, e *protocol.Encoder) error {
 		if err := d.Done(); err != nil {
 			return err
 		}
-		return s.Remove(id, name)
+		if err := s.Remove(id, name); err != nil {
+			return err
+		}
+		// The next index refresh may arrive before the native removal event.
+		services.mu.Lock()
+		root := services.projects[id]
+		if watch := services.watches[root]; watch != nil {
+			watch.tree.add(filepath.Dir(filepath.Join(root, filepath.FromSlash(name))))
+		}
+		services.mu.Unlock()
 	case protocol.ResourceRename:
 		id, from, to := d.U64(), d.String(), d.String()
 		if err := d.Done(); err != nil {

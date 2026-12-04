@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"path/filepath"
 	"slices"
@@ -171,6 +172,7 @@ type pencodeSourceControl struct {
 	MenuOpen                                bool
 	BranchSubmenu                           bool
 	RepositoriesLoaded                      bool
+	repositoriesChangedDuringJob            bool
 	RepositoriesCollapsed                   bool
 	BranchFocus                             bool
 	BranchMenuOpen                          bool
@@ -295,6 +297,7 @@ func (m *workspaceModel) projectSourceJob(s *pencodeSourceControl, root string, 
 	ctx, done, wake := s.Context, make(chan sourceResult, 1), m.backgroundWake()
 	selection := s.Selection
 	s.Done, s.JobKind, s.jobRoot = done, kind, root
+	s.repositoriesChangedDuringJob = false
 	m.sourceChanged()
 	go func() {
 		result := job()
@@ -306,10 +309,10 @@ func (m *workspaceModel) projectSourceJob(s *pencodeSourceControl, root string, 
 	}()
 }
 func (m *workspaceModel) refreshSourceControl() {
-	m.refreshProjectSourceControl(m.activeProjectState())
+	m.refreshProjectSourceControl(m.activeProjectState(), false)
 }
 
-func (m *workspaceModel) refreshProjectSourceControl(owner *pencodeProject) {
+func (m *workspaceModel) refreshProjectSourceControl(owner *pencodeProject, background bool) {
 	s, project, backend, activePath := &m.sourceControl, m.projectPath, m.backend, m.activePath
 	if owner != nil {
 		s, project, backend, activePath = &owner.sourceControl, owner.Path, owner.backend, owner.ActivePath
@@ -326,6 +329,12 @@ func (m *workspaceModel) refreshProjectSourceControl(owner *pencodeProject) {
 		directory = project
 	}
 	discover := !s.RepositoriesLoaded || s.Snapshot.Repository.Root == ""
+	var index uint64
+	if discover && background && owner != nil && owner.watch != nil && !owner.watch.failed.Load() && owner.scan == nil && !owner.treePending && owner.treeRepositories != nil {
+		// The explorer has finished this watched snapshot. Verify its Git
+		// markers (including the enclosing repository) without walking again.
+		index = owner.index
+	}
 	if s.FollowPath == activePath && s.Snapshot.Repository.Root != "" {
 		activePath = ""
 	}
@@ -338,7 +347,11 @@ func (m *workspaceModel) refreshProjectSourceControl(owner *pencodeProject) {
 		var repositories []string
 		if discover {
 			var err error
-			repositories, err = backend.GitRepositories(ctx, project)
+			repositories, err = backend.IndexRepositories(ctx, project, index)
+			if remote, ok := errors.AsType[*protocol.Error](err); index != 0 && ok && remote.Code == protocol.NotFound {
+				// A newer explorer snapshot can retire this one during the request.
+				repositories, err = backend.GitRepositories(ctx, project)
+			}
 			if err != nil {
 				return sourceResult{RepositoryError: err.Error()}
 			}
@@ -423,7 +436,8 @@ func (m *workspaceModel) pollSourceResult(s *pencodeSourceControl, project *penc
 					s.FollowPath = ""
 				}
 			}
-			s.RepositoriesLoaded = true
+			// A native repository change can arrive after the worker reads its snapshot.
+			s.RepositoriesLoaded = !s.repositoriesChangedDuringJob
 		}
 		if result.RepositoryRefs != nil && !slices.Equal(result.RepositoryRefs, s.RepositoryRefs) {
 			s.RepositoryRefs = result.RepositoryRefs
@@ -598,7 +612,7 @@ func (s *pencodeSourceControl) applySourceSnapshot(snapshot *sourceSnapshot, sta
 // Refresh only clean buffers after a workspace mutation. An edit made while Git
 // was running must never be overwritten by the completion callback.
 func (m *workspaceModel) reloadSourceFiles(project *pencodeProject) {
-	m.startProjectSnapshot(project, false, true)
+	m.startProjectScan(project, treeScanChanges)
 	if err := m.requestFileReload(project, true); err != nil {
 		m.setProjectStatus(project, err.Error())
 	}
@@ -631,13 +645,13 @@ func (m *workspaceModel) updateSourceControl(world *module.Content, state *input
 		changed = true
 	}
 	if m.projectPath != "" && (s.RefreshPending || !s.RefreshStarted) && !s.busy() && s.Done == nil && !s.modal() && !s.BranchMenuOpen && !s.MenuOpen {
-		m.refreshSourceControl()
+		m.refreshProjectSourceControl(m.activeProjectState(), true)
 		changed = true
 	}
 	for _, project := range m.projects {
 		other := &project.sourceControl
 		if other != s && (other.RefreshPending || !other.RefreshStarted) && !other.busy() && other.Done == nil && !other.modal() {
-			m.refreshProjectSourceControl(project)
+			m.refreshProjectSourceControl(project, true)
 			changed = true
 		}
 	}

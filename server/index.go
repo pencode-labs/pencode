@@ -288,7 +288,10 @@ func (p *serviceIndex) scan(ctx context.Context, root *os.Root, dir *indexDirect
 }
 func (s *services) index(ctx context.Context, op protocol.Operation, root string, d *protocol.Decoder, e *protocol.Encoder) error {
 	if op == protocol.IndexOpen {
-		previousID := d.U64()
+		previousID, full := d.U64(), d.U32()
+		if full > 1 {
+			return protocol.ErrProtocol
+		}
 		if err := d.Done(); err != nil {
 			return err
 		}
@@ -342,7 +345,7 @@ func (s *services) index(ctx context.Context, op protocol.Operation, root string
 				}
 			}
 		}
-		if previous == nil {
+		if full != 0 || previous == nil {
 			delta.full = true
 		}
 		if len(s.indexes) >= 64 {

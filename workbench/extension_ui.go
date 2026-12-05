@@ -122,7 +122,7 @@ type pencodeExtensionSurface struct {
 	needsFocus, visible            bool
 }
 
-func (model *workspaceModel) captureExtensionAction(world *module.Content, c peb.ActionContext) {
+func (model *workspaceModel) captureExtensionAction(world *module.Content, c peb.ActionContext, anchor string) {
 	rest, ok := strings.CutPrefix(c.ID, "extensions/")
 	if !ok {
 		return
@@ -131,8 +131,11 @@ func (model *workspaceModel) captureExtensionAction(world *module.Content, c peb
 	if !ok {
 		return
 	}
+	if anchor == "" {
+		anchor = c.ID
+	}
 	c.ID = local
-	invocation := pencodeExtensionInvocation{context: c, anchor: "action-extensions/" + owner + "/" + local}
+	invocation := pencodeExtensionInvocation{context: c, anchor: "action-" + anchor}
 	if world != nil {
 		if bounds, ok := model.extensionAnchorBounds(world, invocation.anchor); ok {
 			invocation.x, invocation.y = bounds.X, bounds.Y+bounds.Height

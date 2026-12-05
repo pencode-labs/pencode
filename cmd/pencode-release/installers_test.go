@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/pencode-labs/pencode/internal/updater"
 )
 
 // CI runs this with the native packaging tools on each supported architecture.
@@ -47,12 +49,32 @@ func TestNativeInstaller(t *testing.T) {
 	for _, name := range []string{"pencode-version", "LICENSE", "README.md", "README.zh-CN.md", "licenses/ONIX-LICENSE.txt", "resources/catalog.bin", "resources/base.dat"} {
 		writeTestFile(t, filepath.Join(payload, name), "fixture", 0o644)
 	}
+	if err := buildUpdateHelper(payload, project); err != nil {
+		t.Fatal(err)
+	}
 	destination := filepath.Join(t.TempDir(), "pencode-test"+installerExtension(runtime.GOOS))
 	if err := buildInstaller(stage, destination, project, "v1.2.3-rc.1"); err != nil {
 		t.Fatal(err)
 	}
 	if info, err := os.Stat(destination); err != nil || info.Size() == 0 {
 		t.Fatalf("installer missing or empty: %v", err)
+	}
+	// The updater must start in a temporary directory without the desktop resource catalog.
+	checkStage := filepath.Join(t.TempDir(), ".pencode-update-test")
+	manifest := filepath.Join(checkStage, "install.json")
+	writeTestFile(t, manifest, "{}", 0o600)
+	helper, err := os.ReadFile(filepath.Join(filepath.Dir(binary), updater.HelperName()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	helperPath := filepath.Join(checkStage, updater.HelperName())
+	if err := os.WriteFile(helperPath, helper, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	check := exec.CommandContext(t.Context(), helperPath, manifest)
+	check.Dir = checkStage
+	if output, err := check.CombinedOutput(); err == nil || !strings.Contains(string(output), "invalid update installation path") {
+		t.Fatalf("update helper did not reach plan validation: %v: %s", err, output)
 	}
 	if runtime.GOOS == "darwin" {
 		bundle := filepath.Join(payload, "Pencode.app")
@@ -120,7 +142,7 @@ for file in CommandLine.arguments.dropFirst(2) {
 		if err != nil {
 			t.Fatalf("inspect deb: %v: %s", err, listing)
 		}
-		for _, name := range []string{"./opt/pencode/Pencode", "./opt/pencode/resources/catalog.bin", "./opt/pencode/pencode-version", "./usr/bin/pencode", "./usr/share/applications/pencode.desktop"} {
+		for _, name := range []string{"./opt/pencode/Pencode", "./opt/pencode/" + updater.HelperName(), "./opt/pencode/resources/catalog.bin", "./opt/pencode/pencode-version", "./usr/bin/pencode", "./usr/share/applications/pencode.desktop"} {
 			if !strings.Contains(string(listing), name) {
 				t.Errorf("installer missing %s", name)
 			}

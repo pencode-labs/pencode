@@ -23,6 +23,14 @@ type installPlan struct {
 	PID        int
 }
 
+// HelperName is the executable shipped alongside Pencode in native releases.
+func HelperName() string {
+	if runtime.GOOS == "windows" {
+		return "pencode-update.exe"
+	}
+	return "pencode-update"
+}
+
 // Launch starts a helper outside the installation so Windows can release all package files.
 func Launch(stage string) error {
 	executable, err := os.Executable()
@@ -50,8 +58,8 @@ func Launch(stage string) error {
 	if err := os.WriteFile(filepath.Join(stage, "install.json"), data, 0o600); err != nil {
 		return err
 	}
-	helper := filepath.Join(stage, filepath.Base(executable))
-	source, err := os.Open(executable)
+	helper := filepath.Join(stage, HelperName())
+	source, err := os.Open(filepath.Join(filepath.Dir(executable), HelperName()))
 	if err != nil {
 		return err
 	}
@@ -64,7 +72,7 @@ func Launch(stage string) error {
 	if err := errors.Join(copyErr, target.Close()); err != nil {
 		return err
 	}
-	cmd := exec.Command(helper, "--pencode-install-update", filepath.Join(stage, "install.json"))
+	cmd := exec.Command(helper, filepath.Join(stage, "install.json"))
 	cmd.Dir = stage
 	configureHelper(cmd)
 	if err := cmd.Start(); err != nil {
@@ -73,29 +81,26 @@ func Launch(stage string) error {
 	return cmd.Process.Release()
 }
 
-// RunHelper runs before graphics, resource loading, or backend startup.
-func RunHelper() (bool, error) {
-	if len(os.Args) != 3 || os.Args[1] != "--pencode-install-update" {
-		return false, nil
-	}
-	manifest, err := filepath.Abs(os.Args[2])
+// RunHelper reads an installation plan and applies it after Pencode exits.
+func RunHelper(manifest string) error {
+	manifest, err := filepath.Abs(manifest)
 	if err != nil {
-		return true, err
+		return err
 	}
 	stage := filepath.Dir(manifest)
 	data, err := os.ReadFile(manifest)
 	if err != nil {
-		return true, err
+		return err
 	}
 	var p installPlan
 	if err := json.Unmarshal(data, &p); err != nil {
-		return true, err
+		return err
 	}
 	err = install(stage, p)
 	if err != nil {
 		_ = os.WriteFile(filepath.Join(stage, "update-error.log"), []byte(err.Error()), 0o600)
 	}
-	return true, err
+	return err
 }
 
 func install(stage string, p installPlan) error {
@@ -148,7 +153,7 @@ func install(stage string, p installPlan) error {
 func installerCommand(platform, installer, root string) (*exec.Cmd, error) {
 	switch platform {
 	case "windows":
-		return exec.Command(installer, "/DIR="+root, "/SILENT", "/NORESTART", "/NORESTARTAPPLICATIONS"), nil
+		return exec.Command(installer, "/DIR="+root, "/PENCODEUPDATE=1", "/NORESTART", "/NORESTARTAPPLICATIONS"), nil
 	case "darwin":
 		return exec.Command("/usr/bin/open", "-W", "-a", "Installer", installer), nil
 	case "linux":

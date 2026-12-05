@@ -31,9 +31,25 @@ func TestPencodeExtensionUIProcess(t *testing.T) {
 		return
 	}
 	var publisher *peb.ActionPublisher
-	err := peb.ServeExtension(os.Stdin, os.Stdout, peb.Contributions{Actions: []peb.Action{{ID: "tools", Text: "Tools", Location: peb.TitleBarRight}, {ID: "notifications", Text: "Notify", Location: peb.TitleBarRight}}}, peb.Handlers{
+	menuCommand := "status" + peb.StatusBarContextMenuSuffix
+	err := peb.ServeExtension(os.Stdin, os.Stdout, peb.Contributions{Actions: []peb.Action{
+		{ID: "tools", Text: "Tools", Location: peb.TitleBarRight},
+		{ID: "notifications", Text: "Notify", Location: peb.TitleBarRight},
+		{ID: "status", Text: "Status", Location: peb.StatusBar},
+		{ID: menuCommand, Text: "Status menu", Location: peb.Command},
+	}}, peb.Handlers{
 		ActivateActions: func(_ context.Context, p *peb.ActionPublisher) { publisher = p },
 		Action: func(c peb.ActionContext) error {
+			if c.ID == "status" {
+				return nil
+			}
+			if c.ID == menuCommand {
+				return publisher.Show(peb.UI{ID: "status-menu", Title: "Status menu", Kind: peb.ContextMenu, Anchor: "status",
+					Placement: peb.UIPlacement{Mode: peb.PositionAnchorAbove}, View: &peb.EditorView{
+						HTML:   `<label><input data-ref="127.0.0.1" type="checkbox"><span>127.0.0.1</span></label><label><input data-ref="::1" type="checkbox"><span>::1</span></label>`,
+						Events: []peb.EditorBinding{{Ref: "127.0.0.1", Kind: "change"}, {Ref: "::1", Kind: "change"}},
+					}})
+			}
 			if c.ID == "notifications" {
 				if err := publisher.Show(peb.UI{ID: "notice", Title: "Build complete", Kind: peb.Notification, View: &peb.EditorView{
 					HTML:   `<p>Custom notification content</p><div class="actions"><button data-ref="retry" type="button">Retry</button><button data-ref="logs" data-pencode-action="show-output" type="button">View Logs</button></div>`,
@@ -49,6 +65,8 @@ func TestPencodeExtensionUIProcess(t *testing.T) {
 		UIEvent: func(event peb.UIEvent) error {
 			fmt.Fprintf(os.Stderr, "UI %s %s %s %s %s\n", event.ID, event.Event.Kind, event.Reason, event.Context.ID, event.Event.Value)
 			switch {
+			case event.ID == "status-menu" && event.Event.Kind == "change":
+				fmt.Fprintf(os.Stderr, "Status choice %s %t\n", event.Event.Ref, event.Event.Checked)
 			case event.ID == "task" && event.Event.Kind == "fixture-open":
 				return publisher.Show(peb.UI{ID: "task", Title: "Running task", Kind: peb.EditorTab, Busy: true, InterceptClose: true, View: &peb.EditorView{HTML: `<p>Running task</p>`}})
 			case event.ID == "task" && event.Event.Kind == "closerequest":
@@ -337,6 +355,28 @@ func TestPencodeExtensionUISurfacesEventsAndCleanup(t *testing.T) {
 		_, ok := model.fontResources.HTMLControl(model.surface, "action-extensions/ui-fixture/tools")
 		return ok
 	})
+	statusRef := "action-extensions/ui-fixture/status"
+	fileContextRightClick(t, app, model, state, statusRef)
+	wait(func() bool { return model.actions.ui.overlay != nil })
+	statusMenu := model.actions.ui.overlay
+	if statusMenu.ui.ID != "status-menu" || statusMenu.invocation.anchor != statusRef || statusMenu.invocation.context.ID != "status"+peb.StatusBarContextMenuSuffix {
+		t.Fatalf("unexpected status menu invocation: %+v", statusMenu.invocation)
+	}
+	languageInteractionStep(t, app)
+	if rect, status := editorContextBounds(t, model, statusMenu.rootID), editorContextBounds(t, model, statusRef); rect.Y+rect.Height > status.Y+.5 {
+		t.Fatalf("menu overlaps the status action: menu=%+v, status=%+v", rect, status)
+	}
+	for _, focus := range statusMenu.focus {
+		editorContextClick(t, app, model, state, focus.id)
+	}
+	wait(func() bool {
+		logs, _ := projectLog.Snapshot()
+		return strings.Contains(logs, "Status choice 127.0.0.1 true") && strings.Contains(logs, "Status choice ::1 true")
+	})
+	if model.actions.ui.overlay != statusMenu {
+		t.Fatal("changing a checkbox closed the status menu")
+	}
+	model.closeExtensionSurface(statusMenu, "escape", false)
 	editorContextClick(t, app, model, state, "action-extensions/ui-fixture/tools")
 	wait(func() bool { return model.actions.ui.overlay != nil })
 	menu := model.actions.ui.overlay

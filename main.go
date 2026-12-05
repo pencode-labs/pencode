@@ -35,13 +35,6 @@ func main() {
 		fmt.Println(current)
 		return
 	}
-	if handled, err := updater.RunHelper(); handled {
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		return
-	}
 	environment.Configure()
 	if handled, err := remote.RunAskpass(); handled {
 		if err != nil {

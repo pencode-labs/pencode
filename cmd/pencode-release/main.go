@@ -77,6 +77,9 @@ func release(output, version string) error {
 	if err := stageDistribution(stage, artifact, project, version); err != nil {
 		return err
 	}
+	if err := buildUpdateHelper(filepath.Join(stage, "Pencode"), project); err != nil {
+		return err
+	}
 	name := fmt.Sprintf("pencode-%s-%s-%s%s", version, runtime.GOOS, runtime.GOARCH, installerExtension(runtime.GOOS))
 	destination := filepath.Join(output, name)
 	built := filepath.Join(stage, name)

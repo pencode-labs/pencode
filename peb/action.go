@@ -23,6 +23,10 @@ const (
 
 func (l ActionLocation) IsEditor() bool { return l == OpenWith || l == CompareWith }
 
+// StatusBarContextMenuSuffix appended to a status bar action's ID identifies
+// the Command invoked when the user right-clicks that button.
+const StatusBarContextMenuSuffix = ".context-menu"
+
 // Action is a complete button description. Updates replace the description;
 // empty fields clear their previous values. Icon is an SVG resource path.
 // OpenWith actions open matching documents automatically. Default gives an

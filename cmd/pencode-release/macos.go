@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+
+	"github.com/pencode-labs/pencode/internal/updater"
 )
 
 // Editor inputs never request one-time codes. Opt out before distributing the
@@ -15,7 +17,8 @@ func configureMacOSBundle(bundle, version string) error {
 		exec.Command("/usr/bin/plutil", "-replace", "CFBundleVersion", "-string", version, plist),
 		exec.Command("/usr/bin/plutil", "-replace", "CFBundleShortVersionString", "-string", version, plist),
 		exec.Command("/usr/bin/plutil", "-replace", "CFBundleDocumentTypes", "-xml", macOSDocumentTypes(), plist),
-		// Changing Info.plist invalidates the signature produced by Onix.
+		// Sign nested code before replacing the bundle signature produced by Onix.
+		exec.Command("/usr/bin/codesign", "--force", "--sign", "-", filepath.Join(bundle, "Contents", "MacOS", updater.HelperName())),
 		exec.Command("/usr/bin/codesign", "--force", "--sign", "-", bundle),
 	} {
 		if output, err := command.CombinedOutput(); err != nil {

@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/pencode-labs/pencode/internal/updater"
 )
 
 func installerExtension(platform string) string {
@@ -42,6 +44,19 @@ func nativePackageVersion(version, platform string) string {
 	version, _, _ = strings.Cut(version, "-")
 	version, _, _ = strings.Cut(version, "+")
 	return version
+}
+
+func buildUpdateHelper(payload, project string) error {
+	if runtime.GOOS == "darwin" {
+		payload = filepath.Join(payload, "Pencode.app", "Contents", "MacOS")
+	}
+	helper := exec.Command("go", "build", "-mod=readonly", "-trimpath", "-ldflags=-s -w", "-o", filepath.Join(payload, updater.HelperName()), "./cmd/pencode-update")
+	helper.Dir = project
+	helper.Env = append(os.Environ(), "GOOS="+runtime.GOOS, "GOARCH="+runtime.GOARCH, "CGO_ENABLED=0")
+	if output, err := helper.CombinedOutput(); err != nil {
+		return fmt.Errorf("build update helper: %w: %s", err, output)
+	}
+	return nil
 }
 
 func buildInstaller(stage, destination, project, version string) error {

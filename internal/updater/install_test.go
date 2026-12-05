@@ -16,7 +16,7 @@ func TestNativeInstallerCommands(t *testing.T) {
 			var want []string
 			switch platform {
 			case "windows":
-				want = []string{installer, "/DIR=" + root, "/SILENT", "/NORESTART", "/NORESTARTAPPLICATIONS"}
+				want = []string{installer, "/DIR=" + root, "/PENCODEUPDATE=1", "/NORESTART", "/NORESTARTAPPLICATIONS"}
 			case "darwin":
 				want = []string{"/usr/bin/open", "-W", "-a", "Installer", installer}
 			case "linux":

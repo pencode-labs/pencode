@@ -2654,6 +2654,9 @@ func updatePencodeShortcuts(world *module.Content, model *workspaceModel) {
 	}
 	if model.dismissPopupsOutside(world, state) {
 		changed = true
+	} else if model.updateStatusActionContext(world, state) {
+		markPencodeRootDirtyByModel(world, model)
+		return
 	}
 	if model.hoverProjectMenu(world, state) {
 		changed = true

@@ -52,3 +52,9 @@ Root: HKCU; Subkey: "Software\Classes\Directory\shell\Pencode"; ValueType: strin
 Root: HKCU; Subkey: "Software\Classes\Directory\shell\Pencode"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\Pencode.exe,0"
 Root: HKCU; Subkey: "Software\Classes\Directory\shell\Pencode\command"; ValueType: string; ValueData: """{app}\Pencode.exe"" -- ""%1"""
 #include AssociationsFile
+
+[Code]
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := (PageID = wpSelectDir) and (ExpandConstant('{param:PENCODEUPDATE|0}') = '1');
+end;

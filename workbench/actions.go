@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/module"
 	engineui "github.com/onix-engine/onix/ui"
 	htmlui "github.com/onix-engine/onix/ui/html"
@@ -207,6 +208,26 @@ func handlePencodeAction(context *module.ContentEventContext[pencodeActionProps,
 	markPencodeRootDirtyByModel(context.World, model)
 }
 func (model *workspaceModel) runAction(world *module.Content, id string) {
+	model.invokeAction(world, id, "")
+}
+
+func (model *workspaceModel) updateStatusActionContext(world *module.Content, state *input.State) bool {
+	if !state.MousePressed(input.MouseRight) {
+		return false
+	}
+	pointer := state.Pointer()
+	zoom := max(float32(model.settings.Zoom)/100, .01)
+	x, y := pointer.X/zoom, pointer.Y/zoom
+	for _, row := range model.actions.rows {
+		a := row.Action
+		if a.Location == peb.StatusBar && strings.HasPrefix(a.ID, "extensions/") && model.pointerInsideRefs(world, x, y, []string{row.Ref}) {
+			return model.invokeAction(world, a.ID+peb.StatusBarContextMenuSuffix, a.ID)
+		}
+	}
+	return false
+}
+
+func (model *workspaceModel) invokeAction(world *module.Content, id, anchor string) bool {
 	var a *peb.Action
 	for i := range model.actions.snapshot {
 		if model.actions.snapshot[i].ID == id {
@@ -215,10 +236,10 @@ func (model *workspaceModel) runAction(world *module.Content, id string) {
 		}
 	}
 	if overlay := model.actions.ui.overlay; overlay != nil && overlay.ui.Kind == peb.Dialog {
-		return
+		return false
 	}
-	if a == nil || a.Disabled || a.Hidden || model.closing.action != pencodeCloseNone || model.fileContext.dialog != "" {
-		return
+	if a == nil || a.Disabled || a.Hidden || anchor != "" && a.Location != peb.Command || model.closing.action != pencodeCloseNone || model.fileContext.dialog != "" {
+		return false
 	}
 	c := peb.ActionContext{ID: id, ProjectPath: model.projectPath}
 	if model.activePath != "" && !strings.HasPrefix(model.activePath, untitledPrefix) {
@@ -232,7 +253,7 @@ func (model *workspaceModel) runAction(world *module.Content, id string) {
 	switch a.Location {
 	case peb.LeftContextMenu:
 		if !model.fileContext.open || model.fileContext.project == nil {
-			return
+			return false
 		}
 		c.ProjectPath = model.fileContext.project.Path
 		c.Path = editorFilePath(c.ProjectPath, model.fileContext.path)
@@ -241,19 +262,20 @@ func (model *workspaceModel) runAction(world *module.Content, id string) {
 	case peb.RightContextMenu:
 		ui := &model.languageUI
 		if !ui.contextOpen || ui.contextFile != model.activeFile() || ui.contextContent != model.activeSnapshot() {
-			return
+			return false
 		}
 		c.Caret, c.Anchor = uint32(max(0, ui.contextCaret)), uint32(max(0, ui.contextAnchor))
 		model.dismissLanguageContext()
 	}
 	if a.Location == peb.OpenWith {
 		model.selectEditor(id)
-		return
+		return true
 	}
-	model.captureExtensionAction(world, c)
+	model.captureExtensionAction(world, c, anchor)
 	if err := model.actionRegistry().Run(c); err != nil {
 		model.extensionFeedback = err.Error()
 	}
+	return true
 }
 func (model *workspaceModel) handleActionRef(world *module.Content, ref string) bool {
 	if !strings.HasPrefix(ref, "action-") {

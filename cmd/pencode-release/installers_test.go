@@ -52,13 +52,6 @@ func TestNativeInstaller(t *testing.T) {
 	if err := buildUpdateHelper(payload, project); err != nil {
 		t.Fatal(err)
 	}
-	destination := filepath.Join(t.TempDir(), "pencode-test"+installerExtension(runtime.GOOS))
-	if err := buildInstaller(stage, destination, project, "v1.2.3-rc.1"); err != nil {
-		t.Fatal(err)
-	}
-	if info, err := os.Stat(destination); err != nil || info.Size() == 0 {
-		t.Fatalf("installer missing or empty: %v", err)
-	}
 	// The updater must start in a temporary directory without the desktop resource catalog.
 	checkStage := filepath.Join(t.TempDir(), ".pencode-update-test")
 	manifest := filepath.Join(checkStage, "install.json")
@@ -75,6 +68,13 @@ func TestNativeInstaller(t *testing.T) {
 	check.Dir = checkStage
 	if output, err := check.CombinedOutput(); err == nil || !strings.Contains(string(output), "invalid update installation path") {
 		t.Fatalf("update helper did not reach plan validation: %v: %s", err, output)
+	}
+	destination := filepath.Join(t.TempDir(), "pencode-test"+installerExtension(runtime.GOOS))
+	if err := buildInstaller(stage, destination, project, "v1.2.3-rc.1"); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(destination); err != nil || info.Size() == 0 {
+		t.Fatalf("installer missing or empty: %v", err)
 	}
 	if runtime.GOOS == "darwin" {
 		bundle := filepath.Join(payload, "Pencode.app")

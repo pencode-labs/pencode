@@ -17,7 +17,11 @@ const (
 	OpenWith
 	// Command registers an action without a workbench button.
 	Command
+	// CompareWith supplies a read-only Source Control view for matching files.
+	CompareWith
 )
+
+func (l ActionLocation) IsEditor() bool { return l == OpenWith || l == CompareWith }
 
 // Action is a complete button description. Updates replace the description;
 // empty fields clear their previous values. Icon is an SVG resource path.
@@ -57,7 +61,7 @@ func encodeAction(e *encoder, a Action) {
 			e.err = ErrProtocol
 		}
 	}
-	if a.Location > Command {
+	if a.Location > CompareWith {
 		e.err = ErrProtocol
 	}
 	e.str(a.ID)
@@ -93,7 +97,7 @@ func decodeAction(d *decoder) Action {
 			d.err = ErrProtocol
 		}
 	}
-	if a.Location > Command {
+	if a.Location > CompareWith {
 		d.err = ErrProtocol
 	}
 	return a

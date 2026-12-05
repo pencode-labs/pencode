@@ -75,9 +75,11 @@ export async function serveExtension(
         if (c.debugAdapters.length) required |= Capability.DebugAdapters;
         if (c.settings.length) required |= Capability.ExtensionSettings;
         if (handlers.uiEvent) required |= Capability.ExtensionUI;
-        const views = c.actions.some(a => a.location === ActionLocation.OpenWith);
+        const isEditor = (a: Action) => a.location === ActionLocation.OpenWith || a.location === ActionLocation.CompareWith;
+        const views = c.actions.some(isEditor);
+        if (c.actions.some(a => a.location === ActionLocation.CompareWith)) required |= Capability.ComparisonEditors;
         if (views) required |= Capability.CustomEditors;
-        if ((hello.capabilities & required) !== required || (views && !handlers.editor && !handlers.newEditor) || (c.actions.some(a => a.location !== ActionLocation.OpenWith) && !handlers.action)) {
+        if ((hello.capabilities & required) !== required || (views && !handlers.editor && !handlers.newEditor) || (c.actions.some(a => !isEditor(a)) && !handlers.action)) {
           await publisher.send(Kind.Failure, first.id, FailureCodec, { message: 'unsupported extension capabilities' }); return;
         }
         await publisher.send(Kind.Register, first.id, ContributionsCodec, c);

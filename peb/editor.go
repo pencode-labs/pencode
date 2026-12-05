@@ -9,6 +9,20 @@ type DocumentSelector struct {
 	Match      Match
 }
 
+// ComparisonInput is the JSON value of the initial "compare" editor event.
+// Paths refer to the workspace host. A missing side has neither a blob nor a
+// path. Providers read Git blobs by ID and snapshot working files when opened.
+type ComparisonInput struct {
+	Root  string         `json:"root"`
+	Left  ComparisonSide `json:"left"`
+	Right ComparisonSide `json:"right"`
+}
+type ComparisonSide struct {
+	Label string `json:"label"`
+	Blob  string `json:"blob,omitempty"`
+	Path  string `json:"path,omitempty"`
+}
+
 // EditorMessage contains a host-owned document snapshot. Binary files supply
 // only Path and Binary=true; this first API permits text edits only.
 type EditorMessage struct {
@@ -71,6 +85,9 @@ type EditorReply struct {
 // is clicked. Highlighted cells expose aria-selected="true".
 // data-pencode-autofit-rows lets cells with explicit line breaks or pre-wrap
 // increase their row's height after native layout. Saved row heights are minimums.
+// A CompareWith view can emit two grids in separate scroll containers with
+// identical axes. The host synchronizes their viewports. Set reveal:[row,column]
+// on the first grid to navigate both panes to a one-based cell address.
 // An optional grid source string defers cell transfer. The host sends internal
 // EditorEvent{Kind:"grid",Ref:source,Value:JSON} requests with integer request,
 // offset (UTF-8 bytes), firstRow/endRow and firstColumn/endColumn (half-open,

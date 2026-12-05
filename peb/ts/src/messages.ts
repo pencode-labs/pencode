@@ -10,10 +10,10 @@ export enum Kind {
 export enum Capability {
   FileIcons = 1, EditorThemes = 2, CustomEditors = 4, Fonts = 8,
   LanguageServers = 16, Actions = 32, ExtensionUI = 64, DebugAdapters = 128,
-  ExtensionSettings = 256, LanguagePacks = 512, All = 1023,
+  ExtensionSettings = 256, LanguagePacks = 512, ComparisonEditors = 1024, All = 2047,
 }
 export enum Match { DefaultFile, FileName, FileSuffix, DefaultFolder, FolderName }
-export enum ActionLocation { StatusBar, LeftContextMenu, RightContextMenu, TitleBarRight, OpenWith, Command }
+export enum ActionLocation { StatusBar, LeftContextMenu, RightContextMenu, TitleBarRight, OpenWith, Command, CompareWith }
 export enum UIKind { Dialog, ContextMenu, Panel, Popup, Notification, EditorTab }
 export enum UIPosition { Default, Absolute, Anchor, AnchorAbove }
 export enum Severity { Info, Warning, Error }
@@ -32,7 +32,7 @@ export const FailureCodec = struct({ message: str });
 export const SelectorCodec = struct({ match: u32, pattern: str, languageID: str });
 export const ActionCodec = struct({
   id: str, text: str, tooltip: str, icon: str, color: str, iconColor: str, iconStyle: str,
-  shortcut: str, location: range(ActionLocation.Command), disabled: bool, hidden: bool,
+  shortcut: str, location: range(ActionLocation.CompareWith), disabled: bool, hidden: bool,
   default: bool, selectors: array(SelectorCodec),
 });
 export const ActionContextCodec = struct({ id: str, projectPath: str, path: str, directory: bool, caret: u32, anchor: u32 });
@@ -92,6 +92,8 @@ export const UIEventCodec = struct({ id: str, reason: str, context: ActionContex
 export type Contributions = Value<typeof ContributionsCodec>;
 export type Action = Value<typeof ActionCodec>;
 export type ActionContext = Value<typeof ActionContextCodec>;
+export interface ComparisonSide { label: string; blob?: string; path?: string }
+export interface ComparisonInput { root: string; left: ComparisonSide; right: ComparisonSide }
 export type EditorMessage = Value<typeof EditorMessageCodec>;
 export type EditorReply = Value<typeof EditorReplyCodec>;
 export type EditorView = Value<typeof ViewCodec>;

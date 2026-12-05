@@ -59,7 +59,8 @@ const (
 	DebugAdapters
 	ExtensionSettings
 	LanguagePacks
-	Capabilities = FileIcons | EditorThemes | CustomEditors | Fonts | LanguageServers | Actions | ExtensionUI | DebugAdapters | ExtensionSettings | LanguagePacks
+	ComparisonEditors
+	Capabilities = FileIcons | EditorThemes | CustomEditors | Fonts | LanguageServers | Actions | ExtensionUI | DebugAdapters | ExtensionSettings | LanguagePacks | ComparisonEditors
 )
 
 var ErrProtocol = errors.New("peb: invalid protocol message")
@@ -516,9 +517,10 @@ func registerSession(w *Writer, f Frame, contributions Contributions, handlers H
 	if err != nil {
 		return err
 	}
-	hasViews, hasActions := false, false
+	hasViews, hasActions, comparisons := false, false, false
 	for _, a := range contributions.Actions {
-		if a.Location == OpenWith {
+		if a.Location.IsEditor() {
+			comparisons = comparisons || a.Location == CompareWith
 			hasViews = true
 		} else {
 			hasActions = true
@@ -532,6 +534,7 @@ func registerSession(w *Writer, f Frame, contributions Contributions, handlers H
 		len(contributions.LanguagePacks) > 0 && hello.Capabilities&LanguagePacks == 0 ||
 		len(contributions.Settings) > 0 && hello.Capabilities&ExtensionSettings == 0 ||
 		(contributions.ActionService || len(contributions.Actions) > 0) && hello.Capabilities&Actions == 0 ||
+		comparisons && hello.Capabilities&ComparisonEditors == 0 ||
 		hasActions && handlers.Action == nil ||
 		handlers.UIEvent != nil && hello.Capabilities&ExtensionUI == 0 ||
 		hasViews && (hello.Capabilities&CustomEditors == 0 || handlers.Editor == nil && handlers.NewEditor == nil) {

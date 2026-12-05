@@ -129,7 +129,7 @@ func (editor *Editor) run(parent context.Context, root string, values peb.Settin
 	}
 	found := c.ActionService
 	for _, candidate := range c.Actions {
-		if candidate.ID == editor.LocalID && candidate.Location == peb.OpenWith {
+		if candidate.ID == editor.LocalID && candidate.Location.IsEditor() {
 			found = true
 			break
 		}
@@ -202,7 +202,12 @@ func (editor *Editor) run(parent context.Context, root string, values peb.Settin
 			if id == 0 {
 				id++
 			}
-			deadline.Reset(StartupTimeout)
+			timeout := StartupTimeout
+			if editor.Location == peb.CompareWith && message.Event.Kind != "grid" {
+				// Opening or switching a sheet can compare two complete documents.
+				timeout = time.Minute
+			}
+			deadline.Reset(timeout)
 			data, err = peb.EncodeEditorMessage(data, message)
 			if err != nil {
 				return err

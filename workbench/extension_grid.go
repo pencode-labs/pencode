@@ -46,6 +46,7 @@ type pencodeGridData struct {
 	Cells                  []pencodeGridCell `json:"cells"`
 	RowSizes               [][2]float64      `json:"rowSizes"`
 	ColumnSizes            [][2]float64      `json:"columnSizes"`
+	Reveal                 [2]int            `json:"reveal"`
 	Rows, Columns          int
 	RowHeight, ColumnWidth float64
 }
@@ -135,6 +136,7 @@ type pencodeVirtualGrid struct {
 	firstRow, endRow              int
 	highlightedRow                int
 	highlightedColumn             int
+	revealCell                    [2]int
 	focusOffset                   int
 	firstColumn, endColumn        int
 	originX, originY              float32
@@ -151,7 +153,7 @@ func parsePencodeGrid(node *uinode.Node, source string) (*pencodeVirtualGrid, er
 	if data.Rows < 1 || data.Rows > 1048576 || data.Columns < 1 || data.Columns > 16384 || len(node.Children) != 0 {
 		return nil, fmt.Errorf("invalid grid extent or children")
 	}
-	g := &pencodeVirtualGrid{node: node, styles: data.Styles, focusOffset: -1}
+	g := &pencodeVirtualGrid{node: node, styles: data.Styles, focusOffset: -1, revealCell: data.Reveal}
 	g.ref, _ = node.Attr("data-ref")
 	g.id, _ = node.Attr("id")
 	_, g.autoFitRows = node.Attr("data-pencode-autofit-rows")
@@ -412,10 +414,43 @@ func (g *pencodeVirtualGrid) cellText(cell *pencodeGridCell) (string, int) {
 // A stable window does not rebuild nodes or allocate.
 func (m *workspaceModel) syncCustomGrid(world *module.Content) (changed bool) {
 	document := m.customDocuments[m.activeFile()]
-	if document == nil || document.grid == nil || m.sourceState().visible() {
+	if s := m.sourceState(); s.visible() {
+		tab := s.activeTab()
+		if tab == nil || tab.comparison == nil {
+			return false
+		}
+		document = tab.comparison.document
+		if document == nil || document.grid == nil || document.pairedGrid == nil {
+			return false
+		}
+		left, right := document.grid, document.pairedGrid
+		previousArea := left.area
+		if left.component == 0 || right.component == 0 || !m.locateGrid(world, left) || !m.locateGrid(world, right) {
+			return false
+		}
+		scrolls := [2]*scene.UIScroll{world.Mut[scene.UIScroll](left.area), world.Mut[scene.UIScroll](right.area)}
+		restore := left.area != previousArea
+		if r, c := left.revealCell[0], left.revealCell[1]; r > 0 && c > 0 && r < left.rows.count && c < left.columns.count {
+			tab.ScrollX = min(0, scrolls[0].ViewportSize[0]/2-float32(left.columns.offset(c)+left.columns.step/2))
+			tab.ScrollY = min(0, scrolls[0].ViewportSize[1]/2-float32(left.rows.offset(r)+left.rows.step/2))
+			left.revealCell = [2]int{}
+			restore = true
+		}
+		changed = tab.syncScroll(scrolls, restore)
+		for i, g := range [2]*pencodeVirtualGrid{left, right} {
+			if m.updateGridWindow(world, document, g, scrolls[i]) {
+				changed = true
+			}
+		}
+		return changed
+	}
+	if document == nil || document.grid == nil || !m.locateGrid(world, document.grid) {
 		return false
 	}
-	g := document.grid
+	return m.updateGridWindow(world, document, document.grid, world.Ref[scene.UIScroll](document.grid.area))
+}
+
+func (m *workspaceModel) locateGrid(world *module.Content, g *pencodeVirtualGrid) bool {
 	viewport, ok := world.HTMLNode(m.surface, "custom-editor")
 	if !ok {
 		return false
@@ -441,10 +476,14 @@ func (m *workspaceModel) syncCustomGrid(world *module.Content) (changed bool) {
 	}
 	bounds, valid := node.Bounds()
 	outer, validOuter := viewport.Bounds()
-	if !valid || !validOuter {
+	if !valid || !validOuter || scroll.ViewportSize[0] <= 0 || scroll.ViewportSize[1] <= 0 {
 		return false
 	}
 	g.originX, g.originY = bounds.X-outer.X, bounds.Y-outer.Y
+	return true
+}
+
+func (m *workspaceModel) updateGridWindow(world *module.Content, document *pencodeCustomDocument, g *pencodeVirtualGrid, scroll *scene.UIScroll) (changed bool) {
 	x, y := float64(-scroll.Position[0]-g.originX), float64(-scroll.Position[1]-g.originY)
 	grew := false
 	if len(g.measurements) != 0 {
@@ -463,7 +502,7 @@ func (m *workspaceModel) syncCustomGrid(world *module.Content) (changed bool) {
 			m.app.RequestRender()
 		}
 	}
-	document.requestGrid(false)
+	document.requestGridWindow(g, false)
 	return changed
 }
 

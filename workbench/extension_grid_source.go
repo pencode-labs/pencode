@@ -44,7 +44,10 @@ type pencodeGridChunk struct {
 }
 
 func (d *pencodeCustomDocument) requestGrid(all bool) {
-	g := d.grid
+	d.requestGridWindow(d.grid, all)
+}
+
+func (d *pencodeCustomDocument) requestGridWindow(g *pencodeVirtualGrid, all bool) {
 	if g == nil || g.remote == nil || g.remote.complete {
 		return
 	}
@@ -57,11 +60,10 @@ func (d *pencodeCustomDocument) requestGrid(all bool) {
 	source.sequence++
 	source.request = pencodeGridRequest{Request: source.sequence, FirstRow: window[0], EndRow: window[1], FirstColumn: window[2], EndColumn: window[3], All: source.wantAll, Metadata: !source.metadata}
 	source.pending = true
-	d.sendGridRequest()
+	d.sendGridRequest(source)
 }
 
-func (d *pencodeCustomDocument) sendGridRequest() {
-	source := d.grid.remote
+func (d *pencodeCustomDocument) sendGridRequest(source *pencodeGridSource) {
 	data, _ := json.Marshal(source.request)
 	d.enqueue(peb.EditorEvent{Kind: "grid", Ref: source.name, Value: string(data)})
 	d.dispatch()
@@ -88,6 +90,9 @@ func (d *pencodeCustomDocument) acceptGridChunk(view *peb.EditorView) error {
 		return err
 	}
 	g := d.grid
+	if paired := d.pairedGrid; paired != nil && paired.remote != nil && paired.remote.name == chunk.Source {
+		g = paired
+	}
 	if g == nil || g.remote == nil || g.remote.name != chunk.Source {
 		return nil
 	}
@@ -101,7 +106,7 @@ func (d *pencodeCustomDocument) acceptGridChunk(view *peb.EditorView) error {
 	source.payload = append(source.payload, chunk.Data...)
 	if !chunk.Done {
 		source.request.Offset = len(source.payload)
-		d.sendGridRequest()
+		d.sendGridRequest(source)
 		return nil
 	}
 	var data pencodeGridData
@@ -109,7 +114,7 @@ func (d *pencodeCustomDocument) acceptGridChunk(view *peb.EditorView) error {
 		return err
 	}
 	source.payload = nil
-	if err := d.applyGridData(data); err != nil {
+	if err := d.applyGridData(g, data); err != nil {
 		return err
 	}
 	source.pending, source.metadata, source.complete = false, true, source.request.All
@@ -137,7 +142,7 @@ func (d *pencodeCustomDocument) acceptGridChunk(view *peb.EditorView) error {
 		}
 	}
 	if source.wantAll {
-		d.requestGrid(true)
+		d.requestGridWindow(g, true)
 	}
 	return nil
 }
@@ -171,8 +176,7 @@ func comparePencodeGridCell(a, b pencodeGridCell) int {
 	}
 	return a.column - b.column
 }
-func (d *pencodeCustomDocument) applyGridData(data pencodeGridData) error {
-	g := d.grid
+func (d *pencodeCustomDocument) applyGridData(g *pencodeVirtualGrid, data pencodeGridData) error {
 	next := *g
 	var selection *pencodeExtensionTextSelection
 	var anchor, caret pencodeGridPoint
@@ -181,6 +185,11 @@ func (d *pencodeCustomDocument) applyGridData(data pencodeGridData) error {
 		anchor, caret = g.point(selection.anchorOffset), g.point(selection.caretOffset)
 	}
 	if data.Styles != nil {
+		if d.sourceTab != nil {
+			for i, css := range data.Styles {
+				data.Styles[i] = d.theme.resolveCSS(css)
+			}
+		}
 		rows, err := newPencodeGridAxis(g.rows.count-1, g.rows.step, 22, data.RowSizes)
 		if err != nil {
 			return err
@@ -192,7 +201,7 @@ func (d *pencodeCustomDocument) applyGridData(data pencodeGridData) error {
 		next.styles, next.rows, next.columns = data.Styles, rows, columns
 	}
 	cells := data.Cells
-	if !g.remote.request.All {
+	if !g.remote.request.All && d.sourceTab == nil {
 		// Both lists are ordered. A repeated window replaces equal coordinates.
 		cells = make([]pencodeGridCell, 0, len(g.cells)+len(data.Cells))
 		i, j := 0, 0

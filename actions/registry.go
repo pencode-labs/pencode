@@ -26,7 +26,7 @@ type Registry struct {
 }
 
 func Validate(a peb.Action) error {
-	if a.ID == "" || len(a.ID) > 512 || strings.ContainsFunc(a.ID, unicode.IsSpace) || strings.ContainsAny(a.ID, "\x00<>\"'") || a.Location > peb.Command || a.Text == "" && a.Tooltip == "" {
+	if a.ID == "" || len(a.ID) > 512 || strings.ContainsFunc(a.ID, unicode.IsSpace) || strings.ContainsAny(a.ID, "\x00<>\"'") || a.Location > peb.CompareWith || a.Text == "" && a.Tooltip == "" {
 		return fmt.Errorf("invalid action %q", a.ID)
 	}
 	if a.Shortcut != "" {
@@ -34,7 +34,7 @@ func Validate(a peb.Action) error {
 			return fmt.Errorf("invalid shortcut %q for action %q", a.Shortcut, a.ID)
 		}
 	}
-	if a.Location == peb.OpenWith {
+	if a.Location.IsEditor() {
 		if len(a.Selectors) == 0 {
 			return fmt.Errorf("open-with action requires document selectors")
 		}

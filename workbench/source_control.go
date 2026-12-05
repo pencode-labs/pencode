@@ -89,6 +89,7 @@ type sourceDiffBlock struct {
 	LeftStart, LeftEnd, RightStart, RightEnd int
 }
 type sourceTab struct {
+	comparison                *sourceComparison
 	languageFiles             [2]*openFile
 	PreviousPath              string
 	Key, Path, Revision, Kind string
@@ -639,6 +640,10 @@ func (r sourceRepository) commit(message string) error {
 }
 
 func (r sourceRepository) openDiff(file sourceFile, kind, revision string) (*sourceTab, error) {
+	return r.openFileDiff(file, kind, revision, false)
+}
+
+func (r sourceRepository) openFileDiff(file sourceFile, kind, revision string, custom bool) (*sourceTab, error) {
 	t := &sourceTab{Key: kind + ":" + revision + ":" + file.Path, Path: file.Path, Kind: kind, Revision: revision}
 	if summary, err := r.submoduleSummary(file, kind, revision); err != nil {
 		return nil, err
@@ -652,6 +657,11 @@ func (r sourceRepository) openDiff(file sourceFile, kind, revision string) (*sou
 	if file.Previous != "" {
 		oldPath = file.Previous
 		t.PreviousPath = oldPath
+	}
+	if custom && kind != "merge" {
+		t.Binary = true
+		t.comparison, err = r.comparisonInput(file, kind, revision, oldPath)
+		return t, err
 	}
 	switch kind {
 	case "merge":

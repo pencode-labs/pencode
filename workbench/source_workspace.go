@@ -226,6 +226,17 @@ func (s *pencodeSourceControl) cancelRefresh() {
 func (s *pencodeSourceControl) modal() bool   { return s.Prompt != "" || s.Notice != "" }
 func (s *pencodeSourceControl) visible() bool { return s.Active != "" }
 func (s *pencodeSourceControl) stop() {
+	closeComparisons := func(tabs []*sourceTab) {
+		for _, tab := range tabs {
+			if tab.comparison != nil {
+				tab.comparison.close()
+			}
+		}
+	}
+	closeComparisons(s.Tabs)
+	for _, view := range s.RepositoryViews {
+		closeComparisons(view.Tabs)
+	}
 	s.cancelRefresh()
 	if s.Cancel != nil {
 		s.Cancel()
@@ -830,7 +841,9 @@ func (m *workspaceModel) renderSourceWorkspace(view *htmlui.View) {
 	} else {
 		view.RemoveAttr("status-source-control", "disabled")
 	}
-	setPanelVisible(view, "source-content", s.visible())
+	tab := s.activeTab()
+	custom := tab != nil && tab.comparison != nil && m.comparisonProvider(tab.Path) != nil && m.backendConnected()
+	setPanelVisible(view, "source-content", s.visible() && !custom)
 	if s.visible() {
 		view.Attr("editor-body", "class", "pencode-editor-body source-active")
 		if tab := s.activeTab(); tab != nil {
@@ -844,7 +857,9 @@ func (m *workspaceModel) renderSourceWorkspace(view *htmlui.View) {
 		view.Attr("editor-empty", "hidden", "")
 		b := &s.view
 		b.reset()
-		m.renderSourceTabs(b)
+		if !custom {
+			m.renderSourceTabs(b)
+		}
 		view.Keyed("source-content", b.nodes())
 	} else {
 		view.Attr("editor-body", "class", "pencode-editor-body")

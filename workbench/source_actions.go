@@ -361,8 +361,9 @@ func (a *workspaceModel) sourceAction(id string) {
 			}
 			s.Selection++
 			s.OpenID, s.OpenKey, s.OpenPinned = id, key, false
+			custom := a.comparisonProvider(name) != nil
 			a.sourceJob(sourceQuery, func() sourceResult {
-				tab, err := r.openDiff(file, kind, hash)
+				tab, err := r.openFileDiff(file, kind, hash, custom)
 				if tab != nil {
 					tab.Preview = true
 				}
@@ -609,6 +610,9 @@ func (a *workspaceModel) closeSourceTab(key string) {
 }
 
 func (s *pencodeSourceControl) releaseTab(tab *sourceTab) {
+	if tab.comparison != nil {
+		tab.comparison.close()
+	}
 	if s.overview.dragTab == tab {
 		s.overview.dragTab = nil
 	}

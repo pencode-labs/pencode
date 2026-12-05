@@ -2735,7 +2735,7 @@ textarea:focus {
 }
 
 /* Source control uses the workbench theme and the existing editor tab strip. */
-.source-active > :not(.sc-workspace):not(.pencode-editor):not([data-language-popup]):not(.pencode-find) { display: none !important; }
+.source-active > :not([data-comparison]):not(.sc-workspace):not(.pencode-editor):not([data-language-popup]):not(.pencode-find) { display: none !important; }
 .source-active > .pencode-editor { visibility: hidden; }
 .sc-workspace { position: absolute; inset: 0; display: flex; min-width: 0; min-height: 0; overflow: hidden; }
 .sc-panel, .sc-editor { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }

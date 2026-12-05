@@ -72,7 +72,7 @@ func (model *workspaceModel) syncActions() bool {
 	state.leftRefs = append(state.leftRefs[:0], pencodeFileContextRefs[:]...)
 	state.rightRefs = append(state.rightRefs[:0], pencodeEditorContextRefs[:]...)
 	for i, a := range state.snapshot {
-		if a.Hidden {
+		if a.Hidden || a.Location == peb.CompareWith {
 			continue
 		}
 		if a.Location == peb.OpenWith {
@@ -505,7 +505,7 @@ func (model *workspaceModel) applyActionChange(id string, session *extensions.Ac
 	if change.Remove {
 		model.removeEditors(change.Action.ID)
 		model.actionRegistry().Remove(change.Action.ID)
-	} else if change.Action.Location == peb.OpenWith {
+	} else if change.Action.Location.IsEditor() {
 		if !model.updateEditorAction(change.Action) {
 			model.actionRegistry().Remove(change.Action.ID)
 			if base := model.actions.baseline[change.Action.ID].editor; base != nil {

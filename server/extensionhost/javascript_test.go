@@ -90,7 +90,7 @@ func TestOfficeViewerRegistersWithGoHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(registration.Contributions.Actions) != 1 {
+	if len(registration.Contributions.Actions) != 2 || registration.Contributions.Actions[1].Location != peb.CompareWith {
 		t.Fatalf("actions: %+v", registration.Contributions.Actions)
 	}
 	action := registration.Contributions.Actions[0]

@@ -143,7 +143,7 @@ func loadBundle(source fs.FS, id string, c peb.Contributions) (result *Bundle, f
 			if err != nil {
 				return nil, err
 			}
-			if a.Location == peb.OpenWith {
+			if a.Location.IsEditor() {
 				bundle.Editors = append(bundle.Editors, Editor{Action: loaded, LocalID: a.ID})
 			} else {
 				bundle.Actions.Actions = append(bundle.Actions.Actions, loaded)

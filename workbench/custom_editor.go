@@ -23,6 +23,8 @@ import (
 const pencodeTextEditor = "text"
 
 type pencodeCustomDocument struct {
+	sourceTab   *sourceTab
+	pairedGrid  *pencodeVirtualGrid
 	draft       pencodeExtensionInput
 	project     *pencodeProject
 	provider    *extensions.Editor
@@ -86,7 +88,7 @@ func (model *workspaceModel) fileEditor(file *openFile) *extensions.Editor {
 	score := 0
 	for _, editor := range model.customEditors {
 		match := editorMatch(&editor.Action, file.Name)
-		if match == 0 || editor.Hidden || editor.Disabled {
+		if editor.Location == peb.CompareWith || match == 0 || editor.Hidden || editor.Disabled {
 			continue
 		}
 		if file.editorID == editor.ID {
@@ -212,10 +214,14 @@ func (model *workspaceModel) customDocument() *pencodeCustomDocument {
 		}
 		document.close()
 	}
+	return model.startCustomDocument(file, provider, nil)
+}
+
+func (model *workspaceModel) startCustomDocument(file *openFile, provider *extensions.Editor, tab *sourceTab) *pencodeCustomDocument {
 	if model.customDocuments == nil {
 		model.customDocuments = make(map[*openFile]*pencodeCustomDocument)
 	}
-	document := &pencodeCustomDocument{file: file, project: model.activeProjectState(), provider: provider, model: model, content: file.content(), message: model.tr("正在加载编辑工具…")}
+	document := &pencodeCustomDocument{sourceTab: tab, file: file, project: model.activeProjectState(), provider: provider, model: model, content: file.content(), message: model.tr("正在加载编辑工具…")}
 	model.customDocuments[file] = document
 	if provider == &pencodeImageEditor {
 		document.loadImage()
@@ -224,13 +230,17 @@ func (model *workspaceModel) customDocument() *pencodeCustomDocument {
 	scoped := document.scopedEditor()
 	scoped.Output = model.projectOutput(document.project).Channel("Editor: " + provider.Text)
 	document.process = scoped.Start(document.workspacePath(), model.extensionSettingValues(extensionOwner(provider.ID)), model.backgroundWake())
-	document.enqueue(peb.EditorEvent{Kind: "open"})
+	event := peb.EditorEvent{Kind: "open"}
+	if tab != nil {
+		event.Kind, event.Value = "compare", tab.comparison.input
+	}
+	document.enqueue(event)
 	document.dispatch()
 	return document
 }
 
 func (document *pencodeCustomDocument) enqueue(event peb.EditorEvent) {
-	if event.Kind != "open" && event.Kind != "documentchange" && document.project != nil {
+	if document.sourceTab == nil && event.Kind != "open" && event.Kind != "documentchange" && document.project != nil {
 		pinProjectFile(document.project, document.file.Path)
 	}
 	if document.count == len(document.queue) {
@@ -293,7 +303,13 @@ func (model *workspaceModel) pollCustomEditors() bool {
 		if document.project != nil {
 			files = document.project.Files
 		}
-		if files[file.Path] != file || model.fileEditor(file) != document.provider {
+		if document.sourceTab != nil {
+			if model.comparisonProvider(file.Name) != document.provider {
+				document.sourceTab.comparison.close()
+				changed = true
+				continue
+			}
+		} else if files[file.Path] != file || model.fileEditor(file) != document.provider {
 			document.close()
 			delete(model.customDocuments, file)
 			changed = true
@@ -403,7 +419,7 @@ func (document *pencodeCustomDocument) setView(view *peb.EditorView) error {
 	var links map[string]string
 	var lazy *lazyDocumentImages
 	var searchable *uinode.Node
-	var grid *pencodeVirtualGrid
+	var grid, paired *pencodeVirtualGrid
 	var gridErr error
 	var selectables []pencodeExtensionSelectable
 	var focus []pencodeExtensionFocus
@@ -427,7 +443,11 @@ func (document *pencodeCustomDocument) setView(view *peb.EditorView) error {
 		prepareExtensionViewNode(node, prefix, &index, textView)
 		if source, ok := node.Attr("data-pencode-grid"); ok && !hidden && gridErr == nil {
 			if grid != nil {
-				gridErr = fmt.Errorf("a custom editor supports one virtual grid")
+				if document.sourceTab != nil && paired == nil {
+					paired, gridErr = parsePencodeGrid(node, source)
+				} else {
+					gridErr = fmt.Errorf("unexpected additional virtual grid")
+				}
 			} else {
 				grid, gridErr = parsePencodeGrid(node, source)
 			}
@@ -469,12 +489,22 @@ func (document *pencodeCustomDocument) setView(view *peb.EditorView) error {
 	if gridErr != nil {
 		return gridErr
 	}
-	if preserveGridSelection && previousGrid != nil && grid != nil && previousGrid.remote != nil && grid.remote != nil && previousGrid.remote.name == grid.remote.name {
-		node := grid.node
-		*grid = *previousGrid
-		grid.node = node
-		node.SetAttr("style", previousGrid.node.AttrValue("style"))
-		for _, metadata := range grid.metadata {
+	// A replacement using the same source may race a queued chunk. Keep
+	// request IDs monotonic even when a theme or navigation resets the grid.
+	for _, pair := range [2][2]*pencodeVirtualGrid{{previousGrid, grid}, {document.pairedGrid, paired}} {
+		old, next := pair[0], pair[1]
+		if old == nil || next == nil || old.remote == nil || next.remote == nil || old.remote.name != next.remote.name {
+			continue
+		}
+		next.remote.sequence = old.remote.sequence
+		if document.sourceTab != nil && document.theme != theme || document.sourceTab == nil && !preserveGridSelection {
+			continue
+		}
+		node, reveal := next.node, next.revealCell
+		*next = *old
+		next.node, next.revealCell, next.component = node, reveal, 0
+		node.SetAttr("style", old.node.AttrValue("style"))
+		for _, metadata := range next.metadata {
 			metadata.Parent = node
 		}
 	}
@@ -490,6 +520,11 @@ func (document *pencodeCustomDocument) setView(view *peb.EditorView) error {
 			}
 			if doc.lazy != nil && doc.lazy.render(target, context.Component, doc.grid == nil && doc.image == nil) {
 				return
+			}
+			if doc.pairedGrid != nil {
+				doc.pairedGrid.component = context.Component
+				doc.pairedGrid.renderExtent(target)
+				doc.pairedGrid.render(target)
 			}
 			if doc.grid != nil {
 				doc.grid.component = context.Component
@@ -547,7 +582,7 @@ func (document *pencodeCustomDocument) setView(view *peb.EditorView) error {
 	}
 	document.replaceLazyImages(lazy)
 	document.definition, document.bindings, document.links = definition, view.Events, links
-	document.view, document.theme, document.grid = view, theme, grid
+	document.view, document.theme, document.grid, document.pairedGrid = view, theme, grid, paired
 	if preserveGridSelection && previousGrid != nil && grid != nil && document.model != nil {
 		grid.highlightedRow, grid.highlightedColumn = previousGrid.highlightedRow, previousGrid.highlightedColumn
 		selection := &document.model.actions.ui.selection
@@ -635,6 +670,21 @@ func (model *workspaceModel) renderCustomEditor(view *htmlui.View) {
 	view.Attr("editor-split", "hidden", "")
 	view.Attr("editor-open-text", "hidden", "")
 	view.Attr("editor-image", "hidden", "")
+	view.RemoveAttr("custom-editor", "data-comparison")
+	if tab := model.sourceState().activeTab(); tab != nil && model.sourceState().visible() && tab.comparison != nil {
+		if provider := model.comparisonProvider(tab.Path); provider != nil && model.backendConnected() {
+			c := tab.comparison
+			if c.document == nil {
+				file := &openFile{Path: editorFilePath(c.root, tab.Path), Name: filepath.Base(tab.Path), unsupported: true}
+				c.document = model.startCustomDocument(file, provider, tab)
+			}
+			view.Attr("custom-editor", "data-comparison", "")
+			view.Attr("editor-tools", "hidden", "")
+			view.RemoveAttr("custom-editor", "hidden")
+			model.mountCustomDocument(view, c.document, "")
+			return
+		}
+	}
 	if model.sourceState().visible() {
 		view.Attr("custom-editor", "hidden", "")
 		view.Attr("editor-tools", "hidden", "")
@@ -694,6 +744,10 @@ func (model *workspaceModel) renderCustomEditor(view *htmlui.View) {
 		view.RemoveAttr("editor-open-text", "hidden")
 		view.Event("editor-open-text", htmlui.EventClick)
 	}
+	model.mountCustomDocument(view, document, message)
+}
+
+func (model *workspaceModel) mountCustomDocument(view *htmlui.View, document *pencodeCustomDocument, message string) {
 	if document != nil {
 		if err := document.syncTheme(); err != nil {
 			document.fail(err)
@@ -737,7 +791,7 @@ func (model *workspaceModel) selectEditor(id string) bool {
 	} else {
 		found := false
 		for _, editor := range model.customEditors {
-			if editor.ID == id && !editor.Hidden && !editor.Disabled && editorMatch(&editor.Action, file.customEditorName()) != 0 {
+			if editor.Location != peb.CompareWith && editor.ID == id && !editor.Hidden && !editor.Disabled && editorMatch(&editor.Action, file.customEditorName()) != 0 {
 				found = true
 				break
 			}
@@ -774,7 +828,7 @@ func (model *workspaceModel) toggleEditorSplit() bool {
 	}
 	if model.fileEditor(file) == nil {
 		for _, editor := range model.customEditors {
-			if !editor.Hidden && !editor.Disabled && editorMatch(&editor.Action, file.Name) != 0 {
+			if editor.Location != peb.CompareWith && !editor.Hidden && !editor.Disabled && editorMatch(&editor.Action, file.Name) != 0 {
 				if !model.selectEditor(editor.ID) {
 					return false
 				}
@@ -794,6 +848,9 @@ func (model *workspaceModel) toggleEditorSplit() bool {
 }
 
 func (document *pencodeCustomDocument) close() {
+	if document.sourceTab != nil {
+		document.sourceTab.comparison.document = nil
+	}
 	if document.provider == &pencodeImageEditor && document.model.fileIO != nil {
 		for _, job := range document.model.fileIO.pending {
 			if job.imageDocument == document {

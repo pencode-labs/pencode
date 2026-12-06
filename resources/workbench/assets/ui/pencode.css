@@ -3265,6 +3265,10 @@ textarea:focus {
 .pencode-extension-content span,
 .pencode-extension-content kbd { text-box-trim: none; }
 .pencode-extension-menu .pencode-extension-content { padding: 0; }
+.pencode-extension-menu[id$="/web-server/bindings/surface"],
+.pencode-extension-menu[id$="/web-server/bindings/surface"] > .pencode-extension-content {
+    scrollbar-width: none;
+}
 .pencode-extension-pane { flex: 1; min-height: 0; overflow: auto; }
 .pencode-extension-panel { min-height: 100%; }
 .pencode-extension-panel .pencode-extension-header { padding-right: 40px; }

@@ -2,7 +2,7 @@
 
 <img src="resources/icons/pencode.svg" alt="Pencode logo" width="80" height="80">
 
-A code editor written in Go, with an Onix-powered desktop interface and a shared backend for local, SSH, and WebSocket workspaces.
+A code editor written in Go, with an [Onix-powered](https://github.com/onix-engine/onix) desktop interface and a shared backend for local, SSH, and WebSocket workspaces.
 
 **English** · [简体中文](README.zh-CN.md)
 

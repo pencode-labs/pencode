@@ -2,7 +2,7 @@
 
 <img src="resources/icons/pencode.svg" alt="Pencode 标志" width="80" height="80">
 
-使用 Go 编写的代码编辑器，基于 Onix 构建桌面界面，通过统一后端支持本地、SSH 与 WebSocket 远程工作区。
+使用 Go 编写的代码编辑器，基于 [Onix](https://github.com/onix-engine/onix) 构建桌面界面，通过统一后端支持本地、SSH 与 WebSocket 远程工作区。
 
 [English](README.md) · **简体中文**
 

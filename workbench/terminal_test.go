@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/onix-engine/onix/input"
+	"github.com/onix-engine/onix/scene"
 	engineui "github.com/onix-engine/onix/ui"
 	"github.com/pencode-labs/pencode/extensions"
 	"github.com/pencode-labs/pencode/peb"
@@ -233,6 +234,91 @@ func TestPencodeTerminalPaintAndIdleAllocation(t *testing.T) {
 	if n := testing.AllocsPerRun(100, func() { model.prepareTerminalView() }); n != 0 {
 		t.Fatalf("idle terminal allocated %g", n)
 	}
+}
+
+func TestPencodeTerminalBlockCursor(t *testing.T) {
+	app, model, _, _ := languageInteractionFixture(t)
+	world := model.fontResources
+	clock, _ := app.World.GetResource[*scene.Time]()
+	stepAt := func(elapsed time.Duration) {
+		t.Helper()
+		clock.Set(0, elapsed, 0)
+		languageInteractionStep(t, app)
+	}
+	process := &terminalInputProcess{closed: make(chan struct{}), writes: make(chan string, 16)}
+	item := &pencodeTerminal{id: "1", label: "Terminal", selectRef: "terminal-tab:1", closeRef: "terminal-close:1", screen: terminal.NewScreen(80, 12)}
+	item.session = terminal.Attach(80, 12, nil, func() (terminal.Process, error) { return process, nil })
+	model.terminals = &pencodeTerminals{active: item, items: []*pencodeTerminal{item}, focus: true}
+	t.Cleanup(func() {
+		item.session.Close()
+		<-item.session.Done()
+		model.terminals = nil
+	})
+	model.bottom.active = pencodePanelTerminal
+	markPencodeRootDirtyByModel(world, model)
+	stepAt(0)
+	stepAt(0)
+
+	v := &model.terminalView
+	redraw := func(value string) {
+		t.Helper()
+		item.screen.Feed([]byte(value))
+		model.refreshRegion(world, pencodeRefreshTerminal)
+		stepAt(0)
+	}
+	assertBlock := func(glyph string, col, cells int) {
+		t.Helper()
+		text := world.Ref[scene.Text2D](v.text)
+		width, height, ok := scene.MeasureTextValue2D(text, "M")
+		if !ok || len(v.decorations) != 1 {
+			t.Fatal("missing terminal cursor")
+		}
+		e := v.decorations[0]
+		size := world.Ref[scene.Size2D](e)
+		visible := world.Ref[scene.Visibility](e)
+		if !visible.Visible || size.Width != float32(cells)*width || size.Height != height {
+			t.Fatalf("cursor visibility and size = %t, %+v, want %g×%g", visible.Visible, size, float32(cells)*width, height)
+		}
+		pos := world.Ref[scene.UITransform](e).Translation
+		origin := world.Ref[scene.UITransform](v.text).Translation
+		if pos.X.Value != origin.X.Value+float32(col)*width || pos.Y.Value != origin.Y.Value+height {
+			t.Fatalf("cursor at (%g, %g), want column %d of second row", pos.X.Value, pos.Y.Value, col)
+		}
+		if *world.Ref[scene.UIStackIndex](e) >= *world.Ref[scene.UIStackIndex](v.text) {
+			t.Fatal("cursor block covers the glyph")
+		}
+		span := text.Spans[v.cursorSpan]
+		if got := v.value[span.Start:span.End]; got != glyph || span.Color != pencodeSyntaxColor(model.syntaxTheme.Color("editor.background")) {
+			t.Fatalf("cursor glyph = %q in %+v", got, span.Color)
+		}
+	}
+	redraw("\x1b[2;1HA中B\x1b[2;1H")
+	assertBlock("A", 0, 1)
+	redraw("\x1b[C")
+	assertBlock("中", 1, 2)
+	assertHidden := func() {
+		t.Helper()
+		if world.Ref[scene.Visibility](v.decorations[0]).Visible || v.spans[v.cursorSpan].Color != v.cursorInk {
+			t.Fatal("hidden cursor still paints the cell")
+		}
+	}
+	if delay, blinking := engineui.CaretBlinkDelay(app.World); !blinking || delay != 500*time.Millisecond {
+		t.Fatalf("focused terminal blink deadline = %v, active = %t", delay, blinking)
+	}
+	stepAt(500 * time.Millisecond)
+	assertHidden()
+	stepAt(time.Second)
+	assertBlock("中", 1, 2)
+	world.Focus(model.editor.control)
+	stepAt(time.Second)
+	assertHidden()
+	world.Focus(v.control)
+	stepAt(time.Second)
+	assertBlock("中", 1, 2)
+	redraw("\x1b[?25l")
+	assertHidden()
+	redraw("\x1b[?25h")
+	assertBlock("中", 1, 2)
 }
 
 func TestPencodeTerminalClearPreservesPrompt(t *testing.T) {

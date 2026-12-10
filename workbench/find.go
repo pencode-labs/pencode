@@ -426,14 +426,8 @@ func (model *workspaceModel) findInputFocused(world *module.Content) bool {
 }
 
 func renderSearchOptions(view *html.View, refs [3]string, options textsearch.Options) {
+	active := [...]bool{options.CaseSensitive, options.WholeWord, options.Regex}
 	for i, ref := range refs {
-		view.Event(ref, html.EventClick)
-		active := [...]bool{options.CaseSensitive, options.WholeWord, options.Regex}[i]
-		view.Attr(ref, "aria-pressed", boolAttribute(active))
-		class := "pencode-find-action pencode-find-option"
-		if active {
-			class = "pencode-find-action pencode-find-option active"
-		}
-		view.Attr(ref, "class", class)
+		renderFindToggle(view, ref, active[i])
 	}
 }

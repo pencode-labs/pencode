@@ -48,6 +48,17 @@ func runTestServer() error {
 		var result any
 		switch m.Method {
 		case "initialize":
+			var params map[string]json.RawMessage
+			if err := json.Unmarshal(m.Params, &params); err != nil {
+				return err
+			}
+			if _, exists := params["rootUri"]; exists {
+				return fmt.Errorf("initialize sent rootUri: %s", m.Params)
+			}
+			var folders []WorkspaceFolder
+			if err := json.Unmarshal(params["workspaceFolders"], &folders); err != nil || len(folders) != 1 || folders[0].URI == "" {
+				return fmt.Errorf("invalid workspaceFolders: %s", m.Params)
+			}
 			if err := send(Message{ID: json.RawMessage(`"configuration-during-initialize"`), Method: "workspace/configuration", Params: json.RawMessage(`{"items":[{"section":"test.enabled"},{"section":"missing"}]}`)}); err != nil {
 				return err
 			}

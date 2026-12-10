@@ -21,20 +21,23 @@ func TestInputLinksParseReferences(t *testing.T) {
 	for _, test := range []struct {
 		source string
 		labels []string
+		icons  []string
 	}{
-		{`查看 [main.go](src/main.go) [目录/](src/%E7%9B%AE%E5%BD%95/)`, []string{"main.go", "目录/"}},
-		{`[空 \[目录\]/](src/space%20(dir)/)`, []string{`空 \[目录\]/`}},
-		{"`[code](path)` ``[code](path)``\n```\n[code](path)\n```\n[review](/skills/SKILL.md)", []string{"review"}},
-		{`\[escaped](path) ![image](path) [incomplete](path [empty]() [](path)`, nil},
-		{"[label](bad path) [line\nbreak](path) [label](line\nbreak)", nil},
+		{`查看 [main.go](src/main.go) [目录/](src/%E7%9B%AE%E5%BD%95/)`, []string{"main.go", "目录/"}, []string{"icons/code.svg", "icons/folder.svg"}},
+		{`[空 \[目录\]/](src/space%20(dir)/)`, []string{`空 \[目录\]/`}, []string{"icons/folder.svg"}},
+		{"`[code](path)` ``[code](path)``\n```\n[code](path)\n```\n[review](/skills/SKILL.md)", []string{"review"}, []string{"icons/file-text.svg"}},
+		{`[site](https://example.com/) [line](Makefile:12:2)`, []string{"site", "line"}, []string{"icons/globe.svg", "icons/code.svg"}},
+		{`\[escaped](path) ![image](path) [incomplete](path [empty]() [](path)`, nil, nil},
+		{"[label](bad path) [line\nbreak](path) [label](line\nbreak)", nil, nil},
 	} {
 		t.Run(test.source, func(t *testing.T) {
-			var labels []string
+			var labels, icons []string
 			for _, link := range parseInputLinks(nil, test.source) {
 				labels = append(labels, test.source[link.start+1:link.labelEnd])
+				icons = append(icons, link.icon)
 			}
-			if !reflect.DeepEqual(labels, test.labels) {
-				t.Fatalf("labels = %q, want %q", labels, test.labels)
+			if !reflect.DeepEqual(labels, test.labels) || !reflect.DeepEqual(icons, test.icons) {
+				t.Fatalf("links = %q with %q, want %q with %q", labels, icons, test.labels, test.icons)
 			}
 		})
 	}
@@ -155,13 +158,29 @@ func TestExtensionInputLinksUseNativeLayoutAndMarkdownEvents(t *testing.T) {
 	s := m.actions.ui.editor
 	control, _ := w.HTMLControl(m.surface, s.focus[0].id)
 	visual, _ := w.FindPart[engineui.ValuePart, scene.Text2D](control)
+	checkIcons := func(sources ...string) {
+		t.Helper()
+		layers, _ := w.Get[scene.SpriteLayers2D](visual)
+		if len(layers.Layers) != len(sources) {
+			t.Fatalf("rendered %d icons, want %d", len(layers.Layers), len(sources))
+		}
+		for i, source := range sources {
+			layer := layers.Layers[i]
+			themed := m.themedIcon(source, "textLink.foreground")
+			texture, ok := session.active.icons.ResolveHTMLImage(themed, inputLinkIconSize, inputLinkIconSize)
+			if !ok || layer.Sprite.Texture != texture || layer.Sprite.Alpha <= 0 || layer.Sprite.Width != inputLinkIconSize || !layer.Visible {
+				t.Fatalf("missing visible %s sprite in the link color: %+v", source, layer.Sprite)
+			}
+		}
+	}
+	checkIcons("icons/code.svg", "icons/folder.svg")
 	text := w.Mut[scene.Text2D](visual)
 	width, _, _ := scene.MeasureText2D(text)
 	objects := text.InlineObjects
 	text.InlineObjects = nil
 	rawWidth, _, _ := scene.MeasureText2D(text)
 	text.InlineObjects = objects
-	if len(objects) != 4 || width >= rawWidth || text.Text().String() != value {
+	if len(objects) != 4 || objects[0].Width <= inputLinkIconSize || objects[2].Width <= inputLinkIconSize || width >= rawWidth || text.Text().String() != value {
 		t.Fatalf("native layout retained Markdown syntax: rendered=%v source=%v objects=%v", width, rawWidth, objects)
 	}
 	field := w.Mut[engineui.TextField](control)
@@ -195,6 +214,7 @@ func TestExtensionInputLinksUseNativeLayoutAndMarkdownEvents(t *testing.T) {
 		languageInteractionStep(t, app)
 		field = w.Mut[engineui.TextField](control)
 		text = w.Mut[scene.Text2D](visual)
+		checkIcons("icons/code.svg", "icons/folder.svg")
 		if field.Text().String() != value+"继续" || text.Text().String() != value+"继续"+composition || len(text.InlineObjects) != 4 || len(text.Spans) != 2 {
 			t.Fatalf("IME composition expanded references or changed the draft: composition=%q field=%+v text=%+v", composition, field, text)
 		}
@@ -235,6 +255,7 @@ func TestExtensionInputLinksUseNativeLayoutAndMarkdownEvents(t *testing.T) {
 	show(next)
 	control, _ = w.HTMLControl(m.surface, s.focus[0].id)
 	visual, _ = w.FindPart[engineui.ValuePart, scene.Text2D](control)
+	checkIcons("icons/file-text.svg")
 	text = w.Mut[scene.Text2D](visual)
 	x, _, _, _, ok = scene.TextCaretRect2D(text, next, utf8.RuneCountInString(next))
 	caretVisual, _ = w.FindPart[engineui.CaretPart, engineui.SurfaceStyle](control)
@@ -246,6 +267,7 @@ func TestExtensionInputLinksUseNativeLayoutAndMarkdownEvents(t *testing.T) {
 	show("plain draft")
 	control, _ = w.HTMLControl(m.surface, s.focus[0].id)
 	visual, _ = w.FindPart[engineui.ValuePart, scene.Text2D](control)
+	checkIcons()
 	if text = w.Mut[scene.Text2D](visual); len(text.InlineObjects) != 0 || len(text.Spans) != 0 {
 		t.Fatal("switching drafts retained reference paint")
 	}

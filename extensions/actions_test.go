@@ -50,12 +50,14 @@ func TestActionHelperProcess(t *testing.T) {
 			}
 			return nil
 		},
-		Editor: func(peb.EditorMessage) (peb.EditorReply, error) {
-			if len(lastFiles.Files) == 0 {
-				return peb.EditorReply{}, nil
+		NewEditor: func(context.Context) func(peb.EditorMessage) (peb.EditorReply, error) {
+			return func(peb.EditorMessage) (peb.EditorReply, error) {
+				if len(lastFiles.Files) == 0 {
+					return peb.EditorReply{}, nil
+				}
+				value := lastFiles.Root + ":" + lastFiles.Files[0].Path
+				return peb.EditorReply{Content: &value}, nil
 			}
-			value := lastFiles.Root + ":" + lastFiles.Files[0].Path
-			return peb.EditorReply{Content: &value}, nil
 		},
 		ActivateActions: func(_ context.Context, p *peb.ActionPublisher) {
 			publisher = p

@@ -45,6 +45,7 @@ type pencodeLanguageInteraction struct {
 	contextPointerX, contextPointerY          float32
 	contextOpen                               bool
 	contextFocus                              bool
+	contextGutter                             bool
 	keysHandled                               bool
 }
 
@@ -188,7 +189,7 @@ func (model *workspaceModel) languageHoverBlocked() bool {
 func (model *workspaceModel) dismissLanguageContext() {
 	ui := &model.languageUI
 	ui.contextOpen, ui.contextFile, ui.contextContent = false, nil, piecetree.Snapshot{}
-	ui.contextGroup = 0
+	ui.contextGroup, ui.contextGutter = 0, false
 }
 
 func (model *workspaceModel) runLanguageContext(world *module.Content, index int) {
@@ -272,21 +273,30 @@ func (model *workspaceModel) updateLanguageInteractions(world *module.Content, s
 	popup := model.pointerInsideRefs(world, x, y, []string{"lsp-context", "lsp-context-submenu", "lsp-completion", "lsp-panel", "lsp-hover"})
 	pointed, pointedFile, editorRect, side := model.languagePointerEditor(world, x, y)
 	inside := pointed != nil && !popup && !(model.findOpen && model.pointerInsideRefs(world, x, y, []string{"find-bar"}))
-	if state.MousePressed(input.MouseRight) && inside {
+	right := state.MousePressed(input.MouseRight)
+	gutter := right && !popup && model.textEditorActive() && gitAnnotatable(model.activeProjectState(), file) &&
+		model.pointerInsideRefs(world, x, y, []string{"editor-gutter"})
+	if right && (inside || gutter) {
 		model.cancelLanguageAutomatic()
 		model.cancelLanguageHover()
 		model.dismissLanguagePanel()
-		model.sourceState().languageSide = side
-		file = pointedFile
-		field, _ = world.Get[engineui.TextField](pointed.control)
-		text, ox, oy := pointed.languageEditorGeometry(world, editorRect)
-		caret := scene.TextCaretIndex2D(text, file.snapshot(), x-ox, y-oy)
-		ui.contextCaret, ui.contextAnchor = caret, caret
-		if caret >= min(field.Caret, field.Anchor) && caret <= max(field.Caret, field.Anchor) {
+		width, height := float32(0), float32(36)
+		ui.contextCaret, ui.contextAnchor = field.Caret, field.Anchor
+		if !gutter {
+			model.sourceState().languageSide = side
+			file = pointedFile
+			field, _ = world.Get[engineui.TextField](pointed.control)
+			text, ox, oy := pointed.languageEditorGeometry(world, editorRect)
+			caret := scene.TextCaretIndex2D(text, file.snapshot(), x-ox, y-oy)
 			ui.contextCaret, ui.contextAnchor = field.Caret, field.Anchor
+			if caret < min(field.Caret, field.Anchor) || caret > max(field.Caret, field.Anchor) {
+				ui.contextCaret, ui.contextAnchor = caret, caret
+			}
+			width, height = 240, 364
 		}
+		ui.contextGutter = gutter
 		ui.contextOpen, ui.contextFile, ui.contextContent = true, file, file.snapshot()
-		ui.contextX, ui.contextY = clampLanguagePopup(x-bodyRect.X, y-bodyRect.Y, bodyRect, 240, 364)
+		ui.contextX, ui.contextY = clampLanguagePopup(x-bodyRect.X, y-bodyRect.Y, bodyRect, width, height)
 		ui.contextIndex, ui.contextGroup = 0, 0
 		ui.contextPointerX, ui.contextPointerY = x, y
 		world.Focus(model.languageEditor().control)

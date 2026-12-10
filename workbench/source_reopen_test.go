@@ -85,7 +85,7 @@ func TestSourceDiffCloseDropsDocumentReferences(t *testing.T) {
 		s.diffEditors[side].caretContent = snapshotText(tab.sourceText(side))
 		s.inlinePaint[side].key.tab = tab
 	}
-	m.closeSourceTab(tab.Key)
+	m.closeSourceTab(tab.Key, false)
 	if len(s.Tabs) != 0 || s.Active != "" || s.gutterTab != nil || s.diffPaneTab != nil {
 		t.Fatal("closed comparison remains referenced")
 	}

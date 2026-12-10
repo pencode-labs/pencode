@@ -30,7 +30,7 @@ const StatusBarContextMenuSuffix = ".context-menu"
 // Action is a complete button description. Updates replace the description;
 // empty fields clear their previous values. Icon is an SVG resource path.
 // OpenWith actions open matching documents automatically. Default gives an
-// action priority among equally specific matches. Handlers.Editor serves the view.
+// action priority among equally specific matches. Handlers.NewEditor serves the view.
 type Action struct {
 	ID, Text, Tooltip, Icon, Color, IconColor, IconStyle string
 	// Shortcut is a single chord, e.g. "Primary+Shift+B"; empty disables it.
@@ -176,14 +176,12 @@ func (p *ActionPublisher) change(change ActionChange) error {
 // background work there; return promptly and stop when ctx is canceled.
 type Handlers struct {
 	// NewEditor creates isolated document-view state. Its context ends when the view closes.
-	// Editor may instead be used for stateless handlers shared by all views.
 	NewEditor func(context.Context) func(EditorMessage) (EditorReply, error)
 	// Settings runs before activation/first document request and on each change.
 	// The snapshot owns its data and may be retained by the extension.
 	Settings        func(SettingValues) error
 	Lifecycle       func(LifecycleEvent) (LifecycleReply, error)
 	FileChanges     func(FileChanges) error
-	Editor          func(EditorMessage) (EditorReply, error)
 	Action          func(ActionContext) error
 	UIEvent         func(UIEvent) error
 	ActivateActions func(context.Context, *ActionPublisher)

@@ -43,7 +43,7 @@ func TestPagedOpenBeyondFourGiBHasBoundedMemory(t *testing.T) {
 	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 2<<20 {
 		t.Fatalf("opening allocated %d bytes", allocated)
 	}
-	page, err := s.ReadDocument(doc.ID, doc.Version, 4<<30)
+	page, err := s.ReadDocument(doc.ID, doc.Version, 4<<30, false)
 	if err != nil || page.Page.Offset != 4<<30 || !strings.HasPrefix(page.Content, "中🙂") {
 		t.Fatalf("64-bit page: %+v %v", page.Page, err)
 	}
@@ -51,7 +51,7 @@ func TestPagedOpenBeyondFourGiBHasBoundedMemory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err = s.ReadDocument(doc.ID, version, page.Page.Offset)
+	page, err = s.ReadDocument(doc.ID, version, page.Page.Offset, false)
 	if err != nil || !strings.HasPrefix(page.Content, "文🙂") {
 		t.Fatal("64-bit edit", err)
 	}
@@ -234,7 +234,7 @@ func TestPagedSaveReleasesFragmentIndex(t *testing.T) {
 	if len(p.pieces) != 1 || cap(p.pieces) > pagedPieceSpareLimit || p.edits != nil {
 		t.Fatal("save retained fragmented metadata or the edit spool")
 	}
-	page, err := s.ReadDocument(doc.ID, version, 0)
+	page, err := s.ReadDocument(doc.ID, version, 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,7 +254,7 @@ func TestPagedUTF8BoundariesAndNoNewline(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, offset := range []uint64{1, 2, 3, 4, 5, 6, protocol.TextPageSize - 1, uint64(len(text) - 1)} {
-		page, err := s.ReadDocument(doc.ID, doc.Version, offset)
+		page, err := s.ReadDocument(doc.ID, doc.Version, offset, false)
 		if err != nil || !utf8.ValidString(page.Content) || len(page.Content) > protocol.TextPageSize || !strings.HasPrefix(text[page.Page.Offset:], page.Content) {
 			t.Fatalf("offset %d: %+v %v", offset, page.Page, err)
 		}
@@ -262,6 +262,56 @@ func TestPagedUTF8BoundariesAndNoNewline(t *testing.T) {
 	if _, err := s.Change(doc.ID, doc.Version, 0, 1, 3, "x"); err == nil {
 		t.Fatal("accepted split rune")
 	}
+}
+
+func TestPagedPositionsAfterEditsAndBackwardReads(t *testing.T) {
+	s, w := fixture(t)
+	const record = "中文🙂 text\r\n"
+	text := strings.Repeat(record, 12000) + strings.Repeat("🙂中", 16000) + "\r\n" +
+		strings.Repeat(record, protocol.TextPagingThreshold/len(record))
+	write(t, w, "log.txt", text)
+	doc, err := s.OpenDocument(w.ID, "log.txt", protocol.DocumentText)
+	if err != nil {
+		t.Fatal(err)
+	}
+	version := doc.Version
+	check := func(offset uint64, before bool) protocol.Document {
+		t.Helper()
+		page, err := s.ReadDocument(doc.ID, version, offset, before)
+		if err != nil {
+			t.Fatal(err)
+		}
+		start := page.Page.Offset
+		end := start + uint64(len(page.Content))
+		if len(page.Content) > protocol.TextPageSize || !utf8.ValidString(page.Content) || page.Content != text[start:end] {
+			t.Fatalf("invalid page %d:%d", start, end)
+		}
+		if before && end != offset {
+			t.Fatalf("previous page ended at %d, want %d", end, offset)
+		}
+		prefix := text[:start]
+		line := uint64(strings.Count(prefix, "\n"))
+		column := uint64(utf8.RuneCountInString(prefix[strings.LastIndexByte(prefix, '\n')+1:]))
+		if page.Page.Line != line || page.Page.Column != column {
+			t.Fatalf("page at %d is %d:%d, want %d:%d", start, page.Page.Line, page.Page.Column, line, column)
+		}
+		return page
+	}
+	tail := check(uint64(len(text)), true)
+	check(tail.Page.Offset, true)
+	insideLongLine := uint64(12000*len(record) + 2*protocol.TextPageSize/3)
+	page := check(insideLongLine, false)
+	check(page.Page.Offset, true)
+	// Rebuild previously indexed positions using both original and spooled bytes.
+	replacement := "first\nsecond\nthird\n"
+	version, err = s.Change(doc.ID, version, 0, 0, uint32(len(record)), replacement)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text = replacement + text[len(record):]
+	check(insideLongLine, false)
+	tail = check(uint64(len(text)), true)
+	check(tail.Page.Offset, true)
 }
 
 func TestPagedWarmAppendAllocations(t *testing.T) {

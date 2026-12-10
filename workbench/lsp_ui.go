@@ -1162,7 +1162,7 @@ func (model *workspaceModel) languageHierarchyRows(method string, raw json.RawMe
 		}
 	}
 }
-func (model *workspaceModel) focusLanguageControls(world *module.Content) {
+func (model *workspaceModel) focusLanguageControls(world *module.Content, state *input.State) bool {
 	if world != nil && model.languageUI.contextFocus {
 		if field := world.Mut[engineui.TextField](model.languageEditor().control); field != nil {
 			caret, anchor := field.Caret, field.Anchor
@@ -1176,7 +1176,7 @@ func (model *workspaceModel) focusLanguageControls(world *module.Content) {
 		model.languageUI.contextFocus = false
 	}
 	if model.languages == nil || world == nil {
-		return
+		return false
 	}
 	p := &model.languages.panel
 	if p.focus && p.open {
@@ -1184,17 +1184,22 @@ func (model *workspaceModel) focusLanguageControls(world *module.Content) {
 			p.focus = false
 		}
 	}
-	if p.navigate != nil && model.textEditorActive() && model.editor.file == p.navigate {
-		buffer := p.navigate.snapshotBuffer()
-		caret, anchor := buffer.RuneOffset(p.offset), buffer.RuneOffset(max(p.offset, p.endOffset))
-		// The editor has already bound this document; select the target without rewriting it.
-		if field := world.Mut[engineui.TextField](model.languageEditor().control); field != nil {
-			field.Caret, field.Anchor = caret, anchor
-		}
-		model.revealEditorCaret(world, caret)
-		model.editor.navigationPaint.mark(p.navigate, caret, caret)
-		p.navigate = nil
+	if p.navigate == nil || !model.textEditorActive() || model.editor.file != p.navigate || !world.Focus(model.editor.control) {
+		return false
 	}
+	field := world.Mut[engineui.TextField](model.editor.control)
+	if field == nil {
+		return false
+	}
+	buffer := p.navigate.snapshotBuffer()
+	caret, anchor := buffer.RuneOffset(p.offset), buffer.RuneOffset(max(p.offset, p.endOffset))
+	field.Caret, field.Anchor, field.Selecting = caret, anchor, false
+	// This runs after the native input system has published the old selection.
+	state.SetTextInputSelection(caret, anchor)
+	model.revealEditorCaret(world, caret)
+	model.editor.navigationPaint.mark(p.navigate, caret, caret)
+	p.navigate = nil
+	return true
 }
 func (model *workspaceModel) handleLanguageKeys(world *module.Content, state *input.State) (handled bool) {
 	if model.settingsOpen || model.quickOpen || model.findInputFocused(world) || !model.languageEditorActive() {

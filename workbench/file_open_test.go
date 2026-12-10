@@ -169,7 +169,7 @@ func TestExplicitTextChoiceRestoresWithExtensionSplit(t *testing.T) {
 	s := newPencodeTestSession(t, m.backend)
 	m.session, p.historyKey = s, p.Path
 	m.saveProjectState(p)
-	next := &workspaceModel{backend: m.backend, session: newSession(m.backend, "", s.stateDirectory), activeProjectIndex: -1}
+	next := &workspaceModel{backend: m.backend, session: newSession(m.backend, "", s.stateDirectory, nil), activeProjectIndex: -1}
 	t.Cleanup(func() {
 		for _, project := range next.projects {
 			project.stopScan()

@@ -273,6 +273,10 @@ func (w *workspaceWatch) event(ctx context.Context, event filewatch.Event) error
 		w.record(event)
 	}
 	changes := protocol.WorkspaceGitChanged
+	const sep = string(filepath.Separator)
+	if metadata && (name == "HEAD" || name == "packed-refs" || strings.Contains(event.Name, sep+"refs"+sep) || strings.Contains(event.Name, sep+"reftable"+sep)) {
+		changes |= protocol.WorkspaceGitRefsChanged
+	}
 	if name == ".gitignore" || metadata && (name == "index" || name == "exclude" || name == "config") {
 		changes |= protocol.WorkspaceTreeChanged | protocol.WorkspaceIgnoreChanged
 	}

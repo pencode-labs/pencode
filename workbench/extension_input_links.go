@@ -1,27 +1,54 @@
 package workbench
 
 import (
+	"path"
 	"strings"
 
+	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/module"
 	"github.com/onix-engine/onix/scene"
+	onixtext "github.com/onix-engine/onix/text"
 	"github.com/onix-engine/onix/text/piecetree"
 	engineui "github.com/onix-engine/onix/ui"
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
 
-type pencodeInputLink struct{ start, labelEnd, end int }
+const inputLinkIconSize = 14
+
+type pencodeInputLink struct {
+	icon                 string
+	start, labelEnd, end int
+}
+
+type pencodeInputLinkIcon struct {
+	source string
+	start  int
+}
+
+type pencodeInputLinkLayout struct {
+	theme                                          *pencodeTheme
+	font                                           *onixtext.Font
+	source                                         piecetree.Snapshot
+	fontSize, dpi                                  float64
+	visual                                         ecs.Entity
+	zoom                                           int
+	wrapWidth, maxWidth, lineHeight, letterSpacing float32
+	tabWidth, scale, alpha                         float32
+	wrapMode                                       scene.TextWrapMode
+	alignment                                      scene.TextAlignment
+}
 
 // Conceal syntax in native layout, keeping the source, IME and undo untouched.
-// Each concealed delimiter reserves a one-pixel inset around the link label.
 type pencodeInputLinks struct {
-	source        piecetree.Snapshot
 	composition   string
+	source        piecetree.Snapshot
 	links         []pencodeInputLink
 	objects       []scene.TextInlineObject2D
 	spans         []scene.TextSpan2D
+	icons         []pencodeInputLinkIcon
+	iconLayout    pencodeInputLinkLayout
 	anchor, caret int
 }
 
@@ -50,6 +77,7 @@ func (s *pencodeExtensionSurface) syncInputLinks(world *module.Content) (changed
 				f.inputLinks.snapSelection(field)
 			}
 			changed = f.inputLinks.paint(text, *field, s.model.workbenchTheme.link) || field.Anchor != anchor || field.Caret != caret || changed
+			f.inputLinks.syncIcons(world, s.model, visual, text)
 		}
 	}
 	return changed
@@ -60,7 +88,7 @@ func (p *pencodeInputLinks) paint(text *scene.Text2D, field engineui.TextField, 
 	changed = p.composition != field.Composition || field.Composition != "" && (p.anchor != field.Anchor || p.caret != field.Caret) || changed
 	p.composition, p.anchor, p.caret = field.Composition, field.Anchor, field.Caret
 	source := p.source
-	p.objects, p.spans = p.objects[:0], p.spans[:0]
+	p.objects, p.spans, p.icons = p.objects[:0], p.spans[:0], p.icons[:0]
 	start, end := 0, 0
 	if field.Composition != "" {
 		start, end = source.ByteOffset(min(field.Anchor, field.Caret)), source.ByteOffset(max(field.Anchor, field.Caret))
@@ -76,7 +104,13 @@ func (p *pencodeInputLinks) paint(text *scene.Text2D, field engineui.TextField, 
 			shift = len(field.Composition) - (end - start)
 		}
 		p.spans = append(p.spans, scene.TextSpan2D{Start: link.start + 1 + shift, End: link.labelEnd + shift, Color: color})
-		p.conceal(link.start+shift, link.start+1+shift)
+		open := link.start + shift
+		if link.icon == "" {
+			p.conceal(open, open+1)
+		} else {
+			p.icons = append(p.icons, pencodeInputLinkIcon{source: link.icon, start: open})
+			p.objects = append(p.objects, scene.TextInlineObject2D{Start: open, End: open + 1, Width: inputLinkIconSize + 4, Height: 1})
+		}
 		for offset := link.start + 1; offset < link.labelEnd; offset++ {
 			if source.ByteAt(offset) == '\\' && offset+1 < link.labelEnd {
 				p.conceal(offset+shift, offset+1+shift)
@@ -86,8 +120,69 @@ func (p *pencodeInputLinks) paint(text *scene.Text2D, field engineui.TextField, 
 		p.conceal(link.labelEnd+shift, link.end+shift)
 	}
 	changed = changed || len(text.InlineObjects) != len(p.objects)
+	if changed {
+		p.iconLayout = pencodeInputLinkLayout{}
+	}
 	text.InlineObjects, text.Spans = p.objects, p.spans
 	return changed
+}
+
+func (p *pencodeInputLinks) syncIcons(world *module.Content, model *workspaceModel, visual ecs.Entity, text *scene.Text2D) {
+	layers := world.Ref[scene.SpriteLayers2D](visual)
+	if len(p.icons) == 0 && (layers == nil || len(layers.Layers) == 0) {
+		return
+	}
+	viewport, _ := world.Resource[scene.ViewportSize]()
+	layout := pencodeInputLinkLayout{
+		source: text.Text(), theme: model.workbenchTheme, font: text.Font,
+		fontSize: text.FontSize, dpi: text.DPI, visual: visual, zoom: model.settings.Zoom,
+		wrapWidth: text.WrapWidth, maxWidth: text.MaxWidth, lineHeight: text.LineHeight, letterSpacing: text.LetterSpacing,
+		tabWidth: text.TabWidth, scale: viewport.ScaleFactor, alpha: text.Alpha,
+		wrapMode: text.WrapMode, alignment: text.TextAlignment,
+	}
+	if p.iconLayout == layout && layers != nil {
+		return
+	}
+	surface := world.Ref[htmlui.Surface](model.surface)
+	if surface == nil || surface.Images == nil || surface.Images.Provider == nil {
+		return
+	}
+
+	// Share the textarea's text transform and clip so scrolling moves the
+	// icons together with the label and clips them at the same edges.
+	var sprites []scene.SpriteLayer2D
+	if layers != nil {
+		sprites = layers.Layers[:0]
+	}
+	for _, icon := range p.icons {
+		rects, ok := scene.MeasureTextRangeRects2D(text, icon.start, icon.start+1)
+		if !ok {
+			continue
+		}
+		source := model.themedIcon(icon.source, "textLink.foreground")
+		texture, ok := surface.Images.Provider.ResolveHTMLImage(source, inputLinkIconSize, inputLinkIconSize)
+		if !ok {
+			continue
+		}
+		rect := rects[0]
+		sprite := scene.Sprite2DFromTexture(texture)
+		sprite.Width, sprite.Height, sprite.Alpha = inputLinkIconSize, inputLinkIconSize, text.Alpha
+		sprites = append(sprites, scene.SpriteLayer2D{
+			Sprite: sprite, Anchor: scene.AnchorTopLeft, Visible: true,
+			Transform: scene.SpriteLayerTransform2D{X: rect.X, Y: rect.Y + (rect.Height-inputLinkIconSize)/2},
+		})
+	}
+	if layers != nil {
+		if len(sprites) < len(layers.Layers) {
+			clear(layers.Layers[len(sprites):])
+		}
+		layers = world.Mut[scene.SpriteLayers2D](visual)
+		layers.Layers = sprites
+		layers.InvalidateMatrices()
+	} else if len(sprites) != 0 {
+		_ = world.Insert(visual, scene.SpriteLayers2D{Layers: sprites})
+	}
+	p.iconLayout = layout
 }
 
 func (p *pencodeInputLinks) update(source piecetree.Snapshot) bool {
@@ -217,11 +312,41 @@ func parseInputLinks(dst []pencodeInputLink, value string) []pencodeInputLink {
 			if end <= labelEnd+2 || strings.ContainsAny(value[labelEnd+2:end], " \t") {
 				continue
 			}
-			dst = append(dst, pencodeInputLink{offset, labelEnd, end + 1})
+			icon := inputLinkIcon(value[labelEnd+2 : end])
+			dst = append(dst, pencodeInputLink{icon: icon, start: offset, labelEnd: labelEnd, end: end + 1})
 			offset = end
 		}
 	}
 	return dst
+}
+
+func inputLinkIcon(destination string) string {
+	u := parseExtensionLink(destination)
+	if u == nil {
+		return ""
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "http", "https", "mailto":
+		return "icons/globe.svg"
+	case "", "file":
+		if u.Path == "" || u.Host != "" && u.Host != "localhost" {
+			return ""
+		}
+	default:
+		return ""
+	}
+	if strings.HasSuffix(u.Path, "/") {
+		return "icons/folder.svg"
+	}
+	name, line := extensionLinkLocation(u)
+	if line > 0 || u.Fragment != "" {
+		return "icons/code.svg"
+	}
+	switch strings.ToLower(path.Ext(name)) {
+	case ".go", ".rs", ".c", ".h", ".cpp", ".hpp", ".cs", ".java", ".kt", ".swift", ".m", ".mm", ".py", ".rb", ".php", ".js", ".jsx", ".ts", ".tsx", ".vue", ".svelte", ".html", ".css", ".scss", ".sh", ".sql", ".lua", ".zig":
+		return "icons/code.svg"
+	}
+	return "icons/file-text.svg"
 }
 
 func inputLinkEnd(value string, start int, open, close byte) int {

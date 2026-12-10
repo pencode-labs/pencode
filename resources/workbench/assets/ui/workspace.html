@@ -329,14 +329,6 @@
           </nav>
           <button id="editor-split" data-ref="editor-split" class="pencode-icon-button" type="button" title="切换双栏布局" aria-label="切换双栏布局" aria-pressed="false" hidden><img data-ref="editor-split-icon" src="icons/split-horizontal.svg" alt=""></button>
         </div>
-        <div id="editor-page" data-ref="editor-page" class="pencode-file-page" role="toolbar" aria-label="大文件分段浏览" hidden>
-          <button data-ref="editor-page-first" type="button">开头</button>
-          <button data-ref="editor-page-prev" type="button">上一段</button>
-          <span data-ref="editor-page-range" role="status"></span>
-          <select data-ref="editor-page-position" aria-label="跳转到文件位置"><option value="" selected>跳转位置</option><option value="0">开头</option><option value="25">25%</option><option value="50">50%</option><option value="75">75%</option><option value="100">末尾</option></select>
-          <button data-ref="editor-page-next" type="button">下一段</button>
-          <button data-ref="editor-page-last" type="button">末尾</button>
-        </div>
         <div id="editor-body" data-ref="editor-body" class="pencode-editor-body">
           <section data-ref="extension-editor" class="pencode-extension-editor-slot" aria-label="扩展会话" hidden></section>
           <div id="editor-tools" data-ref="editor-tools" class="pencode-editor-tools" role="toolbar" aria-label="文件打开方式" hidden>
@@ -402,6 +394,7 @@
             </div>
           </div>
           <div id="lsp-context" data-language-popup data-ref="lsp-context" class="pencode-editor-context" role="menu" aria-label="编辑操作" hidden>
+            <button id="editor-context-git-annotate" data-ref="editor-context-git-annotate" type="button" role="menuitem" tabindex="-1" hidden></button>
             <button id="editor-context-cut" data-ref="editor-context-cut" type="button" role="menuitem" tabindex="-1"><span>剪切</span><span data-ref="editor-context-cut-shortcut" class="pencode-context-hint">Ctrl+X</span></button>
             <button id="editor-context-copy" data-ref="editor-context-copy" type="button" role="menuitem" tabindex="-1"><span>复制</span><span data-ref="editor-context-copy-shortcut" class="pencode-context-hint">Ctrl+C</span></button>
             <button id="editor-context-paste" data-ref="editor-context-paste" type="button" role="menuitem" tabindex="-1"><span>粘贴</span><span data-ref="editor-context-paste-shortcut" class="pencode-context-hint">Ctrl+V</span></button>
@@ -439,22 +432,30 @@
             <button id="lsp-context-22" data-ref="lsp-context-22" type="button" role="menuitem" tabindex="-1">拉取诊断</button>
           </div>
           <div id="find-bar" data-ref="find-bar" class="pencode-find" hidden>
-            <div class="pencode-find-layout">
-              <button id="find-toggle-replace" data-ref="find-toggle-replace" class="pencode-find-toggle" type="button" title="展开替换" aria-label="展开替换" aria-expanded="false"><img data-ref="find-toggle-replace-icon" src="icons/chevron-right.svg" alt=""></button>
-              <div class="pencode-find-rows">
-                <div class="pencode-find-row">
-                  <input id="find-query" data-ref="find-query" type="text" aria-label="查找" placeholder="查找">
+            <div class="pencode-find-toolbar">
+              <img class="pencode-find-heading-icon" data-ref="find-heading-icon" src="icons/search.svg" alt="">
+              <label for="find-query">查找</label>
+              <button id="find-toggle-replace" data-ref="find-toggle-replace" class="pencode-find-toggle" type="button" title="展开替换" aria-label="展开替换" aria-controls="replace-query replace-row" aria-expanded="false"><img data-ref="find-toggle-replace-icon" src="icons/chevron-right.svg" alt=""><span>替换</span></button>
+              <div class="pencode-find-navigation">
+                <span data-ref="find-count" class="pencode-find-count"></span>
+                <button data-ref="find-previous" class="pencode-find-action pencode-find-previous" type="button" title="上一个匹配" aria-label="上一个匹配"><img data-ref="find-previous-icon" src="icons/chevron-right.svg" alt=""></button>
+                <button data-ref="find-next" class="pencode-find-action" type="button" title="下一个匹配" aria-label="下一个匹配"><img data-ref="find-next-icon" src="icons/chevron-right.svg" alt=""></button>
+              </div>
+              <button id="find-close" data-ref="find-close" class="pencode-find-action" type="button" title="关闭查找" aria-label="关闭查找"><img data-ref="find-close-icon" class="pencode-close-icon" src="icons/close.svg" alt=""></button>
+            </div>
+            <div class="pencode-find-fields">
+              <div class="pencode-find-inputs">
+                <input id="find-query" data-ref="find-query" type="text" aria-label="查找" placeholder="查找">
+                <input id="replace-query" data-ref="replace-query" type="text" aria-label="替换为" placeholder="替换为" hidden>
+              </div>
+              <div class="pencode-find-tools">
+                <div id="find-options" class="pencode-find-options">
                   <button data-ref="find-case" class="pencode-find-action pencode-find-option" type="button" title="区分大小写" aria-label="区分大小写" aria-pressed="false">Aa</button>
                   <button data-ref="find-word" class="pencode-find-action pencode-find-option" type="button" title="全字匹配" aria-label="全字匹配" aria-pressed="false">ab</button>
                   <button data-ref="find-regex" class="pencode-find-action pencode-find-option" type="button" title="使用正则表达式" aria-label="使用正则表达式" aria-pressed="false">.*</button>
                   <button data-ref="find-selection" class="pencode-find-action pencode-find-option" type="button" title="在选定内容中查找" aria-label="在选定内容中查找" aria-pressed="false">≡</button>
-                  <span data-ref="find-count" class="pencode-find-count"></span>
-                  <button data-ref="find-previous" class="pencode-find-action pencode-find-previous" type="button" title="上一个匹配" aria-label="上一个匹配"><img data-ref="find-previous-icon" src="icons/chevron-right.svg" alt=""></button>
-                  <button data-ref="find-next" class="pencode-find-action" type="button" title="下一个匹配" aria-label="下一个匹配"><img data-ref="find-next-icon" src="icons/chevron-right.svg" alt=""></button>
-                  <button id="find-close" data-ref="find-close" class="pencode-find-action" type="button" title="关闭查找" aria-label="关闭查找"><img data-ref="find-close-icon" class="pencode-close-icon" src="icons/close.svg" alt=""></button>
                 </div>
-                <div data-ref="replace-row" class="pencode-find-row" hidden>
-                  <input id="replace-query" data-ref="replace-query" type="text" aria-label="替换为" placeholder="替换为">
+                <div id="replace-row" data-ref="replace-row" class="pencode-find-replace-actions" hidden>
                   <button data-ref="find-preserve" class="pencode-find-action pencode-find-option" type="button" title="保留大小写" aria-label="保留大小写" aria-pressed="false">AB</button>
                   <button data-ref="replace-one" class="pencode-replace-action" type="button">替换</button>
                   <button data-ref="replace-all" class="pencode-replace-action" type="button">全部替换</button>
@@ -603,6 +604,7 @@
     <button id="file-context-new-folder" data-ref="file-context-new-folder" type="button" role="menuitem" tabindex="-1"><span>新建文件夹</span><span id="file-context-new-folder-shortcut" data-ref="file-context-new-folder-shortcut" class="pencode-context-hint">Ctrl+Alt+N</span></button>
     <button id="file-context-find" data-ref="file-context-find" type="button" role="menuitem" tabindex="-1"><span>Find in Folder...</span><span id="file-context-find-shortcut" data-ref="file-context-find-shortcut" class="pencode-context-hint">Ctrl+Shift+F</span></button>
     <button id="file-context-history" data-ref="file-context-history" type="button" role="menuitem" tabindex="-1"><span id="file-context-history-label" data-ref="file-context-history-label">查看本地历史</span><span id="file-context-history-shortcut" data-ref="file-context-history-shortcut" class="pencode-context-hint"></span></button>
+    <button id="file-context-git-history" data-ref="file-context-git-history" type="button" role="menuitem" tabindex="-1"><span>Git History</span><span id="file-context-git-history-shortcut" data-ref="file-context-git-history-shortcut" class="pencode-context-hint"></span></button>
     <button id="file-context-reveal" data-ref="file-context-reveal" type="button" role="menuitem" tabindex="-1"><span id="file-context-reveal-label" data-ref="file-context-reveal-label">在文件管理器中显示</span><span id="file-context-reveal-shortcut" data-ref="file-context-reveal-shortcut" class="pencode-context-hint">Shift+Alt+R</span></button>
     <div class="pencode-context-separator" role="separator"></div>
     <button id="file-context-cut" data-ref="file-context-cut" type="button" role="menuitem" tabindex="-1"><span>剪切</span><span id="file-context-cut-shortcut" data-ref="file-context-cut-shortcut" class="pencode-context-hint">Ctrl+X</span></button>
@@ -621,33 +623,53 @@
   <div id="folder-search" data-ref="folder-search" class="pencode-close-overlay" hidden>
     <section id="folder-search-panel" class="pencode-folder-search" role="dialog" aria-modal="true" aria-labelledby="folder-search-title">
       <header class="pencode-folder-header">
-        <span id="folder-search-title">在文件夹中查找</span>
+        <img data-ref="folder-search-heading-icon" class="pencode-folder-heading-icon" src="icons/search.svg" alt="">
+        <h2 id="folder-search-title">在文件夹中查找</h2>
+        <button id="folder-search-toggle" data-ref="folder-search-toggle" class="pencode-find-toggle" type="button" aria-controls="folder-search-replace-row" aria-expanded="false" title="展开替换" aria-label="展开替换"><img data-ref="folder-search-toggle-icon" src="icons/chevron-right.svg" alt=""><span>替换</span></button>
         <button id="folder-search-close" data-ref="folder-search-close" class="pencode-icon-button" type="button" title="关闭搜索 (Esc)" aria-label="关闭搜索"><img data-ref="folder-search-close-icon" class="pencode-close-icon" src="icons/close.svg" alt=""></button>
       </header>
-      <p data-ref="folder-search-scope" class="pencode-folder-scope"></p>
-      <div class="pencode-find-layout">
-        <button id="folder-search-toggle" data-ref="folder-search-toggle" class="pencode-find-toggle" type="button" aria-expanded="false" title="展开替换" aria-label="展开替换"><img data-ref="folder-search-toggle-icon" src="icons/chevron-right.svg" alt=""></button>
-        <div class="pencode-find-rows">
-          <div class="pencode-find-row">
-            <input id="folder-search-query" data-ref="folder-search-query" type="text" aria-label="搜索文本" placeholder="搜索文本" autocomplete="off" spellcheck="false">
+      <div class="pencode-folder-fields">
+        <div class="pencode-folder-input-row">
+          <input id="folder-search-query" data-ref="folder-search-query" type="text" aria-label="搜索文本" placeholder="搜索文本" autocomplete="off" spellcheck="false">
+          <div class="pencode-folder-options">
             <button data-ref="folder-search-case" class="pencode-find-action pencode-find-option" type="button" title="区分大小写" aria-label="区分大小写" aria-pressed="false">Aa</button>
             <button data-ref="folder-search-word" class="pencode-find-action pencode-find-option" type="button" title="全字匹配" aria-label="全字匹配" aria-pressed="false">ab</button>
             <button data-ref="folder-search-regex" class="pencode-find-action pencode-find-option" type="button" title="使用正则表达式" aria-label="使用正则表达式" aria-pressed="false">.*</button>
-            <button id="folder-search-run" data-ref="folder-search-run" class="pencode-replace-action" type="button">搜索</button>
           </div>
-          <div data-ref="folder-search-replace-row" class="pencode-find-row" hidden>
-            <input id="folder-search-replacement" data-ref="folder-search-replacement" type="text" aria-label="替换为" placeholder="替换为（正则支持 $1、${name}）" autocomplete="off" spellcheck="false">
-            <button data-ref="folder-search-preserve" class="pencode-find-action pencode-find-option" type="button" title="保留大小写" aria-label="保留大小写" aria-pressed="false">AB</button>
-            <button id="folder-search-one" data-ref="folder-search-one" class="pencode-replace-action" type="button" title="替换选中的匹配">替换</button>
-            <button id="folder-search-all" data-ref="folder-search-all" class="pencode-replace-action" type="button">全部替换</button>
+          <button id="folder-search-run" data-ref="folder-search-run" class="pencode-folder-submit" type="button">搜索</button>
+        </div>
+        <div id="folder-search-replace-row" data-ref="folder-search-replace-row" class="pencode-folder-input-row" hidden>
+          <input id="folder-search-replacement" data-ref="folder-search-replacement" type="text" aria-label="替换为" placeholder="替换为（正则支持 $1、${name}）" autocomplete="off" spellcheck="false">
+          <button data-ref="folder-search-preserve" class="pencode-find-action pencode-find-option" type="button" title="保留大小写" aria-label="保留大小写" aria-pressed="false">AB</button>
+          <button id="folder-search-one" data-ref="folder-search-one" class="pencode-replace-action" type="button" title="替换选中的匹配">替换</button>
+          <button id="folder-search-all" data-ref="folder-search-all" class="pencode-replace-action" type="button">全部替换</button>
+        </div>
+      </div>
+      <div class="pencode-folder-scope">
+        <label class="pencode-folder-label" for="folder-search-directory">搜索目录</label>
+        <div class="pencode-folder-project">
+          <img data-ref="folder-search-project-icon" src="icons/folder.svg" alt="">
+          <span data-ref="folder-search-project"></span>
+        </div>
+        <div class="pencode-folder-directory">
+          <input id="folder-search-directory" data-ref="folder-search-directory" type="text" role="combobox" aria-label="搜索目录" aria-autocomplete="list" aria-expanded="false" aria-controls="folder-search-directories" placeholder="项目相对路径" autocomplete="off" spellcheck="false">
+          <div id="folder-search-directories" data-ref="folder-search-directories" class="pencode-folder-directories" role="listbox" aria-label="匹配的目录" hidden>
+            <button id="folder-search-dir-0" data-ref="folder-search-dir-0" type="button" role="option" tabindex="-1" hidden></button>
+            <button id="folder-search-dir-1" data-ref="folder-search-dir-1" type="button" role="option" tabindex="-1" hidden></button>
+            <button id="folder-search-dir-2" data-ref="folder-search-dir-2" type="button" role="option" tabindex="-1" hidden></button>
+            <button id="folder-search-dir-3" data-ref="folder-search-dir-3" type="button" role="option" tabindex="-1" hidden></button>
+            <button id="folder-search-dir-4" data-ref="folder-search-dir-4" type="button" role="option" tabindex="-1" hidden></button>
+            <button id="folder-search-dir-5" data-ref="folder-search-dir-5" type="button" role="option" tabindex="-1" hidden></button>
           </div>
         </div>
       </div>
-      <div class="pencode-folder-toolbar">
+      <div data-ref="folder-search-toolbar" class="pencode-folder-toolbar" hidden>
         <span data-ref="folder-search-status" role="status" class="pencode-folder-status"></span>
-        <span data-ref="folder-search-page" class="pencode-find-count"></span>
-        <button id="folder-search-previous" data-ref="folder-search-previous" class="pencode-icon-button pencode-folder-previous" type="button" title="上一页 (PageUp)" aria-label="上一页结果"><img data-ref="folder-search-previous-icon" src="icons/chevron-right.svg" alt=""></button>
-        <button id="folder-search-next" data-ref="folder-search-next" class="pencode-icon-button" type="button" title="下一页 (PageDown)" aria-label="下一页结果"><img data-ref="folder-search-next-icon" src="icons/chevron-right.svg" alt=""></button>
+        <div data-ref="folder-search-pagination" class="pencode-folder-pagination" hidden>
+          <button id="folder-search-previous" data-ref="folder-search-previous" class="pencode-icon-button pencode-folder-previous" type="button" title="上一页 (PageUp)" aria-label="上一页结果"><img data-ref="folder-search-previous-icon" src="icons/chevron-right.svg" alt=""></button>
+          <span data-ref="folder-search-page" class="pencode-find-count"></span>
+          <button id="folder-search-next" data-ref="folder-search-next" class="pencode-icon-button" type="button" title="下一页 (PageDown)" aria-label="下一页结果"><img data-ref="folder-search-next-icon" src="icons/chevron-right.svg" alt=""></button>
+        </div>
       </div>
       <div id="folder-search-results" data-ref="folder-search-results" class="pencode-folder-results" role="listbox" aria-label="搜索结果"></div>
     </section>

@@ -155,19 +155,41 @@ func TestExtensionLinksNativeClickAndThemeIcons(t *testing.T) {
 }
 
 func TestCodexFileLinksNativeClick(t *testing.T) {
-	for _, part := range []string{"text", "icon"} {
-		t.Run(part, func(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		external, relative bool
+		icon               bool
+	}{
+		{name: "text"},
+		{name: "icon", icon: true},
+		{name: "external absolute", external: true},
+		{name: "external relative", external: true, relative: true, icon: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			app, m, _, state := languageInteractionFixture(t)
 			project := m.activeProjectState()
 			const name = "冲刺活动开发文档.md"
-			resourceTestWrite(t, project, name, "# 冲刺活动\n开发文档\n")
+			const content = "# 冲刺活动\n开发文档\n"
+			root, key := project.Path, name
+			if tc.external {
+				root = LocalOpenPath(t.TempDir())
+				key = filepath.ToSlash(filepath.Join(root, name))
+			}
+			resourceTestWrite(t, &pencodeProject{Path: root}, name, content)
 			css, err := os.ReadFile("../extensions/codex/resources/chat.css")
 			if err != nil {
 				t.Fatal(err)
 			}
-			target := url.URL{Scheme: "file", Path: project.Path + "/" + name, Fragment: "L2"}
+			target := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(filepath.Join(root, name)), "/"), Fragment: "L2"}
+			if tc.relative {
+				relative, err := filepath.Rel(project.Path, key)
+				if err != nil {
+					t.Fatal(err)
+				}
+				target = url.URL{Path: filepath.ToSlash(relative), Fragment: "L2"}
+			}
 			if err := m.applyExtensionUI("codex", &extensions.ActionSession{}, peb.UI{
-				ID: "file-link", Kind: peb.EditorTab, Context: peb.ActionContext{ProjectPath: t.TempDir()},
+				ID: "file-link", Kind: peb.EditorTab, Context: peb.ActionContext{ID: "codex", ProjectPath: project.Path},
 				View: &peb.EditorView{
 					HTML: `<main class="codex-workspace" data-pencode-layout="fill"><section class="codex-chat-pane"><div class="codex-transcript" data-ref="transcript" data-pencode-selectable><article class="codex-chat"><section data-ref="message" data-pencode-region><p>已保存：<a role="link" class="codex-link" data-ref="file" href="` + target.String() + `"><img class="codex-link-icon" data-ref="file/icon" data-pencode-icon="file-text" alt="" aria-hidden="true">冲刺活动开发文档</a>。</p></section></article></div></section></main>`,
 					CSS:  string(css),
@@ -190,7 +212,7 @@ func TestCodexFileLinksNativeClick(t *testing.T) {
 			if x == 0 {
 				t.Fatal("missing link text")
 			}
-			if part == "icon" {
+			if tc.icon {
 				x -= 13 // 14px icon, 4px gap, and the 2px text inset above.
 			}
 			state.Enqueue(input.Event{Kind: input.EventMouseDown, Button: input.MouseLeft, X: x, Y: y})
@@ -206,8 +228,11 @@ func TestCodexFileLinksNativeClick(t *testing.T) {
 			for range 3 {
 				languageInteractionStep(t, app)
 			}
-			if f := m.activeFile(); f == nil || f.Path != name || f.Preview || m.actions.ui.editor != nil {
+			if f := m.activeFile(); f == nil || f.Path != key || f.content() != content || f.Preview || m.actions.ui.editor != nil {
 				t.Fatalf("click did not open the linked document: file=%v status=%s", f, m.status)
+			}
+			if tc.external && (m.activeProjectState() != project || len(m.projects) != 1 || m.revealProject != nil) {
+				t.Fatal("opening an external file changed or revealed a project")
 			}
 		})
 	}
@@ -273,7 +298,7 @@ func TestExtensionLinksResolveAbsolutePathsAndRejectInvalidTargets(t *testing.T)
 	m, project := resourceTestModel(t)
 	resourceTestWrite(t, project, "main.go", "package main\n// line two\n")
 	s := &pencodeExtensionSurface{model: m, invocation: pencodeExtensionInvocation{context: peb.ActionContext{ProjectPath: project.Path}}}
-	u := url.URL{Scheme: "file", Path: project.Path + "/main.go", Fragment: "L2"}
+	u := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(filepath.Join(project.Path, "main.go")), "/"), Fragment: "L2"}
 	s.openLink(u.String())
 	if err := awaitFileIO(t, m); err != nil {
 		t.Fatal(err)
@@ -281,7 +306,7 @@ func TestExtensionLinksResolveAbsolutePathsAndRejectInvalidTargets(t *testing.T)
 	if f := m.activeFile(); f == nil || f.Path != "main.go" || m.quickTargetLine != 2 {
 		t.Fatal("absolute path did not resolve to workspace file", f)
 	}
-	for _, href := range []string{"javascript:alert(1)", "data:text/plain,secret", "#section", "../../outside.md", "file://another-host/main.go"} {
+	for _, href := range []string{"javascript:alert(1)", "data:text/plain,secret", "#section", "file://another-host/main.go"} {
 		s.openLink(href)
 		if m.activeFile().Path != "main.go" || len(project.Tabs) != 1 {
 			t.Fatalf("invalid link changed tabs: %s", href)
@@ -294,7 +319,9 @@ func TestExtensionLinksResolveAbsolutePathsAndRejectInvalidTargets(t *testing.T)
 			t.Fatalf("%s resolved to %s:%d", target, name, line)
 		}
 	}
-	if !strings.Contains(m.status, "已打开的项目") {
-		t.Fatal("outside-workspace error not visible", m.status)
+	missing := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(filepath.Join(t.TempDir(), "missing.md")), "/")}
+	s.openLink(missing.String())
+	if err := awaitFileIO(t, m); err == nil || !strings.Contains(m.status, "打开文件失败") || m.activeFile().Path != "main.go" || len(project.Tabs) != 1 {
+		t.Fatal("missing external file did not report an error or changed tabs", err, m.status)
 	}
 }

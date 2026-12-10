@@ -23,6 +23,11 @@ func TestSourceChangesResize(t *testing.T) {
 				t.Helper()
 				b := editorContextBounds(t, m, ref)
 				x, y := float64(b.X+b.Width/2)*scale, float64(b.Y+b.Height/2)*scale
+				state.Enqueue(input.Event{Kind: input.EventMouseMove, X: x, Y: y})
+				languageInteractionStep(t, app)
+				if got := state.Cursor(); got != input.CursorEWResize {
+					t.Fatalf("hovering %s showed %s", ref, got)
+				}
 				state.Enqueue(input.Event{Kind: input.EventMouseDown, Button: input.MouseLeft, X: x, Y: y})
 				if !coalesced {
 					languageInteractionStep(t, app)
@@ -181,6 +186,34 @@ func TestSourceChangesResize(t *testing.T) {
 			}
 			if current, _ := world.HTMLNode(m.surface, "sc-message"); current != message {
 				t.Fatal("collapsing the repository sidebar replaced the commit input")
+			}
+			editorContextClick(t, app, m, state, "sc-local-toggle")
+			local := editorContextBounds(t, m, "sc-local-history")
+			divider := editorContextBounds(t, m, "sc-local-resize")
+			if divider.X != local.X+local.Width || divider.Height != local.Height || divider.Width != 6 {
+				t.Fatalf("history divider is outside the pane boundary: history=%+v divider=%+v", local, divider)
+			}
+			drag("sc-local-resize", pencodeResizeFileHistory, -24, false)
+			narrow := editorContextBounds(t, m, "sc-local-history")
+			if math.Abs(float64(narrow.Width-max(120, local.Width-24))) > 1 {
+				t.Fatalf("history drag changed width from %v to %v", local.Width, narrow.Width)
+			}
+			editorContextClick(t, app, m, state, "sc-local-git-mode")
+			if git := editorContextBounds(t, m, "sc-local-history"); git.Width != narrow.Width {
+				t.Fatalf("switching to Git history reset the width to %v", git.Width)
+			}
+			drag("sc-local-resize", pencodeResizeFileHistory, 40, true)
+			wide := editorContextBounds(t, m, "sc-local-history")
+			if math.Abs(float64(wide.Width-narrow.Width)-40) > 1 {
+				t.Fatalf("Git history drag changed width from %v to %v", narrow.Width, wide.Width)
+			}
+			editorContextClick(t, app, m, state, "sc-local-toggle")
+			if _, ok := world.HTMLNode(m.surface, "sc-local-resize"); ok {
+				t.Fatal("collapsed history kept its divider")
+			}
+			editorContextClick(t, app, m, state, "sc-local-toggle")
+			if next := editorContextBounds(t, m, "sc-local-history"); next.Width != wide.Width {
+				t.Fatalf("reopening history reset the width to %v", next.Width)
 			}
 			state.PressMouse(input.MouseLeft, 0, 0)
 			state.EndFrame()

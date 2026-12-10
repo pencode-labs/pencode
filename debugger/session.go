@@ -47,7 +47,8 @@ type Snapshot struct {
 	State         State
 }
 
-type Open func(context.Context) (io.ReadWriteCloser, error)
+// Open connects the adapter and may populate the configuration payload used for launch or attach.
+type Open func(context.Context, *Config) (io.ReadWriteCloser, error)
 
 type Session struct {
 	ctx                context.Context
@@ -135,7 +136,8 @@ func (s *Session) run(open Open, handler dap.Handler) {
 func (s *Session) start(open Open, handler dap.Handler) error {
 	startup, cancel := context.WithTimeout(s.ctx, 10*time.Minute)
 	defer cancel()
-	stream, err := open(startup)
+	config := s.config
+	stream, err := open(startup, &config)
 	if err != nil {
 		return err
 	}
@@ -159,7 +161,7 @@ func (s *Session) start(open Open, handler dap.Handler) error {
 		RunInTerminal   bool   `json:"supportsRunInTerminalRequest"`
 		VariablePaging  bool   `json:"supportsVariablePaging"`
 		VariableType    bool   `json:"supportsVariableType"`
-	}{"pencode", s.config.Adapter, "path", true, true, handler != nil, true, true}, &caps)
+	}{"pencode", config.Adapter, "path", true, true, handler != nil, true, true}, &caps)
 	if err != nil {
 		return err
 	}
@@ -170,7 +172,7 @@ func (s *Session) start(open Open, handler dap.Handler) error {
 	s.mu.Unlock()
 	s.notify()
 	launch := make(chan error, 1)
-	go func() { launch <- conn.Call(startup, s.config.Request, s.config.Configuration, nil) }()
+	go func() { launch <- conn.Call(startup, config.Request, config.Configuration, nil) }()
 	select {
 	case <-s.initialized:
 	case err := <-launch:

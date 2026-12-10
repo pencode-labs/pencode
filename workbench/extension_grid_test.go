@@ -71,6 +71,29 @@ func TestOfficeVirtualGridScrollSearchAndCopy(t *testing.T) {
 			t.Fatalf("scroll %v moved the worksheet toolbar: %v, want %v", position, got, title)
 		}
 	}
+	project := m.activeProjectState()
+	code := &openFile{Path: "other.go", Name: "other.go", contentSnapshot: snapshotText("package other")}
+	project.Files[code.Path] = code
+	project.Tabs = append(project.Tabs, code.Path)
+	markPencodeRootDirtyByModel(w, m)
+	step()
+	for _, want := range [][2]float32{{-640, -2100}, {-960, -4200}} {
+		w.Mut[scene.UIScroll](g.area).Position = want
+		step()
+		editorContextClick(t, app, m, keys, fileTabID(project, code.Path))
+		if m.activeFile() != code {
+			t.Fatal("code tab did not become active")
+		}
+		editorContextClick(t, app, m, keys, fileTabID(project, file.Path))
+		if got := w.Ref[scene.UIScroll](g.area); m.activeFile() != file || got == nil || got.Position != want {
+			t.Fatalf("worksheet scroll after returning to tab = %+v, want %v", got, want)
+		}
+		if g.firstRow == 0 || g.firstColumn == 0 {
+			t.Fatalf("worksheet window returned to the origin: row %d, column %d", g.firstRow, g.firstColumn)
+		}
+	}
+	w.Mut[scene.UIScroll](g.area).Position = [2]float32{}
+	step()
 	cellID := func(r, c int) string { return fmt.Sprintf("%s/cell/%d/%d", g.id, r, c) }
 	if _, ok := w.HTMLNode(m.surface, cellID(5000, 150)); ok {
 		t.Fatal("offscreen cell was mounted")

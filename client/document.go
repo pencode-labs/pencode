@@ -25,6 +25,7 @@ type documentPageRequest struct {
 	ctx    context.Context
 	result chan documentPageResult
 	offset uint64
+	before bool
 }
 
 type documentSave struct {
@@ -179,6 +180,11 @@ func (d *Document) run(ctx context.Context, version uint64, content piecetree.Sn
 				e.U64(d.id)
 				e.U64(version)
 				e.U64(page.offset)
+				var before uint32
+				if page.before {
+					before = 1
+				}
+				e.U32(before)
 				var payload []byte
 				payload, result.err = d.client.request(page.ctx, protocol.DocumentRead, e.Buffer)
 				if result.err == nil {
@@ -279,8 +285,9 @@ func (d *Document) Page() protocol.DocumentPage {
 }
 
 // ReadPage flushes edits to the server's disk-backed document, without saving.
+// With before set, offset is the exclusive end of the requested page.
 // The caller must stop submitting edits until this operation has returned.
-func (d *Document) ReadPage(ctx context.Context, offset uint64) (string, protocol.DocumentPage, error) {
+func (d *Document) ReadPage(ctx context.Context, offset uint64, before bool) (string, protocol.DocumentPage, error) {
 	select {
 	case <-ctx.Done():
 		return "", protocol.DocumentPage{}, ctx.Err()
@@ -289,7 +296,7 @@ func (d *Document) ReadPage(ctx context.Context, offset uint64) (string, protoco
 	case d.operations <- struct{}{}:
 	}
 	defer func() { <-d.operations }()
-	request := documentPageRequest{ctx: ctx, offset: offset, result: make(chan documentPageResult, 1)}
+	request := documentPageRequest{ctx: ctx, offset: offset, before: before, result: make(chan documentPageResult, 1)}
 	select {
 	case <-ctx.Done():
 		return "", protocol.DocumentPage{}, ctx.Err()

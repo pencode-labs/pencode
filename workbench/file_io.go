@@ -20,6 +20,7 @@ const (
 	fileOpen
 	fileSave
 	fileCreate
+	fileToolOptions
 	fileSaveUntitled
 	fileRemove
 	fileRename
@@ -27,6 +28,7 @@ const (
 	fileImport
 	fileHistoryRestore
 	fileHistoryList
+	fileGitHistory
 	fileReload
 	fileCloseWorkspace
 	fileLanguageEdit
@@ -70,6 +72,7 @@ type fileIOJob struct {
 	cancel                                     context.CancelFunc
 	project, target, initiator                 *pencodeProject
 	navigation                                 *fileNavigation
+	gitHistory                                 *gitHistoryQuery
 	file                                       *openFile
 	imageDocument                              *pencodeCustomDocument
 	document                                   *client.Document
@@ -89,7 +92,7 @@ type fileIOJob struct {
 	finished                                   bool
 	external                                   bool
 	overwrite                                  bool
-	tail                                       bool
+	before                                     bool
 }
 type fileNavigation struct {
 	selection       *lsp.Range
@@ -109,6 +112,7 @@ type fileIOResult struct {
 	job                  *fileIOJob
 	image                *pencodeImageResult
 	document             *client.Document
+	gitHistory           *gitHistoryResult
 	moveErrors           map[*client.Document]error
 	workspace            protocol.Workspace
 	content, destination string
@@ -203,6 +207,8 @@ func executeFileIO(j *fileIOJob) (r fileIOResult) {
 	switch j.kind {
 	case fileHistoryList:
 		r.versions, r.historyMore, r.err = j.backend.FileHistory(j.ctx, j.root, j.relative, j.directory, j.version)
+	case fileGitHistory:
+		r.gitHistory, r.err = executeGitHistory(j)
 	case fileHistoryRestore:
 		r.err = j.backend.RestoreFileHistory(j.ctx, j.root, j.version)
 	case fileImagePreview:
@@ -226,7 +232,7 @@ func executeFileIO(j *fileIOJob) (r fileIOResult) {
 			r.document, r.content, r.err = j.backend.OpenEditorDocument(j.ctx, workspace, j.relative, j.mode)
 		}
 	case fileReadPage:
-		r.content, r.page, r.err = j.document.ReadPage(j.ctx, j.offset)
+		r.content, r.page, r.err = j.document.ReadPage(j.ctx, j.offset, j.before)
 	case fileSave:
 		document := j.document
 		if document == nil {
@@ -254,6 +260,8 @@ func executeFileIO(j *fileIOJob) (r fileIOResult) {
 		r.err = document.SaveSnapshot(j.ctx, j.text)
 	case fileSaveUntitled:
 		r.document, r.err = j.backend.CreateDocument(j.ctx, j.workspace, j.destination, j.text)
+	case fileToolOptions:
+		r.document, r.content, r.err = openOrCreateToolOptions(j)
 	case fileCreate:
 		r.err = j.backend.Create(j.ctx, j.workspace, j.destination, j.directory)
 	case fileRemove, fileRename, fileTransfer:
@@ -364,7 +372,7 @@ func (m *workspaceModel) stopFileIO() {
 	if m.fileIO != nil {
 		m.fileIO.cancel()
 		for _, j := range m.fileIO.pending {
-			if j.kind == fileHistoryList && j.project.sourceControl.history.loading == j {
+			if (j.kind == fileHistoryList || j.kind == fileGitHistory) && j.project.sourceControl.history.loading == j {
 				j.project.sourceControl.history.loading = nil
 				j.project.sourceControl.history.refresh = true
 			}
@@ -493,12 +501,16 @@ func (m *workspaceModel) acceptFileIO(r *fileIOResult) {
 		return
 	}
 	switch j.kind {
-	case fileHistoryList, fileHistoryRestore:
+	case fileHistoryList, fileHistoryRestore, fileGitHistory:
 		m.acceptLocalHistory(r)
 	case fileImagePreview:
 		m.acceptImagePreview(r)
 	case fileOpen:
 		m.acceptFileOpen(r)
+	case fileToolOptions:
+		if j.project == m.activeProjectState() || r.err != nil {
+			m.acceptFileOpen(r)
+		}
 	case fileReadPage:
 		m.acceptFilePage(r)
 	case fileReopenText:
@@ -817,8 +829,7 @@ func (m *workspaceModel) acceptFileReload(r *fileIOResult) {
 		start, oldEnd, newEnd, _ := pencodeChangedRange(f.content(), item.content)
 		m.rebaseDebugBreakpoints(p, f, snapshotText(item.content), start, oldEnd, newEnd)
 		f.contentSnapshot = snapshotText(item.content)
-		f.updatePageLabel()
-		f.savedContent = snapshotText(item.content)
+		f.savedContent = f.contentSnapshot
 		f.Dirty = false
 		f.pencodeEditHistory = pencodeEditHistory{}
 		m.syncDebugBreakpoints(p, f)

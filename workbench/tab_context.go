@@ -54,10 +54,11 @@ func (m *workspaceModel) tabContextEnabled(index int) bool {
 	}
 	right := false
 	enabled := false
+	closeBlocked := m.sourceState().tabCloseBlocked()
 	for tab := range m.editorTabs() {
 		selected := m.editorTabCloseIncludes(pencodeTabContextActions[index].action, tab, anchor, right)
 		if selected {
-			if m.sourceState().busy() && tab.source != nil {
+			if closeBlocked && tab.source != nil {
 				return false
 			}
 			enabled = true

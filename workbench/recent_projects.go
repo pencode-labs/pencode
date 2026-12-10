@@ -47,15 +47,18 @@ func (p *pencodeRecentProject) prepare() {
 	p.removeLabel = "从最近打开中移除 " + p.Name
 }
 
-type pencodeRecentProjects struct {
-	file    string
-	entries [pencodeRecentProjectLimit]pencodeRecentProject
-	count   int
-	dirty   bool
+// RecentProjects is shared by the window sessions on the application's UI thread.
+type RecentProjects struct {
+	sessions map[*Session]struct{}
+	file     string
+	entries  [pencodeRecentProjectLimit]pencodeRecentProject
+	count    int
+	dirty    bool
 }
 
-func loadPencodeRecentProjects(directory string) *pencodeRecentProjects {
-	h := &pencodeRecentProjects{}
+// LoadRecentProjects reads the history from the application's configuration directory.
+func LoadRecentProjects(directory string) *RecentProjects {
+	h := &RecentProjects{sessions: make(map[*Session]struct{})}
 	if directory == "" {
 		return h
 	}
@@ -75,7 +78,7 @@ func loadPencodeRecentProjects(directory string) *pencodeRecentProjects {
 	return h
 }
 
-func (h *pencodeRecentProjects) remember(entry pencodeRecentProject) error {
+func (h *RecentProjects) remember(entry pencodeRecentProject) error {
 	index := 0
 	for index < h.count && !h.entries[index].same(entry) {
 		index++
@@ -89,22 +92,39 @@ func (h *pencodeRecentProjects) remember(entry pencodeRecentProject) error {
 	}
 	copy(h.entries[1:index+1], h.entries[:index])
 	h.entries[0] = entry
-	return h.save()
+	return h.commit()
 }
 
-func (h *pencodeRecentProjects) remove(entry pencodeRecentProject) error {
+func (h *RecentProjects) remove(entry pencodeRecentProject) error {
 	for i := range h.count {
 		if h.entries[i].same(entry) {
 			copy(h.entries[i:h.count-1], h.entries[i+1:h.count])
 			h.count--
 			h.entries[h.count] = pencodeRecentProject{}
-			return h.save()
+			return h.commit()
 		}
 	}
 	return nil
 }
 
-func (h *pencodeRecentProjects) save() error {
+func (h *RecentProjects) commit() error {
+	for s := range h.sessions {
+		active := s.active
+		if active == nil {
+			continue
+		}
+		m := active.model
+		menu := &m.projectMenu
+		if menu.open && menu.recentStyle != "" {
+			// Indices refer to the old list. Return focus to the submenu trigger.
+			if menu.recentIndex >= 0 {
+				menu.recentIndex, menu.focus = -1, true
+			}
+		} else if active.screen != pencodeLauncher {
+			continue
+		}
+		markPencodeRootDirtyByModel(m.fontResources, m)
+	}
 	if h.file == "" {
 		return nil
 	}

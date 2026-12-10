@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/pencode-labs/pencode/internal/languagetool"
 	"github.com/pencode-labs/pencode/protocol"
 )
 
@@ -46,6 +47,27 @@ func (c Config) AdapterCommand(override string) protocol.DebugAdapterCommand {
 		return protocol.DebugAdapterCommand{Adapter: "tcp", Address: c.Address}
 	}
 	return protocol.DebugAdapterCommand{Adapter: c.Adapter, Command: c.Command, Args: c.Args, Override: override}
+}
+
+// WithDefaults applies per-adapter project settings before resolving active-file placeholders.
+// A project's launcher supplies the final values for keys it defines.
+func (c Config) WithDefaults(options languagetool.Options, root string) (Config, error) {
+	if c.Command == "" && c.Args == nil && c.Port == nil && c.Address == "" {
+		c.Args = options.Args
+	}
+	defaults := options.Launch
+	if c.Request == "attach" {
+		defaults = options.Attach
+	}
+	if len(defaults) == 0 {
+		return c, nil
+	}
+	base := Config{Configuration: defaults}
+	if err := base.replaceStrings(func(value string) string { return strings.ReplaceAll(value, "${workspaceFolder}", root) }); err != nil {
+		return c, err
+	}
+	c.Configuration = languagetool.MergeOptions(base.Configuration, c.Configuration)
+	return c, nil
 }
 
 func (c Config) validateTransport() error {

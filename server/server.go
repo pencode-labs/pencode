@@ -214,11 +214,14 @@ func dispatch(s *workspace.Store, services *services, f protocol.Frame, e *proto
 		e.String(doc.Content)
 		e.DocumentPage(doc.Page)
 	case protocol.DocumentRead:
-		id, version, offset := d.U64(), d.U64(), d.U64()
+		id, version, offset, before := d.U64(), d.U64(), d.U64(), d.U32()
 		if err := d.Done(); err != nil {
 			return err
 		}
-		doc, err := s.ReadDocument(id, version, offset)
+		if before > 1 {
+			return protocol.ErrProtocol
+		}
+		doc, err := s.ReadDocument(id, version, offset, before == 1)
 		if err != nil {
 			return err
 		}

@@ -19,18 +19,13 @@ func (f *openFile) initPage() {
 	if f.document != nil {
 		f.page = f.document.Page()
 	}
-	f.updatePageLabel()
 }
 
-func (f *openFile) updatePageLabel() {
-	if !f.page.Paged {
-		f.pageLabel = ""
-		return
-	}
-	f.pageLabel = fmt.Sprintf("%d–%d / %d 字节 · 行号、查找与撤销限当前段", f.page.Offset, min(f.page.Size, f.page.Offset+uint64(f.snapshot().Len())), f.page.Size)
+func (f *openFile) pageEnd() uint64 {
+	return f.page.Offset + uint64(f.snapshot().Len())
 }
 
-func (m *workspaceModel) requestFilePage(offset uint64, tail bool) error {
+func (m *workspaceModel) requestFilePage(offset uint64, before bool) error {
 	f := m.activeFile()
 	if f == nil || !f.page.Paged {
 		return nil
@@ -48,7 +43,7 @@ func (m *workspaceModel) requestFilePage(offset uint64, tail bool) error {
 			}
 		}
 	}
-	j := &fileIOJob{kind: fileReadPage, project: m.activeProjectState(), file: f, document: f.document, relative: f.Path, offset: offset, tail: tail}
+	j := &fileIOJob{kind: fileReadPage, project: m.activeProjectState(), file: f, document: f.document, relative: f.Path, offset: offset, before: before}
 	if err := m.submitFileIO(j); err != nil {
 		return err
 	}
@@ -67,14 +62,13 @@ func (m *workspaceModel) acceptFilePage(r *fileIOResult) {
 		m.setProjectStatus(j.project, m.tr("加载分段失败：")+r.err.Error())
 		return
 	}
-	backward := r.page.Offset < f.page.Offset
 	f.page = r.page
 	f.pageDirty = f.Dirty
-	f.contentSnapshot, f.savedContent = snapshotText(r.content), snapshotText(r.content)
-	f.updatePageLabel()
+	f.contentSnapshot = snapshotText(r.content)
+	f.savedContent = f.contentSnapshot
 	f.pencodeEditHistory = pencodeEditHistory{}
 	f.editorView = pencodeEditorView{}
-	if j.tail && backward {
+	if j.before {
 		f.editorView.caret = f.snapshot().Runes()
 		f.editorView.anchor = f.editorView.caret
 		f.editorView.scrollY = math.MaxFloat32
@@ -90,62 +84,41 @@ func (m *workspaceModel) acceptFilePage(r *fileIOResult) {
 	m.setProjectStatus(j.project, "")
 }
 
-func (m *workspaceModel) renderFilePage(view *htmlui.View) {
+func (m *workspaceModel) renderTextEditorPageState(view *htmlui.View) {
 	f := m.activeFile()
-	view.Attr("editor-page", "hidden", "")
-	view.RemoveAttr("editor", "readonly")
-	if f == nil || !f.page.Paged || !m.textEditorActive() || m.actions.ui.editor != nil {
+	annotationWidth := m.gitAnnotationWidth()
+	paged := f != nil && f.page.Paged && m.textEditorActive() && m.actions.ui.editor == nil
+	if !paged {
+		view.RemoveAttr("editor", "readonly")
+	}
+	if annotationWidth == 0 && !paged {
+		view.RemoveAttr("editor-gutter", "style")
+		view.Attr("editor", "style", m.editorStyle)
 		return
 	}
-	view.RemoveAttr("editor-page", "hidden")
-	if f.pageLoading {
-		view.Attr("editor", "readonly", "")
-	}
-	end := min(f.page.Size, f.page.Offset+uint64(f.snapshot().Len()))
-	view.Text("editor-page-range", f.pageLabel)
-	if f.pageLoading {
-		view.Attr("editor-page-position", "disabled", "")
-	} else {
-		view.RemoveAttr("editor-page-position", "disabled")
-	}
-	for _, action := range [...]struct {
-		ref      string
-		disabled bool
-	}{
-		{"editor-page-first", f.page.Offset == 0},
-		{"editor-page-prev", f.page.Offset == 0},
-		{"editor-page-next", end >= f.page.Size},
-		{"editor-page-last", end >= f.page.Size},
-	} {
-		if action.disabled || f.pageLoading {
-			view.Attr(action.ref, "disabled", "")
+	width := 74 + annotationWidth
+	if paged {
+		if f.pageLoading {
+			view.Attr("editor", "readonly", "")
 		} else {
-			view.RemoveAttr(action.ref, "disabled")
+			view.RemoveAttr("editor", "readonly")
 		}
+		// Size bounds the number of digits without making the gutter move between pages.
+		digits := 1
+		for size := f.page.Size + 1; size >= 10; size /= 10 {
+			digits++
+		}
+		width = max(74, 23+foldIconSize+digits*m.settings.FontSize*2/3)
 	}
-}
-
-func (m *workspaceModel) handleFilePage(ref string) bool {
-	f := m.activeFile()
-	if f == nil || !f.page.Paged {
-		return false
+	editor := &m.editor
+	if editor.pagedGutterWidth != width || editor.pagedFontSize != m.settings.FontSize {
+		size := strconv.Itoa(width) + "px"
+		editor.pagedGutterStyle = "width:" + size
+		editor.pagedEditorStyle = m.editorStyle + ";left:" + size
+		editor.pagedGutterWidth, editor.pagedFontSize = width, m.settings.FontSize
 	}
-	var offset uint64
-	switch ref {
-	case "editor-page-first":
-	case "editor-page-prev":
-		offset = f.page.Offset - min(f.page.Offset, protocol.TextPageSize)
-	case "editor-page-next":
-		offset = f.page.Offset + uint64(f.snapshot().Len())
-	case "editor-page-last":
-		offset = f.page.Size - min(f.page.Size, protocol.TextPageSize)
-	default:
-		return false
-	}
-	if err := m.requestFilePage(offset, false); err != nil {
-		m.setActiveStatus(err.Error())
-	}
-	return true
+	view.Attr("editor-gutter", "style", editor.pagedGutterStyle)
+	view.Attr("editor", "style", editor.pagedEditorStyle)
 }
 
 // Cross a page boundary only in response to another wheel gesture at the edge.
@@ -153,7 +126,7 @@ func (m *workspaceModel) handleFilePage(ref string) bool {
 func (m *workspaceModel) updateFilePageWheel(world *module.Content, state *input.State) {
 	f := m.activeFile()
 	pointer := state.Pointer()
-	if f == nil || !f.page.Paged || f.pageLoading || pointer.WheelY == 0 || pointer.WheelX != 0 || !m.textEditorActive() || m.settingsOpen || m.quickOpen || m.findOpen || m.closing.action != pencodeCloseNone || m.fileContext.open || m.languageUI.contextOpen {
+	if f == nil || !f.page.Paged || f.pageLoading || pointer.WheelY == 0 || pointer.WheelX != 0 || f != m.editor.file || !m.textEditorActive() || m.settingsOpen || m.quickOpen || m.findOpen || m.closing.action != pencodeCloseNone || m.fileContext.open || m.languageUI.contextOpen {
 		return
 	}
 	zoom := max(float32(m.settings.Zoom)/100, .01)
@@ -172,13 +145,13 @@ func (m *workspaceModel) updateFilePageWheel(world *module.Content, state *input
 		if area.ScrollY > 0 || f.page.Offset == 0 {
 			return
 		}
-		offset = f.page.Offset - min(f.page.Offset, protocol.TextPageSize)
+		offset = f.page.Offset
 	} else {
 		height := float32(scene.TextLineCount2D(&value)) * value.LineHeight
-		if area.ScrollY < max(0, height-link.Content.Height)-1 || f.page.Offset+uint64(f.snapshot().Len()) >= f.page.Size {
+		offset = f.pageEnd()
+		if area.ScrollY < max(0, height-link.Content.Height)-1 || offset >= f.page.Size {
 			return
 		}
-		offset = f.page.Offset + uint64(f.snapshot().Len())
 	}
 	if err := m.requestFilePage(offset, backward); err != nil {
 		return
@@ -188,17 +161,28 @@ func (m *workspaceModel) updateFilePageWheel(world *module.Content, state *input
 	markPencodeRootDirtyByModel(world, m)
 }
 
-func (m *workspaceModel) jumpFilePage(value string) {
-	percent, err := strconv.ParseUint(value, 10, 8)
+func (m *workspaceModel) jumpPagedDocument(state *input.State, goos string) bool {
 	f := m.activeFile()
-	if err != nil || percent > 100 || f == nil || !f.page.Paged {
-		return
+	if f == nil || !f.page.Paged || m.editor.file != f || m.fontResources == nil || !m.textEditorActive() {
+		return false
 	}
-	offset := f.page.Size/100*percent + (f.page.Size%100)*percent/100
-	if offset == f.page.Size {
-		offset -= min(offset, protocol.TextPageSize)
+	start := state.KeyPressed(input.KeyHome) && state.KeyModifiers(input.KeyHome) == input.ModifierControl
+	end := state.KeyPressed(input.KeyEnd) && state.KeyModifiers(input.KeyEnd) == input.ModifierControl
+	if goos == "darwin" {
+		start = start || state.KeyPressed(input.KeyUp) && state.KeyModifiers(input.KeyUp) == input.ModifierSuper
+		end = end || state.KeyPressed(input.KeyDown) && state.KeyModifiers(input.KeyDown) == input.ModifierSuper
 	}
-	if err := m.requestFilePage(offset, false); err != nil {
+	var offset uint64
+	switch {
+	case end && f.pageEnd() < f.page.Size:
+		offset = f.page.Size
+	case start && f.page.Offset > 0:
+	default:
+		return false
+	}
+	if err := m.requestFilePage(offset, end); err != nil {
 		m.setActiveStatus(err.Error())
 	}
+	markPencodeRootDirtyByModel(m.fontResources, m)
+	return true
 }

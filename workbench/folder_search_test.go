@@ -10,6 +10,7 @@ import (
 
 	"github.com/onix-engine/onix/input"
 	engineui "github.com/onix-engine/onix/ui"
+	"github.com/onix-engine/onix/ui/html"
 	"github.com/pencode-labs/pencode/protocol"
 )
 
@@ -116,6 +117,146 @@ func TestFolderReplaceReturnsToInitiatingProject(t *testing.T) {
 	}
 }
 
+func TestFolderSearchUpdatesKeepProjectTreeStable(t *testing.T) {
+	app, m, _, state := languageInteractionFixture(t)
+	world := m.fontResources
+	m.updateActiveContent("needle needle\n")
+	m.openFolderSearch(m.activeProjectState(), "", false)
+	markPencodeRootDirtyByModel(world, m)
+	for range 4 {
+		languageInteractionStep(t, app)
+	}
+	if !pencodeControlFocused(world, m.surface, "folder-search-query") {
+		t.Fatal("search input did not receive focus")
+	}
+	treeRevision, _ := app.World.ComponentRevision[html.Component[projectProps, struct{}]]()
+	if treeRevision == 0 {
+		t.Fatal("project tree was not mounted")
+	}
+	step := func() {
+		languageInteractionStep(t, app)
+		if revision, _ := app.World.ComponentRevision[html.Component[projectProps, struct{}]](); revision != treeRevision {
+			t.Fatalf("folder search refreshed the project tree: revision %d -> %d", treeRevision, revision)
+		}
+	}
+	for _, char := range "needle" {
+		state.Enqueue(input.Event{Kind: input.EventTextInput, Text: string(char)})
+		step()
+	}
+	if m.folderSearch.query != "needle" {
+		t.Fatalf("query = %q, want needle", m.folderSearch.query)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for m.folderSearch.busy || !m.folderSearch.preview.ready {
+		if time.Now().After(deadline) {
+			t.Fatal("folder search preview timed out", m.folderSearch.message)
+		}
+		step()
+		time.Sleep(time.Millisecond)
+	}
+	if len(m.folderSearch.rows) != 2 {
+		t.Fatal(m.folderSearch.message)
+	}
+	if _, ok := world.HTMLNode(m.surface, "folder-search-result-1"); !ok {
+		t.Fatal("search results were not rendered")
+	}
+}
+
+func TestFolderSearchDirectoryInput(t *testing.T) {
+	app, m, _, state := languageInteractionFixture(t)
+	project, world := m.activeProjectState(), m.fontResources
+	resourceTestWrite(t, project, "src/alpha/a.txt", "needle")
+	resourceTestWrite(t, project, "src/archive/b.txt", "needle")
+	resourceTestWrite(t, project, "src/apple.txt", "needle")
+	m.startProjectScan(project, treeScanDisk)
+	step := func() { languageInteractionStep(t, app) }
+	waitPencodeProjectScan(t, project, step)
+	m.openFolderSearch(project, "src", false)
+	m.folderSearch.query = "needle"
+	m.startFolderSearch()
+	markPencodeRootDirtyByModel(world, m)
+	step()
+	settleFolderSearch(t, m)
+	if len(m.folderSearch.rows) != 3 {
+		t.Fatal(m.folderSearch.message)
+	}
+	entity, ok := world.HTMLControl(m.surface, folderSearchScopeRef)
+	if !ok || world.Mut[engineui.TextField](entity).Value != "src" {
+		t.Fatal("directory input did not show the initial scope")
+	}
+	typeDirectory := func(value string) {
+		editorContextClick(t, app, m, state, folderSearchScopeRef)
+		field := world.Mut[engineui.TextField](entity)
+		field.Anchor, field.Caret = 0, len(field.Value)
+		state.Enqueue(input.Event{Kind: input.EventTextInput, Text: value})
+		step()
+	}
+	key := func(key input.KeyCode) {
+		state.Enqueue(input.Event{Kind: input.EventKeyDown, Key: key})
+		state.Enqueue(input.Event{Kind: input.EventKeyUp, Key: key})
+		step()
+	}
+	expectSearch := func(directory, filename string) {
+		t.Helper()
+		settleFolderSearch(t, m)
+		s := &m.folderSearch
+		if s.directory != directory || s.scope.show || len(s.result.Files) != 1 || s.result.Files[0].Path != filename {
+			t.Fatalf("scope = %q, suggestions shown = %v, matches = %+v (%s)", s.directory, s.scope.show, s.result.Files, s.message)
+		}
+		step()
+		if field, _ := world.Get[engineui.TextField](entity); field.Value != directory {
+			t.Fatalf("directory input displays %q after applying %q", field.Value, directory)
+		}
+		if !pencodeControlFocused(world, m.surface, "folder-search-query") {
+			t.Fatal("completion did not return focus to the search field")
+		}
+	}
+	typeDirectory("SRC/A")
+	s := &m.folderSearch
+	if s.scope.count != 2 || s.scope.matches[0] != "src/alpha" || s.scope.matches[1] != "src/archive" || len(s.rows) != 0 {
+		t.Fatalf("pending scope produced suggestions %q and %d search rows", s.scope.matches[:s.scope.count], len(s.rows))
+	}
+	key(input.KeyTab)
+	expectSearch("src/alpha", "src/alpha/a.txt")
+
+	typeDirectory("src/")
+	key(input.KeyDown)
+	key(input.KeyDown)
+	key(input.KeyEnter)
+	expectSearch("src/archive", "src/archive/b.txt")
+
+	typeDirectory("alpha")
+	row := editorContextBounds(t, m, folderSearchScopeRows[0])
+	x, y := float64(row.X+row.Width/2), float64(row.Y+row.Height/2)
+	state.Enqueue(input.Event{Kind: input.EventMouseDown, Button: input.MouseLeft, X: x, Y: y})
+	step()
+	state.Enqueue(input.Event{Kind: input.EventMouseUp, Button: input.MouseLeft, X: x, Y: y})
+	step()
+	expectSearch("src/alpha", "src/alpha/a.txt")
+
+	typeDirectory("./src/archive/")
+	key(input.KeyEnter)
+	expectSearch("src/archive", "src/archive/b.txt")
+
+	typeDirectory("../")
+	key(input.KeyEnter)
+	if !s.scope.edited || s.directory != "src/archive" || len(s.rows) != 0 {
+		t.Fatal("an invalid path changed the scope or left results actionable")
+	}
+	key(input.KeyEscape)
+	settleFolderSearch(t, m)
+	if !s.open || s.scope.value != "src/archive" || len(s.rows) != 1 {
+		t.Fatal("Escape did not restore the last confirmed directory")
+	}
+
+	typeDirectory(".")
+	editorContextClick(t, app, m, state, "folder-search-run")
+	settleFolderSearch(t, m)
+	if s.directory != "" || s.scope.value != "." || len(s.rows) != 3 {
+		t.Fatal("the search button did not apply the project root", s.directory, s.message)
+	}
+}
+
 func TestFolderSearchPopupFromContextAndNavigation(t *testing.T) {
 	app, m, _, state := languageInteractionFixture(t)
 	p, world := m.activeProjectState(), m.fontResources
@@ -132,17 +273,17 @@ func TestFolderSearchPopupFromContextAndNavigation(t *testing.T) {
 		t.Fatalf("context did not open/focus popup: open=%v focus=%v control=%v found=%v field=%+v context=%+v", m.folderSearch.open, m.folderSearch.needsFocus, control, ok, field, m.fileContext)
 	}
 	emptyPanel := editorContextBounds(t, m, "folder-search-panel")
-	m.handleFolderSearchEvent(world, "folder-search-query", "target")
+	m.handleFolderSearchEvent(world, "folder-search-query", "target", html.EventInput)
 	settleFolderSearch(t, m)
 	markPencodeRootDirtyByModel(world, m)
 	languageInteractionStep(t, app)
 	if len(m.folderSearch.rows) != 2 {
 		t.Fatal(m.folderSearch.message)
 	}
-	if panel := editorContextBounds(t, m, "folder-search-panel"); panel != emptyPanel || panel.Width != 720 {
-		t.Fatalf("search results changed popup bounds: empty=%+v results=%+v", emptyPanel, panel)
+	if panel := editorContextBounds(t, m, "folder-search-panel"); panel.Y != emptyPanel.Y || panel.X != emptyPanel.X || panel.Width != 720 || emptyPanel.Height >= 200 || panel.Height <= emptyPanel.Height {
+		t.Fatalf("expected results to expand the compact popup below its fields: empty=%+v results=%+v", emptyPanel, panel)
 	}
-	m.handleFolderSearchEvent(world, "folder-search-toggle", "")
+	m.handleFolderSearchEvent(world, "folder-search-toggle", "", html.EventClick)
 	markPencodeRootDirtyByModel(world, m)
 	languageInteractionStep(t, app)
 	if !m.folderSearch.replace {
@@ -152,11 +293,11 @@ func TestFolderSearchPopupFromContextAndNavigation(t *testing.T) {
 		m.setZoom(world, zoom)
 		languageInteractionStep(t, app)
 		panel := editorContextBounds(t, m, "folder-search-panel")
-		toggle := editorContextBounds(t, m, "folder-search-toggle")
+		replace := editorContextBounds(t, m, "folder-search-replacement")
 		root := editorContextBounds(t, m, "pencode-root")
 		query := editorContextBounds(t, m, "folder-search-query")
-		if panel.X < root.X || panel.X+panel.Width > root.X+root.Width+1 || panel.Y < root.Y || panel.Y+panel.Height > root.Y+root.Height+1 || query.Width < 100 || toggle.Height < 55 {
-			t.Fatalf("popup escaped viewport or toggle lost its row span at %d%%: panel=%+v root=%+v query=%+v toggle=%+v", zoom, panel, root, query, toggle)
+		if panel.X < root.X || panel.X+panel.Width > root.X+root.Width+1 || panel.Y < root.Y || panel.Y+panel.Height > root.Y+root.Height+1 || query.Width < 100 || replace.X != query.X || replace.Y < query.Y+query.Height {
+			t.Fatalf("popup or input rows misplaced at %d%%: panel=%+v root=%+v query=%+v replace=%+v", zoom, panel, root, query, replace)
 		}
 	}
 	editorContextClick(t, app, m, state, "folder-search-result-1")

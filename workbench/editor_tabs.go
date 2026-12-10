@@ -140,6 +140,9 @@ func (tab pencodeEditorTab) dirty(m *workspaceModel) bool {
 }
 
 func (m *workspaceModel) sourceTabRoot(tab *sourceTab) string {
+	if tab.Root != "" {
+		return tab.Root
+	}
 	if tab.Kind == "local-history" {
 		return m.projectPath
 	}
@@ -191,7 +194,8 @@ func (m *workspaceModel) editorTabCloseIncludes(action pencodeCloseAction, tab, 
 }
 
 func (m *workspaceModel) beginEditorClose(request pencodeCloseRequest) {
-	if m.closing.action != pencodeCloseNone || m.sourceState().modal() || request.project != m.activeProjectState() {
+	source := m.sourceState()
+	if m.closing.action != pencodeCloseNone || source.modal() || request.project != m.activeProjectState() {
 		return
 	}
 	if m.fileCloseBlocked(request.action, request.project) {
@@ -200,7 +204,7 @@ func (m *workspaceModel) beginEditorClose(request pencodeCloseRequest) {
 		return
 	}
 	for _, tab := range request.editorTabs {
-		if tab.source != nil && m.sourceState().busy() {
+		if tab.source != nil && source.tabCloseBlocked() {
 			return
 		}
 		if tab.surface != nil || tab.source != nil {
@@ -247,7 +251,7 @@ func (m *workspaceModel) discardEditorTabs(tabs []pencodeEditorTab) {
 			}
 		case tab.source != nil:
 			if slices.Contains(m.sourceState().Tabs, tab.source) {
-				m.closeSourceTab(tab.source.Key)
+				m.closeSourceTab(tab.source.Key, true)
 			}
 		case tab.project == nil:
 			m.discardTab(tab.path)

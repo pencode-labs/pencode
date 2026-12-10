@@ -139,7 +139,7 @@ func TestBuiltinStdioDebuggers(t *testing.T) {
 			}
 			var store output.Store
 			channel := store.Channel(adapter)
-			open := func(ctx context.Context) (io.ReadWriteCloser, error) {
+			open := func(ctx context.Context, _ *debugger.Config) (io.ReadWriteCloser, error) {
 				stream, err := c.OpenDebugAdapter(ctx, workspace.Path, config.AdapterCommand(paths[adapter]))
 				if err == nil {
 					go io.Copy(channel, stream.Stderr())

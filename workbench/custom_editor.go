@@ -23,31 +23,35 @@ import (
 const pencodeTextEditor = "text"
 
 type pencodeCustomDocument struct {
-	sourceTab   *sourceTab
-	pairedGrid  *pencodeVirtualGrid
-	draft       pencodeExtensionInput
-	project     *pencodeProject
-	provider    *extensions.Editor
-	process     *extensions.EditorSession
-	definition  *htmlui.Definition[*pencodeCustomDocument, struct{}]
-	view        *peb.EditorView
-	theme       *pencodeTheme
-	model       *workspaceModel
-	file        *openFile
-	images      map[string][]byte
-	links       map[string]string
-	find        *pencodeRenderedFind
-	selection   *pencodeExtensionSurface
-	grid        *pencodeVirtualGrid
-	lazy        *lazyDocumentImages
-	image       *pencodeImageView
-	content     string
-	message     string
-	bindings    []peb.EditorBinding
-	queue       [32]peb.EditorEvent
-	head, count int
-	inflight    bool
-	savePending bool
+	sourceTab     *sourceTab
+	pairedGrid    *pencodeVirtualGrid
+	draft         pencodeExtensionInput
+	project       *pencodeProject
+	provider      *extensions.Editor
+	process       *extensions.EditorSession
+	definition    *htmlui.Definition[*pencodeCustomDocument, struct{}]
+	view          *peb.EditorView
+	theme         *pencodeTheme
+	model         *workspaceModel
+	file          *openFile
+	images        map[string][]byte
+	links         map[string]string
+	find          *pencodeRenderedFind
+	selection     *pencodeExtensionSurface
+	grid          *pencodeVirtualGrid
+	lazy          *lazyDocumentImages
+	image         *pencodeImageView
+	content       string
+	message       string
+	bindings      []peb.EditorBinding
+	scrollIDs     []string
+	scrolls       []pencodeTabScrollOffset
+	queue         [32]peb.EditorEvent
+	head, count   int
+	outerScroll   [2]float32
+	inflight      bool
+	savePending   bool
+	restoreScroll bool
 }
 
 func editorMatch(editor *peb.Action, name string) int {
@@ -423,6 +427,7 @@ func (document *pencodeCustomDocument) setView(view *peb.EditorView) error {
 	var gridErr error
 	var selectables []pencodeExtensionSelectable
 	var focus []pencodeExtensionFocus
+	var scrollIDs []string
 	var tree *uinode.Node
 	if document.image != nil {
 		tree = document.imageTree()
@@ -434,6 +439,8 @@ func (document *pencodeCustomDocument) setView(view *peb.EditorView) error {
 		}
 	}
 	prefix := fmt.Sprintf("pencode-extension-editor/%p/", document)
+	scrollPrefix := prefix + "scroll/"
+	controlPrefix := prefix + "control-"
 	textView := strings.Contains(view.HTML, "data-pencode-searchable") || strings.Contains(view.HTML, "data-pencode-selectable") || strings.Contains(view.HTML, "data-pencode-grid")
 	index := 0
 	if err := validateExtensionTree(view, tree, nil, func(node *uinode.Node, hidden bool) {
@@ -441,6 +448,11 @@ func (document *pencodeCustomDocument) setView(view *peb.EditorView) error {
 			document.bindLazyImage(&lazy, node)
 		}
 		prepareExtensionViewNode(node, prefix, &index, textView)
+		if !hidden {
+			if id := tabScrollNodeID(node, scrollPrefix, controlPrefix, len(scrollIDs)); id != "" {
+				scrollIDs = append(scrollIDs, id)
+			}
+		}
 		if source, ok := node.Attr("data-pencode-grid"); ok && !hidden && gridErr == nil {
 			if grid != nil {
 				if document.sourceTab != nil && paired == nil {
@@ -582,6 +594,7 @@ func (document *pencodeCustomDocument) setView(view *peb.EditorView) error {
 	}
 	document.replaceLazyImages(lazy)
 	document.definition, document.bindings, document.links = definition, view.Events, links
+	document.scrollIDs = scrollIDs
 	document.view, document.theme, document.grid, document.pairedGrid = view, theme, grid, paired
 	if preserveGridSelection && previousGrid != nil && grid != nil && document.model != nil {
 		grid.highlightedRow, grid.highlightedColumn = previousGrid.highlightedRow, previousGrid.highlightedColumn
@@ -664,8 +677,8 @@ func (document *pencodeCustomDocument) openLink(href string) {
 	}
 }
 
-func (model *workspaceModel) renderCustomEditor(view *htmlui.View) {
-	model.renderFilePage(view)
+func (model *workspaceModel) renderCustomEditor(view *htmlui.View) *pencodeCustomDocument {
+	model.renderTextEditorPageState(view)
 	view.RemoveAttr("editor-body", "data-editor-split")
 	view.Attr("editor-split", "hidden", "")
 	view.Attr("editor-open-text", "hidden", "")
@@ -682,20 +695,20 @@ func (model *workspaceModel) renderCustomEditor(view *htmlui.View) {
 			view.Attr("editor-tools", "hidden", "")
 			view.RemoveAttr("custom-editor", "hidden")
 			model.mountCustomDocument(view, c.document, "")
-			return
+			return c.document
 		}
 	}
 	if model.sourceState().visible() {
 		view.Attr("custom-editor", "hidden", "")
 		view.Attr("editor-tools", "hidden", "")
-		return
+		return nil
 	}
 	file := model.activeFile()
 	model.renderEditorHeader(view, file)
 	if file == nil {
 		view.Attr("editor-tools", "hidden", "")
 		view.Attr("custom-editor", "hidden", "")
-		return
+		return nil
 	}
 	model.syncActions()
 	image := imageFile(file.Name) && !file.page.Paged
@@ -736,7 +749,7 @@ func (model *workspaceModel) renderCustomEditor(view *htmlui.View) {
 	document := model.customDocument()
 	if document == nil && model.textEditorActive() {
 		view.Attr("custom-editor", "hidden", "")
-		return
+		return nil
 	}
 	view.RemoveAttr("custom-editor", "hidden")
 	message := model.tr("此文件是二进制文件、使用不支持的文本编码，或没有匹配的编辑器。是否使用代码编辑器打开？")
@@ -745,6 +758,7 @@ func (model *workspaceModel) renderCustomEditor(view *htmlui.View) {
 		view.Event("editor-open-text", htmlui.EventClick)
 	}
 	model.mountCustomDocument(view, document, message)
+	return document
 }
 
 func (model *workspaceModel) mountCustomDocument(view *htmlui.View, document *pencodeCustomDocument, message string) {

@@ -20,6 +20,11 @@ import (
 // Load the launcher without a native window or a preinstalled workspace view.
 func newPencodeTestLauncher(b testing.TB) (*onix.App, *Session) {
 	b.Helper()
+	return newPencodeTestLauncherWithHistory(b, nil)
+}
+
+func newPencodeTestLauncherWithHistory(b testing.TB, history *RecentProjects) (*onix.App, *Session) {
+	b.Helper()
 	b.Setenv("XDG_CONFIG_HOME", b.TempDir())
 	b.Setenv("APPDATA", b.TempDir())
 	var source fs.FS = os.DirFS("..")
@@ -40,7 +45,7 @@ func newPencodeTestLauncher(b testing.TB) (*onix.App, *Session) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	session := newPencodeTestSession(b, newPencodeBackend(b))
+	session := newPencodeTestSessionWithHistory(b, newPencodeBackend(b), history)
 	registry := module.Registry{}
 	if err := session.Register(&registry); err != nil {
 		b.Fatal(err)

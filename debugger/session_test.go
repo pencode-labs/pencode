@@ -260,7 +260,7 @@ func TestSessionDiscardsLateVariablesAfterContinueAndDetaches(t *testing.T) {
 			}()
 		}
 	}()
-	s := Start(ctx, Config{Adapter: "test", Request: "attach", Configuration: json.RawMessage(`{}`)}, nil, func(context.Context) (io.ReadWriteCloser, error) { return a, nil }, nil, nil, nil)
+	s := Start(ctx, Config{Adapter: "test", Request: "attach", Configuration: json.RawMessage(`{}`)}, nil, func(context.Context, *Config) (io.ReadWriteCloser, error) { return a, nil }, nil, nil, nil)
 	defer s.Close()
 	select {
 	case <-variablesPending:

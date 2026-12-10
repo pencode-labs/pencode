@@ -100,6 +100,14 @@ func (b *sourceVNodeView) input(id, label, value string) {
 	b.text("input", id, "", "id", id, "type", "text", "value", value)
 }
 
+func (b *sourceVNodeView) resizeSeparator(id, controls, label string, resizing bool) {
+	class := "pencode-sidebar-resize"
+	if resizing {
+		class = "pencode-sidebar-resize resizing"
+	}
+	b.text("div", id, "", "id", id, "class", class, "role", "separator", "aria-orientation", "vertical", "aria-label", label, "aria-controls", controls)
+}
+
 func (b *sourceVNodeView) append(nodes []html.VNode) {
 	parent := &b.groups[b.stack[len(b.stack)-1]]
 	parent.children = append(parent.children, nodes...)

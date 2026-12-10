@@ -82,6 +82,7 @@ func (m *Mod) Install(c *module.Context) error {
 		return err
 	}
 	m.session.views[m] = struct{}{}
+	m.session.recentProjects.sessions[m.session] = struct{}{}
 	m.installed = true
 	return nil
 }
@@ -236,11 +237,13 @@ func (m *Mod) Update(c *module.Context, _ module.Tick) error {
 	folderChanged := m.model.pollFolderSearch()
 	hoverChanged := m.model.pollHoverMarkup()
 	referenceChanged := m.model.pollReferencePreviews()
-	if treeChanged || quickChanged || folderChanged || hoverChanged || referenceChanged {
+	if treeChanged || quickChanged || hoverChanged || referenceChanged || folderChanged && !m.model.folderSearch.open {
 		if activePath != m.model.activePath {
 			setPencodeEditorValue(c.Content(), m.model.surface, m.model.activeContent())
 		}
 		markPencodeRootDirtyByModel(c.Content(), m.model)
+	} else if folderChanged {
+		m.model.refreshRegion(c.Content(), pencodeRefreshFolderSearch)
 	}
 	content := c.Content()
 	updatePencodeShortcuts(content, m.model)
@@ -288,6 +291,7 @@ func (m *Mod) Destroy(c *module.Context) error {
 		m.installed = false
 		delete(m.session.views, m)
 		if len(m.session.views) == 0 {
+			delete(m.session.recentProjects.sessions, m.session)
 			m.model.stopStorage()
 			m.model.closePorts()
 			m.session.closeSettingsWriters()

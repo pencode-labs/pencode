@@ -6,6 +6,18 @@
 
 在「设置 → 语言服务器」选择语言即可查看候选服务器、工作区主机检测到的路径及安装状态。Pencode 按用户设置的可执行文件路径、托管副本、系统 PATH 的顺序查找工具。打开对应文件时会自动启动检测到的服务器。列表可安装和卸载托管副本。随系统或 SDK 提供的服务器可按安装提示在工作区主机上配置。远程项目的检测、安装、设置和进程均属于相应的工作区主机。
 
+内置语言服务器从项目根目录的 `.pencode/lsp/<工具 ID>.json` 读取配置。使用 `args` 追加启动参数，使用 `initializationOptions` 和 `configuration` 传递服务器支持的选项。本地或远程项目使用各自文件中的配置。文件有变更时，Pencode 会重启该项目中受影响的语言服务器。删除该文件可恢复默认配置。
+
+可在 `.pencode/lsp/gopls.json` 中关闭额外的 gofumpt 格式化规则。[gopls 配置](https://go.dev/gopls/settings)
+
+```json
+{
+  "configuration": {
+    "gopls": {"gofumpt": false}
+  }
+}
+```
+
 | 语言 | 服务器 | 安装方式 |
 | --- | --- | --- |
 | C、C++、Objective-C、Objective-C++ | clangd | 在工作区主机安装 clangd。同一项目的四种语言共用一个进程，`.m` 和 `.mm` 分别以 Objective-C 和 Objective-C++ 打开。 |
@@ -20,6 +32,7 @@
 | TOML | Taplo | 安装启用了 LSP 的 `taplo`。 [Taplo 文档](https://taplo.tamasfe.dev/cli/usage/language-server.html) |
 | SQL | sqls | 在设置中通过 Go 安装。按需配置数据库连接。 [sqls 文档](https://github.com/sqls-server/sqls#db-configuration) |
 | GraphQL | GraphQL Language Service | 在设置中通过 npm 安装，项目通过 GraphQL Config 指定 schema。 [GraphQL Language Service 文档](https://github.com/graphql/graphiql/blob/main/packages/graphql-language-service-server/README.md) |
+| Protobuf | Buf | 在设置中通过 Go 安装托管副本，或使用工作区主机 PATH 上的 `buf`。打开 `.proto` 文件即启动 `buf lsp serve`。 [Buf 编辑器接入文档](https://buf.build/docs/cli/editors-lsp/) |
 
 ## 扩展接入
 
@@ -36,7 +49,7 @@
 - `Handler`：服务端请求与通知；响应读循环独立于处理器，处理器可以发起嵌套请求。未知请求返回 MethodNotFound，未知通知无需响应。
 - 请求 context 取消发送 `$/cancelRequest`；服务端取消会取消相应 handler context。连接断开释放所有等待请求并关闭进程管道。
 - `Client`：initialize / initialized、shutdown / exit、真实服务能力、UTF-16/UTF-8/UTF-32 编码协商、配置查询/更新、workspaceFolders、动态能力注册/注销，以及 workDoneProgress/create。初始化 context 只约束初始化。
-- `SyncDocument` / `CloseDocument` / `WillSave` / `DidSaveText`：依服务端 textDocumentSync 发送打开、完整/增量修改、关闭和保存。版本单调递增，增量修改保持 UTF-8 rune 和 CRLF 边界。
+- `SyncDocument` / `CloseDocument` / `WillSave` / `DidSaveText`：依服务端 `textDocumentSync` 对象发送打开、完整/增量修改、关闭和保存。版本单调递增，增量修改保持 UTF-8 rune 和 CRLF 边界。
 - `ApplyTextEdits`：先检查所有范围和重叠，再一次生成结果；位置转换只正向扫描文档一次。同位置插入保持顺序。
 - `DecodeSemanticTokens` / `ApplySemanticDelta`：检查相对位置、token 类型、字符边界和增量编辑。
 

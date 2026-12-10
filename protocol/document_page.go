@@ -7,12 +7,15 @@ const TextPagingThreshold = 4 << 20
 
 type DocumentPage struct {
 	Offset, Size uint64
+	Line, Column uint64 // Zero-based LF line and rune column at Offset.
 	Paged        bool
 }
 
 func (e *Encoder) DocumentPage(p DocumentPage) {
 	e.U64(p.Offset)
 	e.U64(p.Size)
+	e.U64(p.Line)
+	e.U64(p.Column)
 	if p.Paged {
 		e.U32(1)
 	} else {
@@ -20,5 +23,5 @@ func (e *Encoder) DocumentPage(p DocumentPage) {
 	}
 }
 func (d *Decoder) DocumentPage() DocumentPage {
-	return DocumentPage{Offset: d.U64(), Size: d.U64(), Paged: d.U32() != 0}
+	return DocumentPage{Offset: d.U64(), Size: d.U64(), Line: d.U64(), Column: d.U64(), Paged: d.U32() != 0}
 }

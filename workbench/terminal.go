@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	engineui "github.com/onix-engine/onix/ui"
 	htmlui "github.com/onix-engine/onix/ui/html"
 	"github.com/pencode-labs/pencode/terminal"
 )
@@ -221,8 +222,16 @@ func (m *workspaceModel) closeEmptyTerminalPanel(userClosed bool) bool {
 	if m.terminals == nil || len(m.terminals.items) != 0 || m.bottom.active != pencodePanelTerminal {
 		return false
 	}
-	if world := m.fontResources; world != nil && (userClosed || m.terminalFocused(world)) {
-		world.Focus(m.editor.control)
+	if world := m.fontResources; world != nil {
+		if userClosed || m.terminalFocused(world) {
+			m.editor.restoreFocus = true
+		}
+		if field := world.Ref[engineui.TextField](m.editor.control); field != nil && field.Focused {
+			// The taller editor viewport would otherwise reveal an offscreen caret.
+			if area := world.Mut[engineui.Textarea](m.editor.control); area != nil {
+				area.RestoreScroll(area.ScrollX, area.ScrollY)
+			}
+		}
 	}
 	m.bottom.active = pencodePanelClosed
 	m.terminals.focus = false

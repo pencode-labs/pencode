@@ -10,14 +10,79 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/onix-engine/onix"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/module"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
 	htmlui "github.com/onix-engine/onix/ui/html"
+	"github.com/pencode-labs/pencode/extensions"
 	"github.com/pencode-labs/pencode/lsp"
+	"github.com/pencode-labs/pencode/peb"
 )
+
+func TestPencodeEditorDiagnosticsSurviveTabSwitch(t *testing.T) {
+	app, model, provider, _ := languageInteractionFixture(t)
+	app.SetRenderMode(onix.RenderOnDemand)
+	app.SetIdleEnabled(true)
+	world, file := model.fontResources, model.activeFile()
+	model.bottom.active = pencodePanelProblems
+	markPencodeRootDirtyByModel(world, model)
+	const message = "invalid package declaration"
+	raw, err := json.Marshal(lsp.PublishDiagnosticsParams{URI: model.languages.documents[file].uri, Diagnostics: []lsp.Diagnostic{{
+		Severity: 1, Message: message, Range: lsp.Range{End: lsp.Position{Character: 7}},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	model.languages.events <- pencodeLanguageEvent{session: provider, method: "textDocument/publishDiagnostics", params: raw}
+	languageInteractionStep(t, app)
+	paint := &model.editor.diagnostics
+	assertPaint := func() {
+		t.Helper()
+		if len(paint.quads) == 0 || len(paint.waves) == 0 || len(paint.labels) == 0 {
+			t.Fatal("missing diagnostic visuals")
+		}
+		if parent, _ := world.Get[scene.Parent](paint.root); parent.Entity != model.editor.control {
+			t.Fatalf("diagnostic parent = %v, want editor control %v", parent.Entity, model.editor.control)
+		}
+		if label, _ := world.Get[scene.Text2D](paint.labels[0]); label.Text().String() != message {
+			t.Fatalf("inline diagnostic = %q, want %q", label.Text().String(), message)
+		}
+		assertDiagnosticRenderItems(t, app, paint)
+	}
+	assertPaint()
+	control, revision := model.editor.control, model.bottom.diagnosticRevision
+	if err := model.applyExtensionUI("diagnostic-test", &extensions.ActionSession{}, peb.UI{
+		ID: "chat", Title: "Chat", Kind: peb.EditorTab, View: &peb.EditorView{HTML: "<p>Chat</p>"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	markPencodeRootDirtyByModel(world, model)
+	languageInteractionStep(t, app)
+	if world.IsAlive(control) {
+		t.Fatal("extension tab did not unmount the editor control")
+	}
+	if visibility, _ := world.Get[scene.Visibility](paint.root); visibility.Visible {
+		t.Fatal("diagnostics remained visible on the extension tab")
+	}
+	for entity, access := range world.Query[htmlui.Component[tabProps, struct{}]]() {
+		props := access.Get().Props
+		if props.Path == file.Path {
+			handleTabEvent(&module.ContentEventContext[tabProps, struct{}]{World: world, Component: entity, Props: &props, Ref: "select"})
+			break
+		}
+	}
+	// HTML rebuilds the textarea before the editor can bind the document again.
+	for range 3 {
+		languageInteractionStep(t, app)
+	}
+	if model.bottom.diagnosticRevision != revision || model.activeFile() != file || !world.IsAlive(model.editor.control) {
+		t.Fatal("expected the original diagnostics on a remounted editor control")
+	}
+	assertPaint()
+}
 
 func TestPencodeEditorDiagnosticsFromUnopenedProblem(t *testing.T) {
 	for _, variant := range []string{"canonical URI", "escaped URI", "scrolled target"} {
@@ -99,27 +164,32 @@ func TestPencodeEditorDiagnosticsFromUnopenedProblem(t *testing.T) {
 					t.Fatalf("diagnostic was moved behind the editor after idle frames: stack=%d text=%d", stack, textStack)
 				}
 			}
-			if err := scene.SyncUIGlobalTransformSystem("").Run(app.World); err != nil {
-				t.Fatal(err)
-			}
-			canvas := graphics.NewCanvas2D(nil, 1440, 900)
-			graphics.BindFrame(app.World, canvas)
-			scene.RegisterSpriteRenderer2D(app.World)
-			scene.RegisterTextRenderer2D(app.World)
-			if err := scene.ExtractRender2DSystem("").Run(app.World); err != nil {
-				t.Fatal(err)
-			}
-			rendered, _ := app.World.GetResource[*scene.RenderWorld]()
-			for _, entity := range []ecs.Entity{paint.quads[0], paint.waves[0], paint.labels[0]} {
-				found := false
-				for _, item := range rendered.Items2D {
-					found = found || ecs.Entity(reflect.ValueOf(item).FieldByName("entity").Uint()) == entity
-				}
-				if !found {
-					t.Fatalf("diagnostic visual %d was culled from the final render output", entity)
-				}
-			}
+			assertDiagnosticRenderItems(t, app, paint)
 		})
+	}
+}
+
+func assertDiagnosticRenderItems(t *testing.T, app *onix.App, paint *pencodeDiagnosticPaint) {
+	t.Helper()
+	if err := scene.SyncUIGlobalTransformSystem("").Run(app.World); err != nil {
+		t.Fatal(err)
+	}
+	canvas := graphics.NewCanvas2D(nil, 1440, 900)
+	graphics.BindFrame(app.World, canvas)
+	scene.RegisterSpriteRenderer2D(app.World)
+	scene.RegisterTextRenderer2D(app.World)
+	if err := scene.ExtractRender2DSystem("").Run(app.World); err != nil {
+		t.Fatal(err)
+	}
+	rendered, _ := app.World.GetResource[*scene.RenderWorld]()
+	for _, entity := range []ecs.Entity{paint.quads[0], paint.waves[0], paint.labels[0]} {
+		found := false
+		for _, item := range rendered.Items2D {
+			found = found || ecs.Entity(reflect.ValueOf(item).FieldByName("entity").Uint()) == entity
+		}
+		if !found {
+			t.Fatalf("diagnostic visual %d was culled from the final render output", entity)
+		}
 	}
 }
 

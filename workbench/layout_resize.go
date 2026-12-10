@@ -16,6 +16,7 @@ const (
 	pencodeResizeBottom
 	pencodeResizeSourceChanges
 	pencodeResizeSourceRepositories
+	pencodeResizeFileHistory
 )
 
 type pencodeWorkbenchResize struct {
@@ -33,7 +34,8 @@ func (m *workspaceModel) updateWorkbenchResize(world *module.Content, state *inp
 	p := state.Pointer()
 	sidebarHidden := m.sidebarHidden()
 	source := m.sourceState()
-	sourceVisible := m.bottom.active == pencodePanelSourceControl && source.RepositoryError == ""
+	sourceVisible := m.bottom.active == pencodePanelSourceControl
+	changesVisible := sourceVisible && source.RepositoryError == ""
 	zoom := max(float32(m.settings.Zoom)/100, .01)
 	x, y := p.X/zoom, p.Y/zoom
 	if p.Pressed {
@@ -45,10 +47,12 @@ func (m *workspaceModel) updateWorkbenchResize(world *module.Content, state *inp
 			r.target, r.origin, ref = pencodeResizeSidebar, px, "sidebar"
 		case m.bottom.active != pencodePanelClosed && m.pointerInsideRefs(world, px, py, []string{"panel-resize"}):
 			r.target, r.origin, ref = pencodeResizeBottom, py, "bottom-panel"
-		case sourceVisible && m.pointerInsideRefs(world, px, py, []string{"sc-changes-resize"}):
+		case changesVisible && m.pointerInsideRefs(world, px, py, []string{"sc-changes-resize"}):
 			r.target, r.origin, ref = pencodeResizeSourceChanges, px, "sc-changes"
 		case sourceVisible && !source.RepositoriesCollapsed && m.pointerInsideRefs(world, px, py, []string{"sc-repositories-resize"}):
 			r.target, r.origin, ref = pencodeResizeSourceRepositories, px, "sc-repositories"
+		case sourceVisible && source.history.expanded && m.pointerInsideRefs(world, px, py, []string{"sc-local-resize"}):
+			r.target, r.origin, ref = pencodeResizeFileHistory, px, "sc-local-history"
 		}
 		if r.target != pencodeResizeNone {
 			node, _ := world.HTMLNode(m.surface, ref)
@@ -71,8 +75,9 @@ func (m *workspaceModel) updateWorkbenchResize(world *module.Content, state *inp
 	if !p.Down && !p.Released ||
 		r.target == pencodeResizeSidebar && sidebarHidden ||
 		r.target == pencodeResizeBottom && m.bottom.active == pencodePanelClosed ||
-		r.target == pencodeResizeSourceChanges && !sourceVisible ||
-		r.target == pencodeResizeSourceRepositories && (!sourceVisible || source.RepositoriesCollapsed) {
+		r.target == pencodeResizeSourceChanges && !changesVisible ||
+		r.target == pencodeResizeSourceRepositories && (!sourceVisible || source.RepositoriesCollapsed) ||
+		r.target == pencodeResizeFileHistory && (!sourceVisible || !source.history.expanded) {
 		r.target = pencodeResizeNone
 	}
 	changed := previous != r.target
@@ -97,24 +102,27 @@ func (m *workspaceModel) updateWorkbenchResize(world *module.Content, state *inp
 	case pencodeResizeSourceChanges:
 		node, _ := world.HTMLNode(m.surface, "sc-main")
 		body, _ := node.Bounds()
-		limit := max(190, body.Width-206)
-		width := int(min(max(190, r.size+x-r.origin), limit))
-		style := paneSizeStyle(m.sourceChangesWidthStyle, "width:", width, "px;")
-		changed = changed || style != m.sourceChangesWidthStyle
-		m.sourceChangesWidthStyle = style
+		changed = resizePaneWidth(&m.sourceChangesWidthStyle, r.size+x-r.origin, 190, body.Width-206) || changed
 	case pencodeResizeSourceRepositories:
 		node, _ := world.HTMLNode(m.surface, "sc-body")
 		body, _ := node.Bounds()
-		limit := max(120, min(420, body.Width-402))
-		width := int(min(max(120, r.size+x-r.origin), limit))
-		style := paneSizeStyle(source.RepositoriesWidthStyle, "width:", width, "px;")
-		changed = changed || style != source.RepositoriesWidthStyle
-		source.RepositoriesWidthStyle = style
+		changed = resizePaneWidth(&source.RepositoriesWidthStyle, r.size+x-r.origin, 120, min(420, body.Width-402)) || changed
+	case pencodeResizeFileHistory:
+		node, _ := world.HTMLNode(m.surface, "sc-panel")
+		panel, _ := node.Bounds()
+		changed = resizePaneWidth(&source.HistoryWidthStyle, r.size+x-r.origin, 120, min(420, panel.Width*.4)) || changed
 	}
 	if p.Released {
 		r.target = pencodeResizeNone
 		changed = true
 	}
+	return changed
+}
+
+func resizePaneWidth(style *string, width, minimum, maximum float32) bool {
+	next := paneSizeStyle(*style, "width:", int(max(minimum, min(width, maximum))), "px;")
+	changed := *style != next
+	*style = next
 	return changed
 }
 

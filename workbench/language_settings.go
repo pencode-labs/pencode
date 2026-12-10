@@ -40,6 +40,7 @@ type languageToolProps struct {
 	Override, Feedback string
 	Info               languagetool.Installation
 	Busy               bool
+	Active             bool
 }
 
 func newLanguageChoiceDefinition(content *module.Content) (*htmlui.Definition[languageChoiceProps, struct{}], error) {
@@ -95,6 +96,7 @@ func newLanguageToolDefinition(content *module.Content) (*htmlui.Definition[lang
 		b.Element("span", "data-ref", "status", "class", "pencode-setting-description")
 		b.Element("button", "data-ref", "install", "type", "button", "class", "pencode-settings-reset")
 		b.Element("button", "data-ref", "uninstall", "type", "button", "class", "pencode-settings-reset")
+		b.Element("button", "data-ref", "configure", "type", "button", "class", "pencode-settings-reset", "hidden", "")
 		b.End()
 		b.Element("div", "data-ref", "runtime", "class", "pencode-language-feedback pencode-setting-description", "hidden", "")
 		b.Element("div", "data-ref", "feedback", "class", "pencode-language-feedback", "role", "status", "aria-live", "polite", "hidden", "")
@@ -164,7 +166,7 @@ func newLanguageToolDefinition(content *module.Content) (*htmlui.Definition[lang
 			v.Attr("path", "placeholder", placeholder)
 			v.Event("path", htmlui.EventChange)
 			v.Event("summary", htmlui.EventClick)
-			for _, ref := range [...]string{"details", "install", "uninstall"} {
+			for _, ref := range [...]string{"details", "install", "uninstall", "configure"} {
 				v.Event(ref, htmlui.EventClick)
 				v.Attr(ref, "id", "language-tool-"+ref+"-"+tool.ID)
 			}
@@ -182,6 +184,17 @@ func newLanguageToolDefinition(content *module.Content) (*htmlui.Definition[lang
 			setPanelVisible(v, "install", showInstall)
 			v.Text("uninstall", m.tr("卸载"))
 			setPanelVisible(v, "uninstall", p.Info.Managed)
+			if p.Active {
+				v.Text("configure", m.tr("配置"))
+				project := m.activeProjectState()
+				setContextMenuEnabled(v, "configure", !p.Busy && project != nil && !project.Loose)
+				if project == nil || project.Loose {
+					v.Attr("configure", "title", m.tr("请先打开项目目录"))
+				} else {
+					v.RemoveAttr("configure", "title")
+				}
+			}
+			setPanelVisible(v, "configure", p.Active)
 			for _, ref := range [...]string{"install", "uninstall", "path"} {
 				setContextMenuEnabled(v, ref, !p.Busy)
 			}
@@ -200,6 +213,10 @@ func newLanguageToolDefinition(content *module.Content) (*htmlui.Definition[lang
 				return
 			}
 			switch c.Ref {
+			case "configure":
+				if p.Active {
+					m.openProjectToolOptions(id)
+				}
 			case "path":
 				path := strings.TrimSpace(c.Event.Value)
 				paths := m.toolPaths(id)
@@ -289,7 +306,7 @@ func (m *workspaceModel) renderLanguageSettings(v *htmlui.View, choice *htmlui.D
 		v.AppendComponentChild("language-list", uint64(i+1), choice, languageChoiceProps{m, lang, languagetool.Find(active), expanded}, struct{}{})
 		if expanded {
 			for _, id := range lang.Tools {
-				props := languageToolProps{Model: m, Tool: languagetool.Find(id), Override: (*m.toolPaths(id))[id], Info: state.items[id], Busy: busy}
+				props := languageToolProps{Model: m, Tool: languagetool.Find(id), Override: (*m.toolPaths(id))[id], Info: state.items[id], Busy: busy, Active: id == active}
 				if id == state.feedbackID {
 					props.Feedback = state.feedback
 				}

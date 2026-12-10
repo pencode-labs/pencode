@@ -210,7 +210,8 @@ func (paint *pencodeDiagnosticPaint) sync(world *module.Content, model *workspac
 		width: size.Width, height: size.Height, spacing: text.LetterSpacing, lineHeight: text.LineHeight,
 		ink: text.InkOffsetY, stack: stack, colors: model.workbenchTheme.diagnosticColors, labelRevision: editor.diagnosticLayout.lines.Revision,
 	}
-	if paint.key == key {
+	parent, _ := world.Get[scene.Parent](paint.root)
+	if paint.key == key && parent.Entity == editor.control {
 		return
 	}
 	count := scene.TextLineCount2D(text)
@@ -231,14 +232,18 @@ func (paint *pencodeDiagnosticPaint) sync(world *module.Content, model *workspac
 		bundle := ecs.NewBundle(7)
 		bundle.Put(scene.UITransformFromXY(0, 0))
 		bundle.Put(scene.UIGlobalTransform{})
-		bundle.Put(scene.Parent{Entity: model.editor.control})
+		bundle.Put(scene.Parent{Entity: editor.control})
 		bundle.Put(scene.AnchorTopLeft)
 		bundle.Put(scene.Visibility{})
 		bundle.Put(scene.ClipRect2D{})
 		bundle.Put(scene.Size2D{})
 		paint.root = world.Spawn(bundle)
+	} else if parent.Entity != editor.control {
+		// Returning from an extension tab can recreate the textarea.
+		if err := world.Insert(paint.root, scene.Parent{Entity: editor.control}); err != nil {
+			return
+		}
 	}
-	world.SetIfChanged(paint.root, scene.Parent{Entity: model.editor.control})
 	world.SetIfChanged(paint.root, scene.Visibility{Visible: true})
 	world.SetIfChanged(paint.root, scene.ClipRect2D{Width: size.Width, Height: size.Height})
 	world.SetIfChanged(paint.root, size)

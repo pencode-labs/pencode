@@ -62,7 +62,7 @@ func TestDelveBreakpointStepVariablesAndDisconnect(t *testing.T) {
 	config, _ := json.Marshal(map[string]any{"mode": "debug", "program": root, "cwd": root})
 	var store output.Store
 	channel := store.Channel("debug")
-	open := func(ctx context.Context) (io.ReadWriteCloser, error) {
+	open := func(ctx context.Context, _ *debugger.Config) (io.ReadWriteCloser, error) {
 		p, err := c.OpenDebugAdapter(ctx, w.Path, protocol.DebugAdapterCommand{Adapter: "Delve", Override: dlv})
 		if err == nil {
 			go io.Copy(channel, p.Stderr())

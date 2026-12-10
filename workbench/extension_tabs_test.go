@@ -12,6 +12,41 @@ import (
 	"github.com/pencode-labs/pencode/peb"
 )
 
+func TestExtensionTabPreservesNestedScroll(t *testing.T) {
+	app, m, _, input := languageInteractionFixture(t)
+	w := m.fontResources
+	process := &extensions.ActionSession{}
+	view := &peb.EditorView{
+		HTML: `<main data-pencode-layout="fill"><section data-ref="preview"><div></div></section></main>`,
+		CSS:  `section { width: 300px; height: 200px; overflow: auto } section > div { width: 900px; height: 800px }`,
+	}
+	if err := m.applyExtensionUI("test", process, peb.UI{ID: "preview", Title: "Preview", Kind: peb.EditorTab, View: view}); err != nil {
+		t.Fatal(err)
+	}
+	tab := m.actions.ui.editor
+	project := m.activeProjectState()
+	markPencodeRootDirtyByModel(w, m)
+	languageInteractionStep(t, app)
+	area := func() *scene.UIScroll {
+		t.Helper()
+		scroll := w.Mut[scene.UIScroll](tabScrollArea(w, m.surface, tab.prefix+"control-preview"))
+		if scroll == nil {
+			t.Fatal("missing preview scroll area")
+		}
+		return scroll
+	}
+	want := [2]float32{-115, -270}
+	area().Position = want
+	editorContextClick(t, app, m, input, fileTabID(project, project.ActivePath))
+	if m.actions.ui.editor != nil {
+		t.Fatal("file tab did not become active")
+	}
+	editorContextClick(t, app, m, input, fileTabID(nil, tab.rootID))
+	if got := area().Position; m.actions.ui.editor != tab || got != want {
+		t.Fatalf("scroll after returning to extension tab = %v, want %v", got, want)
+	}
+}
+
 func TestCodexTabTitleEllipsis(t *testing.T) {
 	app, session := newPencodeTestApp(t)
 	m := session.active.model

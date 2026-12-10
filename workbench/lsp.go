@@ -15,6 +15,7 @@ import (
 	"github.com/onix-engine/onix/module"
 	"github.com/onix-engine/onix/text/piecetree"
 	"github.com/pencode-labs/pencode/extensions"
+	"github.com/pencode-labs/pencode/internal/languagetool"
 	"github.com/pencode-labs/pencode/lsp"
 	"github.com/pencode-labs/pencode/peb"
 )
@@ -303,6 +304,23 @@ func (model *workspaceModel) startLanguageSession(key pencodeLanguageKey, server
 		}
 		// Extension launchers can install their language tools on first use.
 		startup, stop := context.WithTimeout(ctx, 10*time.Minute)
+		defer stop()
+		if strings.HasPrefix(scoped.ID, "builtin/") {
+			options, err := readProjectToolOptions(startup, backend, key.root, languageOptionsDir, scoped.LocalID)
+			if err != nil {
+				publish(pencodeLanguageEvent{method: "failed", err: err})
+				return
+			}
+			if len(options.Args) != 0 {
+				scoped.Args = append(scoped.Args[:len(scoped.Args):len(scoped.Args)], options.Args...)
+			}
+			if options.InitializationOptions != nil {
+				scoped.InitializationOptions = string(languagetool.MergeOptions(json.RawMessage(scoped.InitializationOptions), options.InitializationOptions))
+			}
+			if options.Configuration != nil {
+				scoped.Configuration = string(languagetool.MergeOptions(json.RawMessage(scoped.Configuration), options.Configuration))
+			}
+		}
 		client, err := scoped.Start(startup, backend, key.root, values, handler)
 		stop()
 		if err != nil {

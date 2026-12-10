@@ -105,7 +105,7 @@ func testRetainedWorkspace(t *testing.T, preload bool) {
 		if err := content.SyncUI(); err != nil {
 			t.Fatal(err)
 		}
-		session.syncLayout(nil)
+		session.syncLayout(nil, true)
 	}
 	if err := loadProjectAndWait(t, launcher.model, dir); err != nil {
 		t.Fatal(err)

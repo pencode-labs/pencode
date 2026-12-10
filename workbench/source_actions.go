@@ -40,12 +40,12 @@ func (a *workspaceModel) sourceClick(id string, now time.Time) {
 }
 
 func (a *workspaceModel) sourceMutation(r sourceRepository, message string, operation func() error) {
-	a.writeSourceRepository(r, func() sourceResult {
+	a.writeSourceRepository(r, sourceWrite, func() sourceResult {
 		return sourceResult{Err: operation(), Message: message}
 	})
 }
 
-func (a *workspaceModel) writeSourceRepository(r sourceRepository, operation func() sourceResult) {
+func (a *workspaceModel) writeSourceRepository(r sourceRepository, kind sourceJobKind, operation func() sourceResult) {
 	s := a.sourceState()
 	if r.Root == "" || s.Done != nil || s.repositoryBusy(r.Root) {
 		return
@@ -54,7 +54,7 @@ func (a *workspaceModel) writeSourceRepository(r sourceRepository, operation fun
 	if !active {
 		s.RefreshPending = true
 	}
-	a.projectSourceJob(s, r.Root, sourceWrite, func() sourceResult {
+	a.projectSourceJob(s, r.Root, kind, func() sourceResult {
 		result := operation()
 		snapshot, err := r.snapshot(sourceHistoryPageSize)
 		if active || err == nil {
@@ -86,6 +86,26 @@ func (a *workspaceModel) sourceAction(id string) {
 		return
 	}
 	if s.Prompt != "" && id != "sc-prompt-confirm" {
+		return
+	}
+	if id == "sc-prompt-confirm" && (s.Prompt == "discard-tab" || s.Prompt == "discard-tabs") {
+		if !s.tabCloseBlocked() {
+			a.confirmSourceOperation()
+			a.sourceChanged()
+		}
+		return
+	}
+	if key, hasKey := strings.CutPrefix(id, "sc-close-tab:"); hasKey || id == "sc-close-tab" {
+		if s.tabCloseBlocked() {
+			return
+		}
+		if !hasKey {
+			key = s.Active
+		}
+		if key != "" {
+			a.closeSourceTab(key, false)
+		}
+		a.sourceChanged()
 		return
 	}
 	if strings.HasPrefix(id, "sc-local-") {
@@ -320,6 +340,8 @@ func (a *workspaceModel) sourceAction(id string) {
 		})
 	case strings.HasPrefix(id, localHistoryOpenPrefix):
 		a.openLocalHistoryDiff(id)
+	case strings.HasPrefix(id, gitHistoryOpenPrefix):
+		a.openGitHistory(id)
 	case strings.HasPrefix(id, "sc-open:"):
 		parts := strings.SplitN(strings.TrimPrefix(id, "sc-open:"), ":", 2)
 		if len(parts) != 2 {
@@ -475,21 +497,6 @@ func (a *workspaceModel) sourceAction(id string) {
 		a.startSourceRepositoryJob(r, sourceRepositoryCommit, func(r sourceRepository) sourceResult {
 			return sourceResult{Err: r.commit(message), Message: "Commit created"}
 		})
-	case id == "sc-close-tab" || strings.HasPrefix(id, "sc-close-tab:"):
-		key := s.Active
-		if id != "sc-close-tab" {
-			key = strings.TrimPrefix(id, "sc-close-tab:")
-		}
-		for _, tab := range s.Tabs {
-			if tab.Key == key && tab.Result != tab.Saved {
-				s.Prompt, s.PromptHash = "discard-tab", key
-				key = ""
-				break
-			}
-		}
-		if key != "" {
-			a.closeSourceTab(key)
-		}
 	case id == "sc-save-merge":
 		if tab := s.activeTab(); tab != nil && tab.Kind == "merge" {
 			if a.sourcePathDirty(tab.Path) {
@@ -589,10 +596,14 @@ func (a *workspaceModel) openSourceDiffPath(name string) {
 	a.sourceChanged()
 }
 
-func (a *workspaceModel) closeSourceTab(key string) {
+func (a *workspaceModel) closeSourceTab(key string, discard bool) {
 	s := a.sourceState()
 	for i, tab := range s.Tabs {
 		if tab.Key == key {
+			if !discard && tab.Result != tab.Saved {
+				s.Prompt, s.PromptHash = "discard-tab", key
+				return
+			}
 			if a.findDiff != nil && a.findDiff.tab == tab {
 				a.clearFindCache()
 			}
@@ -647,7 +658,7 @@ func (a *workspaceModel) confirmSourceOperation() {
 		return
 	}
 	if op == "discard-tab" {
-		a.closeSourceTab(hash)
+		a.closeSourceTab(hash, true)
 		return
 	}
 	if op == "discard-file" || op == "discard-folder" || op == "discard-all" {
@@ -688,6 +699,7 @@ func (a *workspaceModel) confirmSourceOperation() {
 		s.Notice = a.tr("请先保存编辑器中的项目修改，再执行 Git 工作区操作。")
 		return
 	}
+	kind := sourceWrite
 	var args []string
 	var mergeBranch sourceBranch
 	switch op {
@@ -717,7 +729,7 @@ func (a *workspaceModel) confirmSourceOperation() {
 	case "pull":
 		args = []string{"pull", "--no-rebase", "--no-edit"}
 	case "push":
-		args = []string{"push"}
+		kind = sourcePush
 	case "abort":
 		args = []string{"merge", "--abort"}
 		if s.Snapshot.Rebasing {
@@ -726,7 +738,7 @@ func (a *workspaceModel) confirmSourceOperation() {
 	default:
 		return
 	}
-	a.writeSourceRepository(r, func() sourceResult {
+	a.writeSourceRepository(r, kind, func() sourceResult {
 		var err error
 		switch op {
 		case "push":
@@ -780,7 +792,7 @@ func (a *workspaceModel) renderSourceControl(b *sourceVNodeView) {
 		Syncing:           s.repositoryJobs[s.Snapshot.Repository.Root].Name == sourceRepositorySync,
 		RepositoryError:   s.RepositoryError,
 		Repositories:      a.sourceRepositoryKey(),
-		ChangesWidthStyle: a.sourceChangesWidthStyle, Resizing: a.resize.target == pencodeResizeSourceChanges,
+		ChangesWidthStyle: a.sourceChangesWidthStyle, HistoryWidthStyle: s.HistoryWidthStyle, Resizing: a.resize.target,
 		Rebasing: s.Snapshot.Rebasing, GraphRefreshing: s.refreshButton == "sc-refresh",
 	}
 	if b.used != 0 && s.panelKey == key {
@@ -795,6 +807,9 @@ func (a *workspaceModel) renderSourceControl(b *sourceVNodeView) {
 	}
 	b.open("div", "columns", "class", "sc-body")
 	a.renderLocalHistory(b)
+	if s.history.expanded {
+		b.resizeSeparator("sc-local-resize", "sc-local-history", a.tr("拖动调整侧栏宽度"), key.Resizing == pencodeResizeFileHistory)
+	}
 	b.open("div", "body", "id", "sc-body", "class", "sc-body")
 	a.renderSourceRepositories(b, key.Repositories)
 	if s.RepositoryError != "" {
@@ -877,11 +892,7 @@ func (a *workspaceModel) renderSourceControl(b *sourceVNodeView) {
 	}
 	b.close()
 	b.close()
-	resizeClass := "pencode-sidebar-resize"
-	if key.Resizing {
-		resizeClass += " resizing"
-	}
-	b.text("div", "changes-resize", "", "id", "sc-changes-resize", "class", resizeClass, "role", "separator", "aria-orientation", "vertical", "aria-label", a.tr("拖动调整改动列表宽度"), "aria-controls", "sc-changes")
+	b.resizeSeparator("sc-changes-resize", "sc-changes", a.tr("拖动调整改动列表宽度"), key.Resizing == pencodeResizeSourceChanges)
 	b.open("section", "history", "id", "sc-history", "class", "sc-history", "aria-label", "Source Control Graph")
 	a.renderSourceGraphHeader(b)
 	b.open("div", "graph", "id", "sc-graph", "class", "sc-graph")

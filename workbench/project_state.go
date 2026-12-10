@@ -23,6 +23,7 @@ type pencodeProjectState struct {
 	PanelHeight                 string            `json:"panelHeight,omitempty"`
 	SourceChangesWidth          string            `json:"sourceChangesWidth,omitempty"`
 	SourceRepositoriesWidth     string            `json:"sourceRepositoriesWidth,omitempty"`
+	SourceHistoryWidth          string            `json:"sourceHistoryWidth,omitempty"`
 	OutputSource                string            `json:"outputSource,omitempty"`
 	OutputFilter                string            `json:"outputFilter,omitempty"`
 	Tabs                        []pencodeTabState `json:"tabs,omitempty"`
@@ -93,6 +94,7 @@ func (m *workspaceModel) captureProjectState(p *pencodeProject) pencodeProjectSt
 		SidebarHidden: p.sidebarCollapsed, SidebarWidth: layout.sidebarWidth, PanelHeight: layout.panelHeight,
 		SourceChangesWidth: layout.changesWidth, Panel: layout.panel, OutputFilter: layout.filter,
 		SourceRepositoriesWidth: p.sourceControl.RepositoriesWidthStyle, SourceRepositoriesCollapsed: p.sourceControl.RepositoriesCollapsed,
+		SourceHistoryWidth: p.sourceControl.HistoryWidthStyle,
 	}
 	if layout.source != nil {
 		state.OutputSource = layout.source.Name
@@ -160,6 +162,7 @@ func (m *workspaceModel) applyProjectState(p *pencodeProject, state *pencodeProj
 	p.sourceControl.Snapshot.Repository = sourceRepository{Root: state.Repository, Backend: m.backend}
 	p.sourceControl.FollowPath = state.ActivePath
 	p.sourceControl.RepositoriesWidthStyle = state.SourceRepositoriesWidth
+	p.sourceControl.HistoryWidthStyle = state.SourceHistoryWidth
 	p.sourceControl.RepositoriesCollapsed = state.SourceRepositoriesCollapsed
 	p.sidebarCollapsed = !p.Loose && state.SidebarHidden
 	m.sidebarWidthStyle = state.SidebarWidth

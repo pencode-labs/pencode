@@ -101,6 +101,7 @@ func (m *workspaceModel) updateFoldPointer(world *module.Content, state *input.S
 		return
 	}
 	b, ok := node.Bounds()
+	b.Width -= float32(m.gitAnnotationWidth())
 	text := world.Ref[scene.Text2D](m.editor.text)
 	if !ok || text == nil || text.Text() != file.snapshot() || text.LineHeight <= 0 {
 		return

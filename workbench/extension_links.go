@@ -22,9 +22,7 @@ func extensionOwnsClick(bindings []peb.EditorBinding, ref string) bool {
 	return false
 }
 
-// Host-owned anchors keep navigation out of the extension event queue. Their
-// lookup table is rebuilt only when a view changes, including region patches.
-func (s *pencodeExtensionSurface) openLink(href string) {
+func parseExtensionLink(href string) *url.URL {
 	u, err := url.Parse(href)
 	if err != nil {
 		if colon := strings.LastIndexByte(href, ':'); colon >= 0 {
@@ -34,7 +32,7 @@ func (s *pencodeExtensionSurface) openLink(href string) {
 		}
 	}
 	if err != nil {
-		return
+		return nil
 	}
 	if u.Opaque != "" {
 		if _, err := strconv.Atoi(strings.ReplaceAll(u.Opaque, ":", "")); err == nil {
@@ -43,6 +41,16 @@ func (s *pencodeExtensionSurface) openLink(href string) {
 	}
 	if u.Scheme == "" && u.Host != "" {
 		u.Scheme = "https"
+	}
+	return u
+}
+
+// Host-owned anchors keep navigation out of the extension event queue. Their
+// lookup table is rebuilt only when a view changes, including region patches.
+func (s *pencodeExtensionSurface) openLink(href string) {
+	u := parseExtensionLink(href)
+	if u == nil {
+		return
 	}
 	scheme := strings.ToLower(u.Scheme)
 	switch scheme {
@@ -62,30 +70,41 @@ func (s *pencodeExtensionSurface) openLink(href string) {
 		name, line := extensionLinkLocation(u)
 		if scheme == "pencode-diff" {
 			name = path.Clean(u.Path)
-			if len(name) > 1 && filepath.VolumeName(filepath.FromSlash(name[1:])) != "" {
-				name = name[1:]
-			}
+		}
+		if len(name) > 1 && name[0] == '/' && filepath.VolumeName(filepath.FromSlash(name[1:])) != "" {
+			name = name[1:]
 		}
 		root := s.invocation.context.ProjectPath
 		if root == "" {
 			root = s.model.projectPath
 		}
 		if !path.IsAbs(name) && !filepath.IsAbs(filepath.FromSlash(name)) {
-			name = path.Join(root, name)
+			name = path.Join(filepath.ToSlash(root), name)
 		}
 		name = path.Clean(name)
+		key := name
 		var project *pencodeProject
 		for _, candidate := range s.model.projects {
-			if (name == candidate.Path || strings.HasPrefix(name, strings.TrimSuffix(candidate.Path, "/")+"/")) && (project == nil || len(candidate.Path) > len(project.Path)) {
-				project = candidate
+			if project != nil && len(candidate.Path) <= len(project.Path) {
+				continue
+			}
+			root := filepath.ToSlash(candidate.Path)
+			if relative, inside := strings.CutPrefix(name, strings.TrimSuffix(root, "/")+"/"); inside || name == root {
+				project, key = candidate, relative
 			}
 		}
+		reveal := project != nil
 		if project == nil {
-			s.model.setActiveStatus("链接不在已打开的项目中：" + name)
-			return
+			project = s.project
+			if project == nil {
+				project = s.model.activeProjectState()
+			}
+			if scheme == "pencode-diff" || project == nil || !filepath.IsAbs(filepath.FromSlash(name)) {
+				s.model.setActiveStatus("链接不在已打开的项目中：" + name)
+				return
+			}
 		}
-		relative := strings.TrimPrefix(name, strings.TrimSuffix(project.Path, "/")+"/")
-		if !s.model.canOpenFile(relative) {
+		if !s.model.canOpenFile(key) {
 			return
 		}
 		s.model.activateProject(project)
@@ -93,7 +112,7 @@ func (s *pencodeExtensionSurface) openLink(href string) {
 			s.model.sourceAction("sc-diff:" + url.PathEscape(name))
 			return
 		}
-		if err := s.model.requestFileOpen(project, relative, false, true, &fileNavigation{line: max(1, line)}); err != nil {
+		if err := s.model.requestFileOpen(project, key, false, reveal, &fileNavigation{line: max(1, line)}); err != nil {
 			s.model.setProjectStatus(project, err.Error())
 		}
 		s.model.syncActiveProjectFields()

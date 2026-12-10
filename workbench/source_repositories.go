@@ -428,11 +428,7 @@ func (m *workspaceModel) renderSourceRepositories(panel *sourceVNodeView, key so
 		b.close()
 		b.close()
 		if !key.Collapsed {
-			resizeClass := "pencode-sidebar-resize"
-			if key.Resizing {
-				resizeClass += " resizing"
-			}
-			b.text("div", "resize", "", "id", "sc-repositories-resize", "class", resizeClass, "role", "separator", "aria-orientation", "vertical", "aria-label", "Resize Git Repositories", "aria-controls", "sc-repositories")
+			b.resizeSeparator("sc-repositories-resize", "sc-repositories", "Resize Git Repositories", key.Resizing)
 		}
 	}
 	panel.append(b.nodes())

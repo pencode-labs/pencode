@@ -1,14 +1,15 @@
 package workbench
 
 import (
-	"github.com/onix-engine/onix/input"
-	"github.com/onix-engine/onix/scene"
-	engineui "github.com/onix-engine/onix/ui"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/onix-engine/onix/input"
+	"github.com/onix-engine/onix/scene"
+	engineui "github.com/onix-engine/onix/ui"
 	"github.com/pencode-labs/pencode/protocol"
 )
 
@@ -94,19 +95,27 @@ func TestPagedEditorRendersOnlyLoadedPageAndLoadsAtScrollEdge(t *testing.T) {
 	m.app.GetViewport = func() (int, int) { return 1440, 900 }
 	app.World.InsertResource(scene.ViewportSize{Width: 1440, Height: 900, ScaleFactor: 1})
 	p := m.activeProjectState()
-	resourceTestWrite(t, p, "large.txt", strings.Repeat("row of text\n", protocol.TextPagingThreshold/12+1000))
+	p.stopWatch()
+	original := strings.Repeat("row of text\n", protocol.TextPagingThreshold/12+1000)
+	resourceTestWrite(t, p, "large.txt", original)
 	openProjectFileAndWait(t, m, p, "large.txt")
 	markPencodeRootDirtyByModel(m.fontResources, m)
 	languageInteractionStep(t, app)
 	f := m.activeFile()
 	world := m.fontResources
-	editorContextBounds(t, m, "editor-page")
+	if _, ok := world.HTMLNode(m.surface, "editor-page"); ok {
+		t.Fatal("unexpected paging toolbar")
+	}
 	value := world.Ref[scene.Text2D](m.editor.text)
 	if !f.page.Paged || value.Text().Len() > protocol.TextPageSize || f.page.Offset != 0 || f.pageLoading {
 		t.Fatal("rendering loaded the rest of the file")
 	}
 	state, _ := app.World.GetResource[*input.State]()
 	bounds := editorContextBounds(t, m, "editor")
+	gutterBounds := editorContextBounds(t, m, "editor-gutter")
+	if gutterBounds.Width <= 74 || bounds.X != gutterBounds.X+gutterBounds.Width {
+		t.Fatalf("paged gutter and editor are misaligned: gutter = %+v, editor = %+v", gutterBounds, bounds)
+	}
 	state.Enqueue(input.Event{Kind: input.EventMouseMove, X: float64(bounds.X + bounds.Width/2), Y: float64(bounds.Y + bounds.Height/2)})
 	languageInteractionStep(t, app)
 	area := world.Mut[engineui.Textarea](m.editor.control)
@@ -125,6 +134,11 @@ func TestPagedEditorRendersOnlyLoadedPageAndLoadsAtScrollEdge(t *testing.T) {
 	if f.page.Offset == 0 || world.Ref[scene.Text2D](m.editor.text).Text().Len() > protocol.TextPageSize {
 		t.Fatal("next page did not replace the rendered window")
 	}
+	firstLine := strings.Count(original[:f.page.Offset], "\n") + 1
+	gutter := world.Ref[scene.Text2D](m.editor.numbers)
+	if line, _, _ := strings.Cut(gutter.Value, "\n"); line != fmt.Sprint(firstLine) || m.editor.caretInfo != fmt.Sprintf("Ln %d, Col 1", firstLine) {
+		t.Fatalf("gutter = %q, status = %q, want line %d", line, m.editor.caretInfo, firstLine)
+	}
 	// Scrolling within a loaded page does not allocate or queue more reads.
 	area = world.Mut[engineui.Textarea](m.editor.control)
 	area.ScrollY = 100
@@ -136,14 +150,38 @@ func TestPagedEditorRendersOnlyLoadedPageAndLoadsAtScrollEdge(t *testing.T) {
 	if f.pageLoading {
 		t.Fatal("scrolling inside the page loaded another window")
 	}
-	m.selectProjectTab(p, "main.go")
+	nextOffset := f.page.Offset
+	area.RestoreScroll(0, 0)
+	languageInteractionStep(t, app)
+	state.Enqueue(input.Event{Kind: input.EventMouseWheel, WheelY: 1})
+	languageInteractionStep(t, app)
+	if err := awaitFileIO(t, m); err != nil {
+		t.Fatal(err)
+	}
+	if f.page.Offset == nextOffset || f.pageEnd() != nextOffset {
+		t.Fatalf("previous page %d:%d does not end at %d", f.page.Offset, f.pageEnd(), nextOffset)
+	}
 	markPencodeRootDirtyByModel(world, m)
 	languageInteractionStep(t, app)
-	node, ok := world.HTMLNode(m.surface, "editor-page")
-	if !ok {
-		t.Fatal("missing pager")
+	jump := func(key input.KeyCode) {
+		t.Helper()
+		state.Enqueue(input.Event{Kind: input.EventKeyDown, Key: input.KeyLeftControl})
+		state.Enqueue(input.Event{Kind: input.EventKeyDown, Key: key})
+		languageInteractionStep(t, app)
+		state.Enqueue(input.Event{Kind: input.EventKeyUp, Key: key})
+		state.Enqueue(input.Event{Kind: input.EventKeyUp, Key: input.KeyLeftControl})
+		if err := awaitFileIO(t, m); err != nil {
+			t.Fatal(err)
+		}
+		markPencodeRootDirtyByModel(world, m)
+		languageInteractionStep(t, app)
 	}
-	if _, visible := node.Bounds(); visible {
-		t.Fatal("pager visible for ordinary document")
+	jump(input.KeyEnd)
+	if f.pageEnd() != uint64(len(original)) || m.editor.caretInfo != fmt.Sprintf("Ln %d, Col 1", strings.Count(original, "\n")+1) {
+		t.Fatalf("end shortcut landed at byte %d, %s", f.pageEnd(), m.editor.caretInfo)
+	}
+	jump(input.KeyHome)
+	if f.page.Offset != 0 || m.editor.caretInfo != "Ln 1, Col 1" {
+		t.Fatalf("home shortcut landed at byte %d, %s", f.page.Offset, m.editor.caretInfo)
 	}
 }

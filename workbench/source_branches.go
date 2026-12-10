@@ -172,7 +172,7 @@ func (m *workspaceModel) switchSourceBranch(picker sourceBranchPicker, branch so
 	}
 	r := s.Snapshot.Repository
 	r.Root = picker.Root
-	m.writeSourceRepository(r, func() sourceResult {
+	m.writeSourceRepository(r, sourceWrite, func() sourceResult {
 		err := r.switchBranch(branch, picker.Branches)
 		return sourceResult{Err: err, Message: "Branch switched", Reload: err == nil}
 	})

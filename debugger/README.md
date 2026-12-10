@@ -44,6 +44,17 @@ Open **Settings → Debuggers (DAP)** on the launcher or in the workspace.
 | C, C++, Objective-C, Objective-C++, Rust, Zig, Swift | LLDB DAP | Put `lldb-dap` on PATH or set its executable path in Settings. For Swift, use the adapter from the matching Swift toolchain. |
 
 Expand the adapter row to set its executable path. The PHP adapter path points to `phpDebug.js`.
+Pencode reads `.pencode/dap/<adapter ID>.json` in the project root when a debug
+session starts. For example, put `{"launch":{"justMyCode":false}}` in
+`.pencode/dap/debugpy.json`. The filename uses the case of the launcher's
+`adapter` field, as in `.pencode/dap/Delve.json`.
+
+`launch` and `attach` supply defaults for the corresponding requests. The selected
+launcher's `configuration` overrides matching keys. Nested objects merge, and
+arrays and scalars replace the defaults. The same placeholders work in both files.
+Top-level `args` supplies adapter process arguments when a local launcher uses
+the default command and omits its own `args`. Set TCP endpoints in the launcher.
+
 A project launcher's explicit `command` takes priority, followed by the path in
 Settings, then the managed copy. With none configured, Pencode uses the
 registered extension launcher or detects the adapter on the workspace host.

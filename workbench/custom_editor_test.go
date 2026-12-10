@@ -32,7 +32,7 @@ func TestPencodeCustomEditorProcess(t *testing.T) {
 	if !slices.Contains(os.Args, "pencode-editor-fixture") {
 		return
 	}
-	err := peb.ServeEditors(os.Stdin, os.Stdout, peb.Contributions{Actions: []peb.Action{{ID: "source", Text: "Custom source", Location: peb.OpenWith, Default: true, Selectors: []peb.DocumentSelector{{Match: peb.FileSuffix, Pattern: ".go"}}}}}, func(message peb.EditorMessage) (peb.EditorReply, error) {
+	handle := func(message peb.EditorMessage) (peb.EditorReply, error) {
 		if markup, ok := strings.CutPrefix(message.Content, "// editor fixture HTML\n"); ok {
 			return peb.EditorReply{View: &peb.EditorView{HTML: markup}}, nil
 		}
@@ -47,6 +47,11 @@ func TestPencodeCustomEditorProcess(t *testing.T) {
 			return peb.EditorReply{Content: &message.Event.Value}, nil
 		}
 		return peb.EditorReply{View: &peb.EditorView{HTML: `<img id="pencode-extension-preview" src="resources/preview.svg" alt="Preview"><textarea id="pencode-extension-source" data-ref="source" aria-label="Custom source">` + html.EscapeString(message.Content) + `</textarea>`, CSS: `textarea { width: 100%; min-height: 300px; color: red; }`, Events: []peb.EditorBinding{{Ref: "source", Kind: "input"}}}}, nil
+	}
+	err := peb.ServeExtension(os.Stdin, os.Stdout, peb.Contributions{Actions: []peb.Action{{ID: "source", Text: "Custom source", Location: peb.OpenWith, Default: true, Selectors: []peb.DocumentSelector{{Match: peb.FileSuffix, Pattern: ".go"}}}}}, peb.Handlers{
+		NewEditor: func(context.Context) func(peb.EditorMessage) (peb.EditorReply, error) {
+			return handle
+		},
 	})
 	if err != nil {
 		os.Exit(1)

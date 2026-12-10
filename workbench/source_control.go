@@ -91,7 +91,7 @@ type sourceDiffBlock struct {
 type sourceTab struct {
 	comparison                *sourceComparison
 	languageFiles             [2]*openFile
-	PreviousPath              string
+	Root, PreviousPath        string
 	Key, Path, Revision, Kind string
 	// Disk is the file read when opening; saving refuses to overwrite external edits.
 	Disk                           string

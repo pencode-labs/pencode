@@ -51,6 +51,7 @@ type pencodeApplication struct {
 	plan                        *project.ProjectPlan
 	recorder                    *profiling.Recorder
 	remoteListeners             *remotelisten.Controller
+	recentProjects              *workbench.RecentProjects
 	windows                     []*pencodeEditorWindow
 	pending                     []pencodeWindowRequest
 	updateStage                 string
@@ -192,7 +193,7 @@ func (a *pencodeApplication) open(request pencodeWindowRequest) (others []string
 		_ = conn.Close()
 		return nil, err
 	}
-	session, app := workbench.NewSession(backend), onix.NewApp()
+	session, app := workbench.NewSession(backend, a.recentProjects), onix.NewApp()
 	defer func() {
 		if err != nil {
 			app.Destroy()

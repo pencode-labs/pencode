@@ -37,6 +37,45 @@ func TestBuiltinGoplsDiscoveryAndHighlight(t *testing.T) {
 	t.Fatalf("no semantic tokens from built-in gopls: %s", m.status)
 }
 
+func TestBuiltinBufFormatsProtobuf(t *testing.T) {
+	if _, err := exec.LookPath("buf"); err != nil {
+		t.Skip("buf unavailable")
+	}
+	m, project, goFile := languageTestModel(t)
+	defer m.closeLanguageServers()
+	const name = "greeting.proto"
+	const source = "syntax = \"proto3\";\npackage example.v1;\nmessage Greeting{string text=1;}\n"
+	if err := os.WriteFile(filepath.Join(project.Path, name), []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	delete(project.Files, goFile.Path)
+	file := &openFile{Path: name, Name: name, contentSnapshot: snapshotText(source)}
+	file.savedContent = file.snapshot()
+	project.Files[name] = file
+	project.ActivePath, project.Tabs = name, []string{name}
+	m.syncActiveProjectFields()
+
+	requested := false
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
+		m.pollBuiltinTools()
+		m.pollLanguageServers(nil)
+		if strings.Contains(file.content(), "  string text = 1;") {
+			return
+		}
+		if doc := m.languages.documents[file]; !requested && doc != nil && len(doc.servers) == 1 {
+			for session := range doc.servers {
+				if session.server.LocalID != "buf" || session.server.DocumentLanguage(name) != "proto" {
+					t.Fatal("unexpected Protobuf language server", session.server)
+				}
+			}
+			m.runLanguageAction(nil, "textDocument/formatting", false)
+			requested = true
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatalf("Buf did not format %s: %s %s", name, m.status, m.languages.panel.body)
+}
+
 func TestBuiltinClangdSharesSession(t *testing.T) {
 	m, project, goFile := languageTestModel(t)
 	defer m.closeLanguageServers()

@@ -26,7 +26,7 @@ func settleExternalPaths(t *testing.T, s *Session, m *workspaceModel) {
 func externalTestSession(t *testing.T) (*Session, *workspaceModel) {
 	t.Helper()
 	backend := newPencodeBackend(t)
-	s := newSession(backend, "", "")
+	s := newSession(backend, "", "", nil)
 	m := &workspaceModel{backend: backend, session: s, activeProjectIndex: -1}
 	t.Cleanup(func() {
 		m.stopFileIO()
@@ -66,7 +66,7 @@ func TestExternalPathsMultipleFilesAndDirectories(t *testing.T) {
 
 func TestExternalFilesDoNotRememberParentProjects(t *testing.T) {
 	s, m := externalTestSession(t)
-	s.recentProjects = loadPencodeRecentProjects(t.TempDir())
+	s.recentProjects = LoadRecentProjects(t.TempDir())
 	root, other := t.TempDir(), t.TempDir()
 	resourceTestWrite(t, &pencodeProject{Path: root}, "file.txt", "text")
 	resourceTestWrite(t, &pencodeProject{Path: other}, "other.txt", "other")
@@ -76,7 +76,7 @@ func TestExternalFilesDoNotRememberParentProjects(t *testing.T) {
 		t.Fatal("opening files remembered their parent directories as projects")
 	}
 	m.discardProject(m.activeProjectState())
-	if h := loadPencodeRecentProjects(filepath.Dir(s.recentProjects.file)); h.count != 0 {
+	if h := LoadRecentProjects(filepath.Dir(s.recentProjects.file)); h.count != 0 {
 		t.Fatal("a closed file's parent directory reappeared after reloading history")
 	}
 	// Explicitly opening the same directory must still record the project.
@@ -90,7 +90,7 @@ func TestExternalFilesDoNotRememberParentProjects(t *testing.T) {
 	for len(m.projects) != 0 {
 		m.discardProject(m.projects[len(m.projects)-1])
 	}
-	h := loadPencodeRecentProjects(filepath.Dir(s.recentProjects.file))
+	h := LoadRecentProjects(filepath.Dir(s.recentProjects.file))
 	if h.count != 2 || h.entries[0].Path != other || h.entries[1].Path != root {
 		t.Fatal("file opens changed persisted project history or explicit folder opens were lost")
 	}

@@ -12,7 +12,7 @@ server 负责扩展目录、安装、注册探测和进程；GUI 通过 CS 连�
 
 宿主为既有 action/editor 调用提供虚拟 stdio 流，在服务端添加和去除 session ID。每个会话输出队列最多约 8 MiB，溢出仅关闭该会话；stderr 共享保留最近 64 KiB，各会话独立读取。扩展崩溃会断开所有视图，包括空闲视图，下一次打开会话可重启扩展。
 
-`Handlers.Editor` / TS `editor` 适合无状态处理函数。有缓存、选择或分页状态的编辑器使用 `Handlers.NewEditor(ctx)` / TS `newEditor(signal)`，每个文档视图创建一次处理函数，同一路径在不同视图中也互相隔离。关闭视图会取消传入的 context/signal，可据此停止后台任务。项目内的 settings、action、UI 和 lifecycle 回调串行执行；配置快照应来自该窗口的一致配置。
+编辑器使用 `Handlers.NewEditor(ctx)` 或 TypeScript 的 `newEditor(signal)`，为每个文档视图提供处理函数。同一路径在不同视图中的状态互相隔离。关闭视图会取消传入的 context 或 signal，可据此停止后台任务。项目内的 settings、action、UI 和 lifecycle 回调串行执行，配置快照应来自该窗口的一致配置。
 
 ```go
 peb.Handlers{
@@ -292,7 +292,7 @@ func main() {
 
 ## 自定义文件编辑工具
 
-使用 `peb.ServeEditors(stdin, stdout, contributions, handler)`，在 `Contributions.Actions` 注册类型为 `OpenWith` 的 action：
+使用 `peb.ServeExtension(stdin, stdout, contributions, handlers)` 并设置 `Handlers.NewEditor`。在 `Contributions.Actions` 注册类型为 `OpenWith` 的 action。
 
 ```go
 peb.Action{
@@ -359,7 +359,7 @@ err := peb.Serve(os.Stdin, os.Stdout, peb.Contributions{
 })
 ```
 
-selector 使用与编辑工具相同的 `FileName` / `FileSuffix` 规则，不区分目录，同一服务的文件使用声明的 `LanguageID`。`Command` 不通过 shell 执行；带路径分隔符的相对路径基于扩展目录，服务工作目录和 `rootUri` 为项目根目录。`InitializationOptions` 原样传给 initialize；`Configuration` 用于 `workspace/configuration` 的按 section 查询和初始 `workspace/didChangeConfiguration` 通知。所有 JSON 文件仍放在扩展的 `resources/` 中；也可以像示例一样在程序内生成选项。
+selector 使用与编辑工具相同的 `FileName` / `FileSuffix` 规则，不区分目录，同一服务的文件使用声明的 `LanguageID`。`Command` 不通过 shell 执行。带路径分隔符的相对路径基于扩展目录，服务以项目根目录为工作目录，并将其作为 `workspaceFolders` 的工作区目录。`InitializationOptions` 原样传给 initialize。`Configuration` 用于 `workspace/configuration` 的按 section 查询和初始 `workspace/didChangeConfiguration` 通知。可以将 JSON 文件放在扩展的 `resources/` 中，也可以在程序内生成选项。
 
 内置语言服务器及扩展的安装和操作见 [Pencode LSP 开发文档](../lsp/README.md)。
 

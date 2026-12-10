@@ -23,7 +23,7 @@ func runBrowser() error {
 	if err != nil {
 		return err
 	}
-	session := workbench.NewSession(nil)
+	session := workbench.NewSession(nil, nil)
 	defer session.Close()
 	if err := session.LoadBrowserFont(); err != nil {
 		return err

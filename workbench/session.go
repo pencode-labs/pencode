@@ -32,7 +32,7 @@ type Session struct {
 	views             map[*Mod]struct{}
 	market            *pencodeMarketplace
 	backend           *client.Client
-	recentProjects    *pencodeRecentProjects
+	recentProjects    *RecentProjects
 	fonts             map[string]pencodeFont
 	settingsWriters   map[*client.Client]*pencodeSettingsWriter
 	window            *pencodeWindow
@@ -51,9 +51,9 @@ func (s *Session) SetRemoteListeners(listeners *remotelisten.Controller) {
 	s.remoteListeners = listeners
 }
 
-func NewSession(backend *client.Client) *Session {
+func NewSession(backend *client.Client, recentProjects *RecentProjects) *Session {
 	if runtime.GOOS == "js" {
-		session := newSession(backend, "", ".")
+		session := newSession(backend, "", ".", recentProjects)
 		session.market.cacheDirectory = "."
 		return session
 	}
@@ -65,11 +65,14 @@ func NewSession(backend *client.Client) *Session {
 	if configDirectory != "" {
 		configDirectory = filepath.Join(configDirectory, "pencode")
 	}
-	return newSession(backend, cacheDirectory, configDirectory)
+	return newSession(backend, cacheDirectory, configDirectory, recentProjects)
 }
 
-func newSession(backend *client.Client, cacheDirectory, configDirectory string) *Session {
-	return &Session{backend: backend, localBackend: backend, views: make(map[*Mod]struct{}), fonts: make(map[string]pencodeFont), market: &pencodeMarketplace{cacheDirectory: cacheDirectory}, quickHistory: loadPencodeQuickHistory(cacheDirectory), recentProjects: loadPencodeRecentProjects(configDirectory), stateDirectory: configDirectory}
+func newSession(backend *client.Client, cacheDirectory, configDirectory string, recentProjects *RecentProjects) *Session {
+	if recentProjects == nil {
+		recentProjects = LoadRecentProjects(configDirectory)
+	}
+	return &Session{backend: backend, localBackend: backend, views: make(map[*Mod]struct{}), fonts: make(map[string]pencodeFont), market: &pencodeMarketplace{cacheDirectory: cacheDirectory}, quickHistory: loadPencodeQuickHistory(cacheDirectory), recentProjects: recentProjects, stateDirectory: configDirectory}
 }
 
 func (s *Session) Close() {
@@ -146,7 +149,7 @@ func (s *Session) LayoutSystem() ecs.SystemConfig {
 					}
 				}
 			}
-			changed := s.syncLayout(state)
+			changed := s.syncLayout(state, engineui.CaretVisible(context.World))
 			if s.active != nil && s.active.model.syncImagePreview(s.active.model.fontResources) {
 				if err := s.active.model.fontResources.SyncHTML(); err != nil {
 					return err
@@ -154,8 +157,8 @@ func (s *Session) LayoutSystem() ecs.SystemConfig {
 				changed = true
 			}
 			if changed {
-				// Extension scroll restoration and inline text changes run after
-				// layout. Update native controls before this frame reaches paint.
+				// Scroll restoration and selection changes can run after layout.
+				// Update native controls before this frame reaches paint.
 				if err := engineui.SyncAfterLayout(context.World); err != nil {
 					return err
 				}
@@ -183,7 +186,7 @@ func (s *Session) LayoutSystem() ecs.SystemConfig {
 	}
 }
 
-func (s *Session) syncLayout(state *input.State) (scrollChanged bool) {
+func (s *Session) syncLayout(state *input.State, caretVisible bool) (scrollChanged bool) {
 	if s.active == nil {
 		return
 	}
@@ -203,7 +206,7 @@ func (s *Session) syncLayout(state *input.State) (scrollChanged bool) {
 	if model.syncSourceChangesScroll(model.fontResources) {
 		model.refreshRegion(model.fontResources, pencodeRefreshSourcePanel)
 	}
-	model.bindTerminal(model.fontResources)
+	model.bindTerminal(model.fontResources, caretVisible)
 	scrollChanged = model.syncTerminalSelection(model.fontResources) || scrollChanged
 	model.focusPorts(model.fontResources)
 	model.syncTabScroll(model.fontResources)
@@ -226,15 +229,23 @@ func (s *Session) syncLayout(state *input.State) (scrollChanged bool) {
 	if doc := model.customDocuments[model.activeFile()]; doc != nil {
 		scrollChanged = doc.draft.restoreFocused(model.fontResources) || scrollChanged
 	}
+	customScrollChanged := model.restoreCustomTabScroll(model.fontResources)
 	scrollChanged = model.syncExtensionUI(model.fontResources) || scrollChanged
 	scrollChanged = model.actions.ui.selection.sync(model.fontResources, model) || scrollChanged
 	scrollChanged = model.syncRenderedFind(model.fontResources) || scrollChanged
 	scrollChanged = model.syncCustomGrid(model.fontResources) || scrollChanged
+	if customScrollChanged {
+		// Paint the restored viewport and its virtual rows in the same frame.
+		if err := model.fontResources.SyncHTML(); err != nil {
+			model.setActiveStatus(err.Error())
+		}
+		scrollChanged = true
+	}
 	model.focusFileContext(model.fontResources)
 	model.focusFindInput(model.fontResources, model.surface)
 	model.focusFolderSearch(model.fontResources)
 	model.constrainFileContext(model.fontResources)
-	model.focusLanguageControls(model.fontResources)
+	scrollChanged = model.focusLanguageControls(model.fontResources, state) || scrollChanged
 	model.restoreEditorFocus(model.fontResources, state)
 	model.editor.syncCaretStatus(model.fontResources, model.surface, model)
 	model.editor.syncGutter(model.fontResources, model.surface, model)

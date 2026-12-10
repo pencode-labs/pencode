@@ -437,13 +437,7 @@ func DecodeFailure(data []byte) (string, error) {
 // Serve registers static resources, then waits for Shutdown. Logs belong on
 // stderr. The host closes the process after registration; no per-file RPC runs.
 func Serve(input io.Reader, output io.Writer, contributions Contributions) error {
-	return ServeEditors(input, output, contributions, nil)
-}
-
-// ServeEditors shares a stateless handler across document views until Shutdown.
-// Stateful editors use Handlers.NewEditor with ServeExtension.
-func ServeEditors(input io.Reader, output io.Writer, contributions Contributions, handle func(EditorMessage) (EditorReply, error)) error {
-	return ServeExtension(input, output, contributions, Handlers{Editor: handle})
+	return ServeExtension(input, output, contributions, Handlers{})
 }
 
 // ServeExtension supports static registration, editors and live actions. Logs
@@ -537,7 +531,7 @@ func registerSession(w *Writer, f Frame, contributions Contributions, handlers H
 		comparisons && hello.Capabilities&ComparisonEditors == 0 ||
 		hasActions && handlers.Action == nil ||
 		handlers.UIEvent != nil && hello.Capabilities&ExtensionUI == 0 ||
-		hasViews && (hello.Capabilities&CustomEditors == 0 || handlers.Editor == nil && handlers.NewEditor == nil) {
+		hasViews && (hello.Capabilities&CustomEditors == 0 || handlers.NewEditor == nil) {
 		data, _ := EncodeFailure(nil, "unsupported extension capabilities")
 		return w.WriteSession(f.Session, Failure, f.ID, data)
 	}
@@ -611,18 +605,12 @@ func (s *extensionSession) dispatch(f Frame) error {
 		}
 		kind, data = SettingsResponse, data[:0]
 	case EditorRequest:
-		if s.handlers.Editor == nil && s.handlers.NewEditor == nil {
-			return ErrProtocol
-		}
 		message, decodeErr := DecodeEditorMessage(f.Payload)
 		if decodeErr != nil {
 			return decodeErr
 		}
-		if s.editor == nil {
-			s.editor = s.handlers.Editor
-			if s.handlers.NewEditor != nil {
-				s.editor = s.handlers.NewEditor(s.ctx)
-			}
+		if s.editor == nil && s.handlers.NewEditor != nil {
+			s.editor = s.handlers.NewEditor(s.ctx)
 		}
 		if s.editor == nil {
 			return ErrProtocol

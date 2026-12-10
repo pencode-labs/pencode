@@ -106,6 +106,7 @@ type pencodeExtensionSurface struct {
 	regions                        []pencodeExtensionRegion
 	bindings                       []peb.EditorBinding
 	scrolls                        []pencodeExtensionScroll
+	tabScrolls                     []pencodeTabScrollOffset
 	icons                          []pencodeExtensionIcon
 	focusTargets                   []pencodeExtensionFocusTarget
 	focus                          []pencodeExtensionFocus
@@ -119,6 +120,7 @@ type pencodeExtensionSurface struct {
 	tabOrder                       uint64
 	x, y                           float32
 	fill                           bool
+	restoreTabScroll               bool
 	needsFocus, visible            bool
 }
 
@@ -329,7 +331,12 @@ func (s *pencodeExtensionSurface) setView(view *peb.EditorView) error {
 	if err != nil {
 		return err
 	}
-	outer, err := extensionMarkup(source, &s.outer, false)
+	var scrollPrefix, controlPrefix string
+	if s.ui.Kind == peb.EditorTab {
+		scrollPrefix = s.prefix + "scroll/"
+		controlPrefix = s.prefix + "control-"
+	}
+	outer, err := extensionMarkup(source, &s.outer, false, scrollPrefix, controlPrefix)
 	if err != nil {
 		return err
 	}
@@ -346,7 +353,11 @@ func (s *pencodeExtensionSurface) setView(view *peb.EditorView) error {
 		if old := previous[part.Ref]; old != nil {
 			prior = &old.pencodeExtensionMarkup
 		}
-		content, err := extensionMarkup(part.HTML, prior, len(part.HTML) < len(view.HTML)/2)
+		var regionScrollPrefix string
+		if scrollPrefix != "" {
+			regionScrollPrefix = scrollPrefix + "region/" + part.Ref + "/"
+		}
+		content, err := extensionMarkup(part.HTML, prior, len(part.HTML) < len(view.HTML)/2, regionScrollPrefix, controlPrefix)
 		if err != nil {
 			return err
 		}
@@ -796,6 +807,15 @@ func (s *pencodeExtensionSurface) saveScrollPositions() {
 	if s.model == nil || s.model.fontResources == nil {
 		return
 	}
+	if s.ui.Kind == peb.EditorTab && !s.restoreTabScroll {
+		world, surface := s.model.fontResources, s.model.surface
+		clear(s.tabScrolls)
+		s.tabScrolls = appendTabScrollOffsets(world, surface, s.tabScrolls[:0], s.outer.scrollIDs)
+		for i := range s.regions {
+			s.tabScrolls = appendTabScrollOffsets(world, surface, s.tabScrolls, s.regions[i].scrollIDs)
+		}
+		s.restoreTabScroll = len(s.tabScrolls) > 0
+	}
 	selection := &s.model.actions.ui.selection
 	for i := range s.scrolls {
 		state := &s.scrolls[i]
@@ -811,9 +831,9 @@ func (s *pencodeExtensionSurface) saveScrollPositions() {
 		if !ok {
 			continue
 		}
-		state.position = [2]float32{scroll.Position.X(), scroll.Position.Y()}
+		state.position = scroll.Position
 		state.restore = true
-		state.end = state.follow && scroll.ContentSize.Y()-scroll.ViewportSize.Y()+scroll.Position.Y() < 24
+		state.end = state.follow && scroll.Position.Y() == min(0, scroll.ViewportSize.Y()-scroll.ContentSize.Y())
 		if selection.surface == s && selection.region == state.id && (selection.dragging || selection.anchor != selection.caret) {
 			state.end = false
 		}
@@ -1248,28 +1268,20 @@ func (model *workspaceModel) syncExtensionUI(world *module.Content) (scrollChang
 				return
 			}
 		}
+		if s.restoreTabScroll {
+			scrollChanged = restoreTabScrollOffsets(world, model.surface, s.tabScrolls) || scrollChanged
+			s.restoreTabScroll = false
+		}
 		for i := range s.scrolls {
 			state := &s.scrolls[i]
 			if !state.restore && !state.end {
 				continue
 			}
-			if node, ok := world.HTMLNode(model.surface, state.id); ok {
-				if area, ok := node.ScrollContainer(); ok {
-					if scroll := world.Mut[scene.UIScroll](area); scroll != nil {
-						previous := scroll.Position
-						for axis := range 2 {
-							scroll.Position[axis] = max(-max(0, scroll.ContentSize[axis]-scroll.ViewportSize[axis]), min(0, state.position[axis]))
-							scroll.Momentum[axis] = 0
-						}
-						if state.end {
-							scroll.Position[1] = -max(0, scroll.ContentSize.Y()-scroll.ViewportSize.Y())
-						}
-						scrollChanged = scrollChanged || scroll.Position != previous
-						state.restore, state.end = false, false
-						if model.app != nil {
-							model.app.RequestRender()
-						}
-					}
+			if scroll := world.Mut[scene.UIScroll](tabScrollArea(world, model.surface, state.id)); scroll != nil {
+				scrollChanged = restoreTabScroll(scroll, state.position, state.end) || scrollChanged
+				state.restore, state.end = false, false
+				if model.app != nil {
+					model.app.RequestRender()
 				}
 			}
 		}

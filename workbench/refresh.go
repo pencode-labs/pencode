@@ -17,6 +17,7 @@ const (
 	pencodeRefreshSourcePanel
 	pencodeRefreshSave
 	pencodeRefreshGit
+	pencodeRefreshFolderSearch
 )
 
 func (m *workspaceModel) refreshRegion(world *module.Content, region pencodeRefresh) {
@@ -40,7 +41,7 @@ func (m *workspaceModel) patchWorkbench(c module.ContentRenderContext[appProps, 
 			return false
 		}
 		renderPencodeHighlight(m)
-		m.renderFilePage(view)
+		m.renderTextEditorPageState(view)
 		if regions&pencodeRefreshSelection != 0 {
 			m.renderEditorHeader(view, m.activeFile())
 			for entity, access := range c.World.Query[htmlui.Component[treeProps, treeRowState]]() {
@@ -108,6 +109,9 @@ func (m *workspaceModel) patchWorkbench(c module.ContentRenderContext[appProps, 
 		m.renderSourceControl(&s.panelView)
 		view.Keyed("source-pane", s.panelView.nodes())
 		s.RenderRevision++
+	}
+	if regions&pencodeRefreshFolderSearch != 0 && m.folderSearch.open {
+		m.renderFolderSearchBindings(view)
 	}
 	view.PatchBindings()
 	return true

@@ -16,7 +16,7 @@ import (
 
 func TestRecentProjectsPersistsBoundedOrderAndDeletion(t *testing.T) {
 	directory := t.TempDir()
-	h := loadPencodeRecentProjects(directory)
+	h := LoadRecentProjects(directory)
 	for i := range 12 {
 		entry := pencodeRecentProject{Path: fmt.Sprintf("/projects/项目 %d", i)}
 		entry.prepare()
@@ -24,7 +24,7 @@ func TestRecentProjectsPersistsBoundedOrderAndDeletion(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	h = loadPencodeRecentProjects(directory)
+	h = LoadRecentProjects(directory)
 	if h.count != 10 || h.entries[0].Path != "/projects/项目 11" || h.entries[9].Path != "/projects/项目 2" {
 		t.Fatalf("unexpected recent projects: %+v", h)
 	}
@@ -32,7 +32,7 @@ func TestRecentProjectsPersistsBoundedOrderAndDeletion(t *testing.T) {
 	if err := h.remember(reopened); err != nil {
 		t.Fatal(err)
 	}
-	h = loadPencodeRecentProjects(directory)
+	h = LoadRecentProjects(directory)
 	if h.count != 10 || h.entries[0] != reopened {
 		t.Fatal("reopening did not persist recency or duplicated a project")
 	}
@@ -40,7 +40,7 @@ func TestRecentProjectsPersistsBoundedOrderAndDeletion(t *testing.T) {
 		if err := h.remove(h.entries[h.count/2]); err != nil {
 			t.Fatal(err)
 		}
-		h = loadPencodeRecentProjects(directory)
+		h = LoadRecentProjects(directory)
 	}
 	if h.entries != [pencodeRecentProjectLimit]pencodeRecentProject{} {
 		t.Fatal("removed entries retained references")
@@ -48,7 +48,7 @@ func TestRecentProjectsPersistsBoundedOrderAndDeletion(t *testing.T) {
 }
 
 func TestRecentProjectsDeviceIdentityAndAllocations(t *testing.T) {
-	h := loadPencodeRecentProjects("")
+	h := LoadRecentProjects("")
 	entries := [...]pencodeRecentProject{
 		{Path: "/projects/app"},
 		{Path: "/projects/app", Profile: connection.Profile{SSH: remote.Target{Host: "one"}}},
@@ -82,7 +82,7 @@ func TestRecentProjectsIgnoresCorruptStorage(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(directory, "recent-projects.json"), []byte(`[{"path":"/partial"},`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if h := loadPencodeRecentProjects(directory); h.count != 0 {
+	if h := LoadRecentProjects(directory); h.count != 0 {
 		t.Fatal("corrupt storage supplied recent projects")
 	}
 }
@@ -141,7 +141,7 @@ func TestRecentProjectsLauncherOpenAndRemove(t *testing.T) {
 			t.Fatal("removed recent row remained mounted")
 		}
 	}
-	if h := loadPencodeRecentProjects(filepath.Dir(session.recentProjects.file)); h.count != 0 {
+	if h := LoadRecentProjects(filepath.Dir(session.recentProjects.file)); h.count != 0 {
 		t.Fatal("removed project reappeared after reload")
 	}
 	if _, err := os.Stat(directory); err != nil {
@@ -150,6 +150,53 @@ func TestRecentProjectsLauncherOpenAndRemove(t *testing.T) {
 	m.openRecentProject(pencodeRecentProject{Path: filepath.Join(directory, "missing")})
 	if err := awaitFileIO(t, m); err == nil || session.recentProjects.count != 0 || m.screen != pencodeLauncher {
 		t.Fatal("failed project open entered history or left the launcher")
+	}
+}
+
+func TestRecentProjectsRefreshesOpenLocalWindow(t *testing.T) {
+	app, local := newPencodeTestApp(t)
+	m := local.active.model
+	localPath := m.projectPath
+	m.toggleProjectMenu(m.fontResources)
+	markPencodeRootDirtyByModel(m.fontResources, m)
+	languageInteractionStep(t, app)
+	if !m.openProjectMenuRecent(m.fontResources, true) {
+		t.Fatal("could not open the local window's recent projects submenu")
+	}
+	markPencodeRootDirtyByModel(m.fontResources, m)
+	languageInteractionStep(t, app)
+	editorContextBounds(t, m, projectMenuRecentRefs[0])
+
+	history := local.recentProjects
+	_, remoteSession := newPencodeTestLauncherWithHistory(t, history)
+	backend := newPencodeBackend(t)
+	profile := connection.Profile{SSH: remote.Target{Host: "recent-device"}, Directory: filepath.ToSlash(t.TempDir())}
+	remoteSession.ConfigureConnection(func(context.Context, connection.Profile, func(string)) (*client.Client, error) {
+		return backend, nil
+	}, profile)
+	remoteModel := remoteSession.active.model
+	remoteModel.pollConnection()
+	waitConnection(t, remoteModel)
+	waitProjectPicker(t, remoteModel)
+	if err := awaitFileIO(t, remoteModel); err != nil {
+		t.Fatal(err)
+	}
+	languageInteractionStep(t, app)
+
+	var got [2]pencodeRecentProject
+	for _, access := range m.fontResources.Query[htmlui.Component[pencodeProjectMenuRecentProps, struct{}]]() {
+		props := access.Get().Props
+		for i := range got {
+			if props.Model == m && props.Ref == projectMenuRecentRefs[i] {
+				got[i] = props.Entry
+			}
+		}
+	}
+	if got[0].Path != profile.Directory || !got[0].Profile.SameHost(profile) || got[1].Path != localPath || !local.LocalWindow() {
+		t.Fatalf("local menu did not show both projects in order: %+v", got)
+	}
+	if stored := LoadRecentProjects(filepath.Dir(history.file)); stored.count != len(got) || stored.entries[0] != got[0] || stored.entries[1] != got[1] {
+		t.Fatal("shared history did not persist both projects in order")
 	}
 }
 

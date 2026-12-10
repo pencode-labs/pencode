@@ -56,7 +56,10 @@ test('invalid booleans, UTF-8, counts, strings and frame IDs are rejected', () =
 test('serve keeps read-only replies distinct from clearing text and responds to errors', async () => {
   const input = new PassThrough(), output = new PassThrough(), reader = new peb.Reader(output), writer = new peb.Writer(input);
   const serving = peb.serveExtension({ actions: [{ id: 'office', location: peb.ActionLocation.OpenWith }] }, {
-    editor(message) { if (message.event.kind === 'error') throw new Error('test error'); return { view: { html: '<p>你好</p>' } }; },
+    newEditor: () => message => {
+      if (message.event.kind === 'error') throw new Error('test error');
+      return { view: { html: '<p>你好</p>' } };
+    },
   }, input, output);
   await writer.send(peb.Kind.Initialize, 1, peb.encode(peb.HelloCodec, { capabilities: peb.Capability.All }));
   const registration = await reader.read(); assert.equal(registration?.kind, peb.Kind.Register);

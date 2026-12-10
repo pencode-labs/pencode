@@ -214,7 +214,7 @@ func TestPencodeProblemNavigationOnlyMovesCaret(t *testing.T) {
 	}
 	model.languages.panel.navigate = model.activeFile()
 	model.languages.panel.offset = 3
-	model.focusLanguageControls(world)
+	model.focusLanguageControls(world, nil)
 	if htmlui.ControlValueDirty(app.World, control) {
 		t.Fatal("navigation rewrote unchanged editor content")
 	}

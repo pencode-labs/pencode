@@ -84,7 +84,7 @@ func TestPHPWithBuiltinXdebug(t *testing.T) {
 	}
 	var logs output.Store
 	channel := logs.Channel("PHP")
-	open := func(ctx context.Context) (io.ReadWriteCloser, error) {
+	open := func(ctx context.Context, _ *debugger.Config) (io.ReadWriteCloser, error) {
 		stream, err := c.OpenDebugAdapter(ctx, workspace.Path, protocol.DebugAdapterCommand{Adapter: config.Adapter, Override: script})
 		if err == nil {
 			go func() { _, _ = io.Copy(channel, stream.Stderr()) }()

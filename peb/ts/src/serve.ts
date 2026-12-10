@@ -10,10 +10,10 @@ import {
 import type { Action, ActionContext, Contributions, EditorMessage, EditorReply, FileChanges, LifecycleEvent, UI, UIEvent } from './messages.js';
 import { Reader, Writer } from './stream.js';
 type Awaitable<T> = T | Promise<T>;
+type EditorHandler = (message: EditorMessage) => Awaitable<Input<EditorReply>>;
 export interface Handlers {
-  // Stateful views create a fresh handler and release it when signal is aborted.
-  newEditor?(signal: AbortSignal): NonNullable<Handlers['editor']>;
-  editor?(message: EditorMessage): Awaitable<Input<EditorReply>>;
+  // Each view creates a handler and releases it when signal is aborted.
+  newEditor?(signal: AbortSignal): EditorHandler;
   settings?(values: Record<string, string>): Awaitable<void>;
   fileChanges?(changes: FileChanges): Awaitable<void>;
   lifecycle?(event: LifecycleEvent): Awaitable<{ message?: string }>;
@@ -47,7 +47,7 @@ export async function serveExtension(
   input: Readable = process.stdin, output: Writable = process.stdout,
 ): Promise<void> {
   const reader = new Reader(input), writer = new Writer(output);
-  const sessions = new Map<number, { abort: AbortController; publisher: Publisher; active: boolean; editor?: Handlers['editor'] }>();
+  const sessions = new Map<number, { abort: AbortController; publisher: Publisher; active: boolean; editor?: EditorHandler }>();
   const c = decode(ContributionsCodec, encode(ContributionsCodec, {
     ...contributions, actionService: !!(handlers.action || handlers.uiEvent || handlers.activate || handlers.fileChanges || handlers.lifecycle),
   }));
@@ -79,7 +79,7 @@ export async function serveExtension(
         const views = c.actions.some(isEditor);
         if (c.actions.some(a => a.location === ActionLocation.CompareWith)) required |= Capability.ComparisonEditors;
         if (views) required |= Capability.CustomEditors;
-        if ((hello.capabilities & required) !== required || (views && !handlers.editor && !handlers.newEditor) || (c.actions.some(a => !isEditor(a)) && !handlers.action)) {
+        if ((hello.capabilities & required) !== required || (views && !handlers.newEditor) || (c.actions.some(a => !isEditor(a)) && !handlers.action)) {
           await publisher.send(Kind.Failure, first.id, FailureCodec, { message: 'unsupported extension capabilities' }); return;
         }
         await publisher.send(Kind.Register, first.id, ContributionsCodec, c);
@@ -95,7 +95,7 @@ export async function serveExtension(
       try {
         switch (frame.kind) {
           case Kind.EditorRequest: {
-            session.editor ??= handlers.newEditor ? handlers.newEditor(abort.signal) : handlers.editor;
+            session.editor ??= handlers.newEditor?.(abort.signal);
             if (!session.editor) throw new ProtocolError();
             const message = decode(EditorMessageCodec, frame.payload);
             await publisher.send(Kind.EditorResponse, frame.id, EditorReplyCodec, await session.editor(message)); break;

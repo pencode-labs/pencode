@@ -37,7 +37,11 @@ func TestSettingsHelperProcess(t *testing.T) {
 			_ = p.Update(action)
 		},
 		Action: func(peb.ActionContext) error { return nil },
-		Editor: func(peb.EditorMessage) (peb.EditorReply, error) { return peb.EditorReply{Content: &value}, nil },
+		NewEditor: func(context.Context) func(peb.EditorMessage) (peb.EditorReply, error) {
+			return func(peb.EditorMessage) (peb.EditorReply, error) {
+				return peb.EditorReply{Content: &value}, nil
+			}
+		},
 	})
 	if err != nil {
 		os.Exit(1)

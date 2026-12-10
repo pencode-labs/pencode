@@ -11,15 +11,16 @@ import (
 type pencodeExtensionExpanded struct{ ref, value string }
 
 type pencodeExtensionMarkup struct {
-	tree     *uinode.Node
-	template htmlui.Template
-	html     string
-	expanded []pencodeExtensionExpanded
+	tree      *uinode.Node
+	template  htmlui.Template
+	html      string
+	expanded  []pencodeExtensionExpanded
+	scrollIDs []string
 }
 
 // Keep expansion in render state so a menu toggle preserves a pressed button.
 // The wire source is also the fast path for unchanged transcript regions.
-func extensionMarkup(source string, old *pencodeExtensionMarkup, detach bool) (pencodeExtensionMarkup, error) {
+func extensionMarkup(source string, old *pencodeExtensionMarkup, detach bool, scrollPrefix, controlPrefix string) (pencodeExtensionMarkup, error) {
 	if old != nil && old.tree != nil && old.html == source {
 		return *old, nil
 	}
@@ -37,7 +38,7 @@ func extensionMarkup(source string, old *pencodeExtensionMarkup, detach bool) (p
 	if old != nil {
 		prior = old.tree
 	}
-	if next.normalize(tree, prior) {
+	if next.normalize(tree, prior, scrollPrefix, controlPrefix) {
 		next.tree, next.template = old.tree, old.template
 		return next, nil
 	}
@@ -48,11 +49,19 @@ func extensionMarkup(source string, old *pencodeExtensionMarkup, detach bool) (p
 	return next, err
 }
 
-func (m *pencodeExtensionMarkup) normalize(n, previous *uinode.Node) bool {
+func (m *pencodeExtensionMarkup) normalize(n, previous *uinode.Node, scrollPrefix, controlPrefix string) bool {
 	if value, ok := n.Attr("aria-expanded"); ok {
 		if ref := n.AttrValue("data-ref"); ref != "" {
 			m.expanded = append(m.expanded, pencodeExtensionExpanded{ref, value})
 			n.SetAttr("aria-expanded", "")
+		}
+	}
+	if scrollPrefix != "" {
+		mode := n.AttrValue("data-pencode-scroll")
+		if n.AttrValue("data-ref") == "" || (mode != "end" && mode != "preserve") {
+			if id := tabScrollNodeID(n, scrollPrefix, controlPrefix, len(m.scrollIDs)); id != "" {
+				m.scrollIDs = append(m.scrollIDs, id)
+			}
 		}
 	}
 	equal := previous != nil && n.Type == previous.Type && n.Namespace == previous.Namespace && n.Data == previous.Data && len(n.Children) == len(previous.Children) && n.EqualAttributes(previous)
@@ -61,7 +70,7 @@ func (m *pencodeExtensionMarkup) normalize(n, previous *uinode.Node) bool {
 		if equal {
 			prior = previous.Children[i]
 		}
-		equal = m.normalize(child, prior) && equal
+		equal = m.normalize(child, prior, scrollPrefix, controlPrefix) && equal
 	}
 	return equal
 }

@@ -220,7 +220,7 @@ func (s *Store) openDocument(p *project, name string, mode protocol.DocumentMode
 		if info.Size() > protocol.TextPagingThreshold {
 			paged := &pagedDocument{file: f, info: info, size: info.Size(), forced: mode == protocol.DocumentTextForced,
 				pieces: []filePiece{{end: info.Size()}}}
-			content, err := paged.readPage(0)
+			content, page, err := paged.readPage(0, false)
 			if err != nil {
 				paged.close()
 				if err == errUnsupportedText {
@@ -230,7 +230,7 @@ func (s *Store) openDocument(p *project, name string, mode protocol.DocumentMode
 			}
 			id := s.id()
 			s.documents[id] = &document{project: p, path: name, version: 1, paged: paged}
-			return protocol.Document{ID: id, Version: 1, Content: content, Page: paged.page}, nil
+			return protocol.Document{ID: id, Version: 1, Content: content, Page: page}, nil
 		}
 		f.Close()
 	}

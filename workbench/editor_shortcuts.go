@@ -46,7 +46,7 @@ func (m *workspaceModel) editorKeyHandled(state *input.State) bool {
 	if state.Composing() {
 		return false
 	}
-	if m.moveAcrossFold(state) {
+	if m.jumpPagedDocument(state, runtime.GOOS) || m.moveAcrossFold(state) {
 		return true
 	}
 	for _, key := range [...]input.KeyCode{input.KeyA, input.KeyC, input.KeyV, input.KeyX} {

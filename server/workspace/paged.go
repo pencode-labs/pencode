@@ -14,6 +14,11 @@ import (
 )
 
 const pagedPieceSpareLimit = 256
+const fileLineStride = protocol.TextPageSize
+
+type fileLinePosition struct {
+	offset, line, column uint64
+}
 
 // Pieces reference the original file or an append-only edit spool. Neither
 // opening nor saving retains a copy of the entire file in the Go heap.
@@ -27,7 +32,8 @@ type pagedDocument struct {
 	file, edits *os.File
 	info        fs.FileInfo
 	pieces      []filePiece
-	page        protocol.DocumentPage
+	lineIndex   []fileLinePosition
+	lineCursor  fileLinePosition
 	size        int64
 	editEnd     int64
 	forced      bool
@@ -144,7 +150,11 @@ func (p *pagedDocument) replace(start, end int64, text string) error {
 	}
 	p.pieces = pieces
 	p.size += delta
-	p.page.Size = uint64(p.size)
+	// Prefix counts at or before the first changed byte are still valid.
+	p.lineIndex = p.lineIndex[:min(uint64(len(p.lineIndex)), uint64(start)/fileLineStride)]
+	if p.lineCursor.offset > uint64(start) {
+		p.lineCursor = fileLinePosition{}
+	}
 	return nil
 }
 
@@ -192,31 +202,57 @@ func (p *pagedDocument) check(root *os.Root, name string) error {
 	return nil
 }
 
-func (p *pagedDocument) readPage(offset uint64) (string, error) {
-	start := min(offset, uint64(p.size))
-	if start == uint64(p.size) && start > 0 {
-		start--
+func (p *pagedDocument) pageBoundary(offset uint64) (uint64, error) {
+	if offset == 0 || offset == uint64(p.size) {
+		return offset, nil
 	}
-	// Include room to back up to the start of a UTF-8 rune.
 	var edge [utf8.UTFMax]byte
-	back := min(start, utf8.UTFMax-1)
-	n := min(uint64(len(edge)), uint64(p.size)-start+back)
-	if _, err := p.readAt(edge[:n], int64(start-back)); err != nil && err != io.EOF {
-		return "", err
+	back := min(offset, utf8.UTFMax-1)
+	if _, err := p.readAt(edge[:back+1], int64(offset-back)); err != nil {
+		return 0, err
+	}
+	if edge[back] == '\n' && edge[back-1] == '\r' {
+		return offset - 1, nil
 	}
 	for back > 0 && !utf8.RuneStart(edge[back]) {
 		back--
-		start--
+		offset--
+	}
+	return offset, nil
+}
+
+func (p *pagedDocument) readPage(offset uint64, before bool) (string, protocol.DocumentPage, error) {
+	size := uint64(p.size)
+	start, err := p.pageBoundary(min(offset, size))
+	if err != nil {
+		return "", protocol.DocumentPage{}, err
 	}
 	// A page is intentionally bounded even for a single multi-gigabyte line.
-	storage := buffer.Get(int(min(uint64(protocol.TextPageSize+utf8.UTFMax), uint64(p.size)-start)))
+	length := min(uint64(protocol.TextPageSize+1), size-start)
+	if before {
+		length = min(start, protocol.TextPageSize)
+		start -= length
+	}
+	storage := buffer.Get(int(length))
 	defer buffer.Put(storage)
 	data := storage.Bytes
-	if _, err := p.readAt(data, int64(start)); err != nil && err != io.EOF {
-		return "", err
+	if _, err := p.readAt(data, int64(start)); err != nil {
+		return "", protocol.DocumentPage{}, err
 	}
-	end := min(len(data), protocol.TextPageSize)
-	if start+uint64(end) < uint64(p.size) {
+	if before && start > 0 {
+		// A backward read must end exactly where the next page begins.
+		first := 0
+		if newline := bytes.IndexByte(data[:len(data)/2], '\n'); newline >= 0 {
+			first = newline + 1
+		} else {
+			for first < len(data) && !utf8.RuneStart(data[first]) {
+				first++
+			}
+		}
+		start += uint64(first)
+		data = data[first:]
+	} else if !before && len(data) > protocol.TextPageSize {
+		end := protocol.TextPageSize
 		for end > 0 && !utf8.RuneStart(data[end]) {
 			end--
 		}
@@ -224,23 +260,77 @@ func (p *pagedDocument) readPage(offset uint64) (string, error) {
 		if newline := bytes.LastIndexByte(data[:end], '\n'); newline >= end/2 {
 			end = newline + 1
 		}
+		if end > 0 && data[end-1] == '\r' && data[end] == '\n' {
+			end--
+		}
+		data = data[:end]
 	}
-	if end < len(data) && end > 0 && data[end-1] == '\r' && data[end] == '\n' {
-		end--
-	}
-	data = data[:end]
 	if !p.forced && (bytes.IndexByte(data, 0) >= 0 || !utf8.Valid(data)) {
-		return "", errUnsupportedText
+		return "", protocol.DocumentPage{}, errUnsupportedText
 	}
-	text := string(data)
-	if !utf8.ValidString(text) {
-		return "", failure(protocol.Invalid, "此分段使用不支持的文本编码")
+	if p.forced && !utf8.Valid(data) {
+		return "", protocol.DocumentPage{}, failure(protocol.Invalid, "此分段使用不支持的文本编码")
 	}
-	p.page = protocol.DocumentPage{Offset: start, Size: uint64(p.size), Paged: true}
-	return text, nil
+	position, err := p.linePosition(start)
+	if err != nil {
+		return "", protocol.DocumentPage{}, err
+	}
+	page := protocol.DocumentPage{Offset: start, Size: size, Line: position.line, Column: position.column, Paged: true}
+	p.indexLines(&position, data)
+	p.lineCursor = position
+	return string(data), page, nil
 }
 
-func (s *Store) ReadDocument(id, version, offset uint64) (protocol.Document, error) {
+// Build sparse positions only as far as reads reach. Sequential reads reuse
+// the previous page's end, while revisits read from the nearest checkpoint.
+func (p *pagedDocument) linePosition(offset uint64) (fileLinePosition, error) {
+	var position fileLinePosition
+	if block := min(offset/fileLineStride, uint64(len(p.lineIndex))); block > 0 {
+		position = p.lineIndex[block-1]
+	}
+	if p.lineCursor.offset > position.offset && p.lineCursor.offset <= offset {
+		position = p.lineCursor
+	}
+	if position.offset == offset {
+		return position, nil
+	}
+	scratch := buffer.Get(int(min(fileLineStride, offset-position.offset)))
+	defer buffer.Put(scratch)
+	for position.offset < offset {
+		data := scratch.Bytes[:min(uint64(len(scratch.Bytes)), offset-position.offset)]
+		if _, err := p.readAt(data, int64(position.offset)); err != nil {
+			return fileLinePosition{}, err
+		}
+		p.indexLines(&position, data)
+	}
+	return position, nil
+}
+
+func (p *pagedDocument) indexLines(position *fileLinePosition, data []byte) {
+	for len(data) > 0 {
+		remaining := fileLineStride - position.offset%fileLineStride
+		count := min(uint64(len(data)), remaining)
+		part := data[:count]
+		if lines := bytes.Count(part, []byte{'\n'}); lines != 0 {
+			position.line += uint64(lines)
+			position.column = 0
+			part = part[bytes.LastIndexByte(part, '\n')+1:]
+		}
+		// Checkpoints can split a rune. Only its leading byte counts.
+		for _, b := range part {
+			if utf8.RuneStart(b) {
+				position.column++
+			}
+		}
+		position.offset += count
+		if position.offset == uint64(len(p.lineIndex)+1)*fileLineStride {
+			p.lineIndex = append(p.lineIndex, *position)
+		}
+		data = data[count:]
+	}
+}
+
+func (s *Store) ReadDocument(id, version, offset uint64, before bool) (protocol.Document, error) {
 	d := s.documents[id]
 	if d == nil {
 		return protocol.Document{}, failure(protocol.NotFound, "文档已关闭")
@@ -254,8 +344,8 @@ func (s *Store) ReadDocument(id, version, offset uint64) (protocol.Document, err
 	if err := d.paged.check(d.project.root, d.path); err != nil {
 		return protocol.Document{}, err
 	}
-	text, err := d.paged.readPage(offset)
-	return protocol.Document{ID: id, Version: version, Content: text, Page: d.paged.page}, err
+	text, page, err := d.paged.readPage(offset, before)
+	return protocol.Document{ID: id, Version: version, Content: text, Page: page}, err
 }
 
 // change uses absolute 64-bit page offsets; reading or cancelling a viewport

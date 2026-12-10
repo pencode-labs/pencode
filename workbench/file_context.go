@@ -86,7 +86,7 @@ func (model *workspaceModel) renderFileName(view *htmlui.View, props treeProps) 
 
 var pencodeFileContextRefs = [...]string{
 	"file-context-open", "file-context-new-file", "file-context-new-folder",
-	"file-context-find", "file-context-history", "file-context-reveal",
+	"file-context-find", "file-context-history", "file-context-git-history", "file-context-reveal",
 	"file-context-cut", "file-context-copy", "file-context-paste",
 	"file-context-copy-path", "file-context-copy-relative", "file-context-rename", "file-context-delete", "file-context-refresh",
 }
@@ -167,7 +167,7 @@ func (model *workspaceModel) fileContextEnabled(ref string) bool {
 		return c.externalFiles || len(model.fileClipboard.paths) != 0
 	case "file-context-reveal":
 		return !multiple && !model.remoteWorkspace()
-	case "file-context-history", "file-context-find", "file-context-new-file", "file-context-new-folder":
+	case "file-context-history", "file-context-git-history", "file-context-find", "file-context-new-file", "file-context-new-folder":
 		return !multiple
 	}
 	return true
@@ -249,7 +249,7 @@ func (model *workspaceModel) updateFileContext(world *module.Content, state *inp
 	}
 	*c = pencodeFileContext{project: project, path: relative, directory: directory, depth: depth, open: true,
 		externalFiles: clipboard.HasFiles(),
-		x:             max(4, min(x-bounds.X, bounds.Width-276)), y: max(4, min(y-bounds.Y, bounds.Height-395))}
+		x:             max(4, min(x-bounds.X, bounds.Width-276)), y: max(4, min(y-bounds.Y, bounds.Height-423))}
 	model.lastFileClick = 0
 	return true
 }
@@ -422,8 +422,8 @@ func (model *workspaceModel) handleFileContextEvent(world *module.Content, ref, 
 	c.open = false
 	project, relative := c.project, c.path
 	switch action := strings.TrimPrefix(ref, "file-context-"); action {
-	case "history":
-		model.showLocalHistory(project, relative, c.directory)
+	case "history", "git-history":
+		model.showFileHistory(project, relative, c.directory, action == "git-history")
 	case "find":
 		model.openFolderSearch(project, model.fileContextDirectory(), false)
 	case "new-file", "new-folder":

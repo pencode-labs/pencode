@@ -32,13 +32,16 @@ func TestDocumentPagesFlushEditsWithoutSaving(t *testing.T) {
 	}
 	updated := "first edit\n" + first
 	doc.Update(first, updated, 0, 0, len("first edit\n"))
-	second, page, err := doc.ReadPage(t.Context(), 100000)
-	if err != nil || page.Offset == 0 {
+	second, page, err := doc.ReadPage(t.Context(), 100000, false)
+	if err != nil || page.Offset < uint64(len("first edit\n")) {
 		t.Fatal(page, err)
+	}
+	if want := uint64(1 + strings.Count(original[:page.Offset-uint64(len("first edit\n"))], "\n")); page.Line != want {
+		t.Fatalf("line = %d, want %d", page.Line, want)
 	}
 	updatedSecond := "SECOND\n" + second
 	doc.Update(second, updatedSecond, 0, 0, len("SECOND\n"))
-	third, _, err := doc.ReadPage(t.Context(), 200000)
+	third, _, err := doc.ReadPage(t.Context(), 200000, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,10 +61,10 @@ func TestDocumentPagesFlushEditsWithoutSaving(t *testing.T) {
 	// A cancelled viewport request leaves the current page editable.
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, _, err := doc.ReadPage(cancelled, 0); !errors.Is(err, context.Canceled) {
+	if _, _, err := doc.ReadPage(cancelled, 0, false); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
-	firstAgain, page, err := doc.ReadPage(t.Context(), 0)
+	firstAgain, page, err := doc.ReadPage(t.Context(), 0, false)
 	if err != nil || page.Offset != 0 || !strings.HasPrefix(firstAgain, "first edit\n") {
 		t.Fatal("revisit lost edit", err)
 	}
@@ -89,7 +92,7 @@ func TestCancelledPageReadDoesNotRetargetEdits(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	finished := make(chan error, 1)
-	go func() { _, _, err := doc.ReadPage(ctx, 200000); finished <- err }()
+	go func() { _, _, err := doc.ReadPage(ctx, 200000, false); finished <- err }()
 	select {
 	case <-gate.entered:
 	case <-time.After(5 * time.Second):

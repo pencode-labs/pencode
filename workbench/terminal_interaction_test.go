@@ -45,6 +45,64 @@ func (p *terminalInputProcess) Close() error {
 func (p *terminalInputProcess) Wait() error         { <-p.closed; return nil }
 func (*terminalInputProcess) Resize(int, int) error { return nil }
 
+func TestPencodeLastTerminalClosePreservesEditorView(t *testing.T) {
+	for _, action := range []string{"close tab", "exit with terminal focused", "exit with editor focused"} {
+		t.Run(action, func(t *testing.T) {
+			app, model, _, state := languageInteractionFixture(t)
+			world := model.fontResources
+			line := strings.Repeat("x", 256) + "\n"
+			value := strings.Repeat(line, 150)
+			model.updateActiveContent(value)
+			model.setEditorValueAndCaret(world, value, len(value)-1)
+
+			process := &terminalInputProcess{closed: make(chan struct{})}
+			session := terminal.Attach(80, 12, nil, func() (terminal.Process, error) { return process, nil })
+			t.Cleanup(session.Close)
+			item := model.addTerminal(model.activeProjectState(), model.projectPath, "", session)
+			model.terminals.focus = true
+			model.bottom.active = pencodePanelTerminal
+			markPencodeRootDirtyByModel(world, model)
+			languageInteractionStep(t, app)
+			languageInteractionStep(t, app)
+			if !model.terminalFocused(world) {
+				t.Fatal("terminal did not receive focus")
+			}
+			if action == "exit with editor focused" && !world.Focus(model.editor.control) {
+				t.Fatal("could not focus the editor")
+			}
+			field := world.Mut[engineui.TextField](model.editor.control)
+			field.Caret, field.Anchor = len(value)-1, len(value)-4
+			world.Mut[engineui.Textarea](model.editor.control).RestoreScroll(100, 600)
+			languageInteractionStep(t, app)
+			want := pencodeEditorView{caret: len(value) - 1, anchor: len(value) - 4, scrollX: 100, scrollY: 600}
+			if got := model.activeFile().editorView; got != want {
+				t.Fatalf("editor view before closing = %+v, want %+v", got, want)
+			}
+
+			if action == "close tab" {
+				editorContextClick(t, app, model, state, item.closeRef)
+			} else {
+				_ = process.Close()
+				select {
+				case <-session.Done():
+				case <-time.After(3 * time.Second):
+					t.Fatal("terminal session did not exit")
+				}
+				languageInteractionStep(t, app)
+			}
+			for range 2 {
+				if focused := pencodeControlFocused(world, model.surface, "editor"); model.bottom.active != pencodePanelClosed || !focused {
+					t.Fatalf("after terminal close, panel = %d, editor focused = %v", model.bottom.active, focused)
+				}
+				if got := model.activeFile().editorView; got != want {
+					t.Fatalf("editor view after closing = %+v, want %+v", got, want)
+				}
+				languageInteractionStep(t, app)
+			}
+		})
+	}
+}
+
 func TestPencodeTerminalProjectIsolation(t *testing.T) {
 	app, model, _, state := languageInteractionFixture(t)
 	first := model.activeProjectState()

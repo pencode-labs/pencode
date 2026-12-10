@@ -76,10 +76,10 @@ type openFile struct {
 	editorID        string
 	Path            string
 	Name            string
-	pageLabel       string
 	pencodeEditHistory
 	editorView             pencodeEditorView
 	treeIndex              int
+	gitAnnotationWidth     int
 	editorGeneration       uint64
 	tabOrder               uint64
 	saveRevision           uint64
@@ -89,6 +89,7 @@ type openFile struct {
 	unsupported            bool // The file service did not provide a text document.
 	editorSplit            bool
 	externalChanged        bool
+	gitAnnotated           bool
 	Dirty                  bool
 	Preview                bool
 	highlightSlot          uint8 // Valid only while the bounded cache slot still owns this file.
@@ -171,6 +172,7 @@ type workspaceModel struct {
 	languages           *pencodeLanguageState
 	workbenchTheme      *pencodeTheme
 	customDocuments     map[*openFile]*pencodeCustomDocument
+	renderedCustomDoc   *pencodeCustomDocument
 	referenceCancel     context.CancelFunc
 	findDiff            *pencodeDiffFind
 	findPattern         *textsearch.Pattern
@@ -895,10 +897,6 @@ func renderPencodeRoot(context module.ContentRenderContext[appProps, appState], 
 	view.Event("reveal-active-file", htmlui.EventClick)
 	view.Event("reload-from-disk", htmlui.EventClick)
 	view.Event("editor", htmlui.EventInput)
-	view.Event("editor-page-position", htmlui.EventChange)
-	for _, ref := range [...]string{"editor-page-first", "editor-page-prev", "editor-page-next", "editor-page-last"} {
-		view.Event(ref, htmlui.EventClick)
-	}
 	view.Event("open-settings", htmlui.EventClick)
 	view.Event("close-settings", htmlui.EventClick)
 	view.Event("settings-appearance-nav", htmlui.EventClick)
@@ -931,6 +929,9 @@ func renderPencodeRoot(context module.ContentRenderContext[appProps, appState], 
 	view.Event("find-toggle-replace", htmlui.EventClick)
 	view.Event("find-selection", htmlui.EventClick)
 	view.Event("find-preserve", htmlui.EventClick)
+	for _, ref := range pencodeFindOptionRefs {
+		view.Event(ref, htmlui.EventClick)
+	}
 	renderFindToggle(view, "find-selection", model.findSelection)
 	renderFindToggle(view, "find-preserve", model.findOptions.PreserveCase)
 	renderSearchOptions(view, pencodeFindOptionRefs, model.findOptions)
@@ -961,7 +962,6 @@ func renderPencodeRoot(context module.ContentRenderContext[appProps, appState], 
 	for _, ref := range pencodeQuickRowRefs {
 		view.Event(ref, htmlui.EventClick)
 	}
-	view.Attr("editor", "style", model.editorStyle)
 	if model.languageUI.hover.link {
 		view.Attr("editor", "class", "pencode-editor pencode-editor-link")
 	} else {
@@ -1011,12 +1011,10 @@ func renderPencodeRoot(context module.ContentRenderContext[appProps, appState], 
 	} else {
 		view.Attr("find-bar", "hidden", "")
 	}
-	if model.replaceOpen {
-		view.RemoveAttr("replace-row", "hidden")
-	} else {
-		view.Attr("replace-row", "hidden", "")
-	}
+	setPanelVisible(view, "replace-row", model.replaceOpen)
+	setPanelVisible(view, "replace-query", model.replaceOpen)
 	view.Text("find-count", model.findCountLabel)
+	setPanelVisible(view, "find-count", model.findQuery != "")
 	if model.quickOpen {
 		model.refreshQuickMatches()
 		view.RemoveAttr("quick-open", "hidden")
@@ -1082,7 +1080,7 @@ func renderPencodeRoot(context module.ContentRenderContext[appProps, appState], 
 	if context.Props.Screen == pencodeWorkspace {
 		renderPencodeHighlight(model)
 	}
-	model.renderCustomEditor(view)
+	model.setRenderedCustomDocument(model.renderCustomEditor(view))
 	view.Text("launcher-status", model.status)
 	view.Text("line-info", model.lineInfo)
 	view.Text("caret-info", model.editor.caretInfo)
@@ -1227,8 +1225,12 @@ func handlePencodeRootEvent(context *module.ContentEventContext[appProps, appSta
 		markPencodeRootDirty(context, model)
 		return
 	}
-	if model.handleFolderSearchEvent(context.World, context.Ref, context.Event.Value) {
-		markPencodeRootDirty(context, model)
+	if model.handleFolderSearchEvent(context.World, context.Ref, context.Event.Value, context.Event.Kind) {
+		if model.folderSearch.open {
+			model.refreshRegion(context.World, pencodeRefreshFolderSearch)
+		} else {
+			markPencodeRootDirty(context, model)
+		}
 		return
 	}
 	if model.handleFileContextEvent(context.World, context.Ref, context.Event.Value) {
@@ -1261,15 +1263,6 @@ func handlePencodeRootEvent(context *module.ContentEventContext[appProps, appSta
 		return
 	}
 	if model.handleMarketplaceEvent(context) {
-		markPencodeRootDirty(context, model)
-		return
-	}
-	if context.Ref == "editor-page-position" {
-		model.jumpFilePage(context.Event.Value)
-		markPencodeRootDirty(context, model)
-		return
-	}
-	if model.handleFilePage(context.Ref) {
 		markPencodeRootDirty(context, model)
 		return
 	}
@@ -2408,7 +2401,6 @@ func (model *workspaceModel) applyFileSnapshot(file *openFile, project *pencodeP
 		file.folds.edit(value, start, oldSuffix, &file.buffer)
 	}
 	file.contentSnapshot = value
-	file.updatePageLabel()
 	model.rebaseDebugBreakpoints(project, file, value, start, oldSuffix, newSuffix)
 	model.rebaseFindScope(file, start, oldSuffix, newSuffix)
 	file.Dirty = file.pageDirty || !file.snapshot().Equal(file.savedContent)

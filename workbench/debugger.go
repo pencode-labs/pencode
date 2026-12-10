@@ -242,11 +242,6 @@ func (m *workspaceModel) startDebug() {
 	if file := m.activeFile(); file != nil && !file.untitled() {
 		filename = editorFilePath(p.Path, file.Path)
 	}
-	config, err := config.ResolveFile(filename)
-	if err != nil {
-		u.message = err.Error()
-		return
-	}
 	u.project, u.backend, u.message = p, p.backend, ""
 	u.view = debugger.Snapshot{}
 	u.expanded, u.rows = nil, nil
@@ -254,9 +249,21 @@ func (m *workspaceModel) startDebug() {
 	channel := m.outputStore().Channel("Debugger")
 	channel.Clear()
 	backend, root, events, wake := p.backend, p.Path, m.debugEvents(), m.backgroundWake()
-	launch := config.AdapterCommand(m.settings.DebugAdapterPaths[config.Adapter])
-	open := func(ctx context.Context) (io.ReadWriteCloser, error) {
-		stream, err := backend.OpenDebugAdapter(ctx, root, launch)
+	override := m.settings.DebugAdapterPaths[config.Adapter]
+	open := func(ctx context.Context, config *debugger.Config) (io.ReadWriteCloser, error) {
+		options, err := readProjectToolOptions(ctx, backend, root, debugOptionsDir, config.Adapter)
+		if err != nil {
+			return nil, err
+		}
+		resolved, err := config.WithDefaults(options, root)
+		if err != nil {
+			return nil, err
+		}
+		*config, err = resolved.ResolveFile(filename)
+		if err != nil {
+			return nil, err
+		}
+		stream, err := backend.OpenDebugAdapter(ctx, root, config.AdapterCommand(override))
 		if err == nil {
 			go func() { _, _ = io.Copy(channel, stream.Stderr()) }()
 		}

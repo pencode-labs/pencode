@@ -28,9 +28,13 @@ import (
 	"github.com/pencode-labs/pencode/protocol"
 )
 
-// The separator after the timestamp records the save source. Older entries
-// already use '-' for normal saves.
 const (
+	// A revision name contains a hex timestamp, a save source, an octal mode and a hex digest.
+	historySourceOffset = 16
+	historyModeOffset   = historySourceOffset + 1
+	historyDigestOffset = historyModeOffset + 3 + 1
+	historyNameSize     = historyDigestOffset + sha256.Size*2
+
 	historySave          = '-'
 	historyBeforeRestore = '_'
 	historyRestore       = '+'
@@ -131,11 +135,15 @@ func historyLocation(root, name string) (string, error) {
 }
 
 func revisionTime(name string) uint64 {
-	if len(name) != 16+1+3+1+64 || name[20] != '-' || (name[16] != historySave && name[16] != historyRestore && name[16] != historyBeforeRestore) {
+	if len(name) != historyNameSize || name[historyDigestOffset-1] != '-' {
 		return 0
 	}
-	stamp, _ := strconv.ParseUint(name[:16], 16, 64)
-	return stamp
+	switch name[historySourceOffset] {
+	case historySave, historyBeforeRestore, historyRestore:
+		stamp, _ := strconv.ParseUint(name[:historySourceOffset], 16, 64)
+		return stamp
+	}
+	return 0
 }
 
 // Saved records a successful editor or file-service save.
@@ -204,7 +212,7 @@ func captureHistory(root *os.Root, name string, size int64, known *[sha256.Size]
 	var latest string
 	if len(entries) > 0 {
 		latest = entries[len(entries)-1].Name()
-		if known != nil && latest[17:] == fmt.Sprintf("%03o-%x", info.Mode().Perm(), *known) {
+		if known != nil && latest[historyModeOffset:] == fmt.Sprintf("%03o-%x", info.Mode().Perm(), *known) {
 			return nil
 		}
 	} else if err := os.MkdirAll(dir, 0700); err != nil {
@@ -238,7 +246,7 @@ func captureHistory(root *os.Root, name string, size int64, known *[sha256.Size]
 		return failure(protocol.Conflict, "记录历史期间文件已改变")
 	}
 	suffix := fmt.Sprintf("%03o-%x", info.Mode().Perm(), b.hash.Sum(b.sum[:0]))
-	if latest != "" && latest[17:] == suffix {
+	if latest != "" && latest[historyModeOffset:] == suffix {
 		return nil
 	}
 	lastTime := revisionTime(latest)
@@ -246,7 +254,7 @@ func captureHistory(root *os.Root, name string, size int64, known *[sha256.Size]
 	if err = os.Rename(tmp.Name(), filepath.Join(dir, fmt.Sprintf("%016x%c%s", stamp, source, suffix))); err != nil {
 		return err
 	}
-	if latest != "" && latest[16] == source && stamp-lastTime <= uint64(settings.MergeWindow)*uint64(time.Second) {
+	if latest != "" && latest[historySourceOffset] == source && stamp-lastTime <= uint64(settings.MergeWindow)*uint64(time.Second) {
 		if err := os.Remove(filepath.Join(dir, latest)); err != nil && !os.IsNotExist(err) {
 			return err
 		}
@@ -320,7 +328,7 @@ func moveHistoryDir(source, target string, keep int) error {
 				}
 				used[id] = true
 				if id != stamp {
-					next = filepath.Join(target, fmt.Sprintf("%016x%s", id, e.Name()[16:]))
+					next = filepath.Join(target, fmt.Sprintf("%016x%s", id, e.Name()[historySourceOffset:]))
 				}
 			}
 			err = os.Rename(old, next)
@@ -439,10 +447,16 @@ func ReadFileHistory(root string, v protocol.FileVersion) ([]byte, error) {
 		return nil, errors.New("file exceeds the 2 MiB text comparison limit")
 	}
 	digest := sha256.Sum256(data)
-	if hex.EncodeToString(digest[:]) != filepath.Base(in.Name())[21:] {
+	if !matchesHistoryDigest(filepath.Base(in.Name()), digest[:]) {
 		return nil, errors.New("文件历史版本校验失败")
 	}
 	return data, nil
+}
+
+func matchesHistoryDigest(revision string, digest []byte) bool {
+	var encoded [sha256.Size * 2]byte
+	hex.Encode(encoded[:], digest)
+	return revision[historyDigestOffset:] == string(encoded[:])
 }
 
 func (h *FileHistory) Restore(root *os.Root, v protocol.FileVersion) error {
@@ -452,7 +466,7 @@ func (h *FileHistory) Restore(root *os.Root, v protocol.FileVersion) error {
 	}
 	defer in.Close()
 	revision := filepath.Base(in.Name())
-	mode, err := strconv.ParseUint(revision[17:20], 8, 32)
+	mode, err := strconv.ParseUint(revision[historyModeOffset:historyDigestOffset-1], 8, 32)
 	if err != nil {
 		return err
 	}
@@ -477,7 +491,8 @@ func (h *FileHistory) Restore(root *os.Root, v protocol.FileVersion) error {
 	defer root.Remove(tmp)
 	hash := sha256.New()
 	var size int64
-	if size, err = io.Copy(io.MultiWriter(out, hash), in); err == nil && hex.EncodeToString(hash.Sum(nil)) != revision[21:] {
+	var digest [sha256.Size]byte
+	if size, err = io.Copy(io.MultiWriter(out, hash), in); err == nil && !matchesHistoryDigest(revision, hash.Sum(digest[:0])) {
 		err = errors.New("文件历史版本校验失败")
 	}
 	if err == nil {

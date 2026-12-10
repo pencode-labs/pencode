@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 
+	"github.com/onix-engine/onix/text/piecetree"
 	"github.com/pencode-labs/pencode/protocol"
 )
 
@@ -44,6 +45,26 @@ func (c *Client) Git(ctx context.Context, root string, args ...string) ([]byte, 
 	if len(data) == 0 {
 		data = nil
 	}
+	return data, d.Done()
+}
+
+func (c *Client) GitBlame(ctx context.Context, root, name string, source piecetree.Snapshot) ([]byte, error) {
+	size := 16 + len(root) + len(name) + source.Len()
+	reply, err := c.requestEncoded(ctx, protocol.Service, size, func(dst []byte) {
+		e := protocol.Encoder{Buffer: dst[:0]}
+		e.U32(uint32(protocol.GitBlame))
+		e.String(root)
+		e.String(name)
+		e.U32(uint32(source.Len()))
+		for chunk := range source.Chunks(0, source.Len()) {
+			e.Buffer = append(e.Buffer, chunk...)
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	d := protocol.Decoder{Buffer: reply}
+	data := d.Bytes()
 	return data, d.Done()
 }
 

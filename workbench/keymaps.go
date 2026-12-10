@@ -73,6 +73,7 @@ var pencodeExtraShortcuts = []pencodeCommandBinding{
 	{"file-context-new-file", "新建文件", "files", ""},
 	{"file-context-new-folder", "新建文件夹", "files", "Primary+Alt+N"},
 	{"file-context-history", "查看本地历史", "files", ""},
+	{"file-context-git-history", "Git History", "files", ""},
 	{"file-context-find", "在此文件夹中查找", "files", "Primary+Shift+F"},
 	{"file-context-reveal", "在系统文件管理器中显示", "files", "Shift+Alt+R"},
 	{"file-context-cut", "剪切文件", "files", "Primary+X"},

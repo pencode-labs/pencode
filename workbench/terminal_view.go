@@ -33,11 +33,13 @@ type terminalPaint struct {
 	buffer      []byte
 	decorations []ecs.Entity
 	caret       int
+	cursorSpan  int
+	cursorWidth int
 	runes       int
+	cursorInk   graphics.ColorRGBA
 }
 
 type pencodeTerminalView struct {
-	terminalPaint
 	repeatAt        time.Time
 	tabsActive      *pencodeTerminal
 	tabsTheme       *pencodeTheme
@@ -50,13 +52,14 @@ type pencodeTerminalView struct {
 	tabScroll       pencodeTabScroll
 	ime             terminalIMEAnchor
 	context         pencodeTerminalContext
-	control, text   ecs.Entity
-	tabsCount       int
-	scroll          int
-	repeatKey       input.KeyCode
-	firstRow        int
-	revision        uint64
-	tabsGeneration  uint64
+	terminalPaint
+	control, text  ecs.Entity
+	tabsCount      int
+	scroll         int
+	repeatKey      input.KeyCode
+	firstRow       int
+	revision       uint64
+	tabsGeneration uint64
 }
 
 func (m *workspaceModel) renderTerminal(view *htmlui.View) {
@@ -121,9 +124,7 @@ func (m *workspaceModel) prepareTerminalView() {
 	if t == nil || t.active == nil {
 		v.active = nil
 		v.value = ""
-		v.spans = v.spans[:0]
-		v.backgrounds = v.backgrounds[:0]
-		v.underlines = v.underlines[:0]
+		v.reset()
 		return
 	}
 	item := t.active
@@ -166,7 +167,7 @@ func (m *workspaceModel) terminalColors() (graphics.ColorRGBA, graphics.ColorRGB
 func (v *terminalPaint) reset() {
 	v.buffer, v.spans = v.buffer[:0], v.spans[:0]
 	v.backgrounds, v.underlines = v.backgrounds[:0], v.underlines[:0]
-	v.runes, v.caret = 0, -1
+	v.runes, v.cursorSpan = 0, -1
 }
 
 func (v *terminalPaint) appendRow(cells []terminal.Cell, row, cursor int, foreground, background graphics.ColorRGBA) {
@@ -186,8 +187,10 @@ func (v *terminalPaint) appendRow(cells []terminal.Cell, row, cursor int, foregr
 		if c.Inverse {
 			fg, bg = bg, fg
 		}
-		if col <= cursor && cursor < col+width {
-			v.caret = v.runes
+		onCursor := col <= cursor && cursor < col+width
+		if onCursor {
+			v.caret, v.cursorWidth, v.cursorInk = v.runes, width, fg
+			v.cursorSpan = len(v.spans)
 		}
 		start := len(v.buffer)
 		r := c.Rune
@@ -204,7 +207,7 @@ func (v *terminalPaint) appendRow(cells []terminal.Cell, row, cursor int, foregr
 			v.runes++
 		}
 		end := len(v.buffer)
-		if n := len(v.spans); n > 0 && v.spans[n-1].Color == fg && v.spans[n-1].End == start {
+		if n := len(v.spans); !onCursor && n > 0 && n-1 != v.cursorSpan && v.spans[n-1].Color == fg && v.spans[n-1].End == start {
 			v.spans[n-1].End = end
 		} else {
 			v.spans = append(v.spans, scene.TextSpan2D{Start: start, End: end, Color: fg})
@@ -252,7 +255,7 @@ func (m *workspaceModel) syncTerminalTabScroll(world *module.Content) {
 	m.revealTab(world, node, "active-terminal-tab", scroll)
 }
 
-func (m *workspaceModel) bindTerminal(world *module.Content) {
+func (m *workspaceModel) bindTerminal(world *module.Content, caretVisible bool) {
 	v := &m.terminalView
 	visible := m.bottom.active == pencodePanelTerminal && m.screen == pencodeWorkspace
 	if !visible {
@@ -381,14 +384,22 @@ func (m *workspaceModel) bindTerminal(world *module.Content) {
 	stack, _ := world.Get[scene.UIStackIndex](v.text)
 	used := v.paintRows(world, control, stack, transform, width, height, 0, s.Rows)
 
-	if s.CursorVisible && v.caret >= 0 && m.terminalFocused(world) && item.scroll == 0 && !item.exited {
-		if x, y, w, h, ok := scene.TextCaretRect2D(text, text.Value, v.caret); ok {
-			color := text.Color
-			if m.workbenchTheme != nil {
-				color = pencodeSyntaxColor(m.syntaxTheme.Color("editorCursor.foreground"))
+	if v.cursorSpan >= 0 && v.cursorSpan < len(v.spans) {
+		span := &v.spans[v.cursorSpan]
+		span.Color = v.cursorInk
+		if caretVisible && s.CursorVisible && m.terminalFocused(world) && item.scroll == 0 && !item.exited {
+			if x, y, _, h, ok := scene.TextCaretRect2D(text, text.Value, v.caret); ok {
+				color, ink := text.Color, graphics.Black
+				if m.workbenchTheme != nil {
+					color = pencodeSyntaxColor(m.syntaxTheme.Color("editorCursor.foreground"))
+					ink = pencodeSyntaxColor(m.syntaxTheme.Color("editor.background"))
+				}
+				span.Color = ink
+				caretTransform := scene.UITransformFromXY(transform.Translation.X.Value+x, transform.Translation.Y.Value+y)
+				// Paint above the selection and below the glyph.
+				caretTransform.LinearMatrix = mgl32.Translate3D(0, 0, 1)
+				v.terminalQuad(world, &used, control, stack-1, caretTransform, float32(v.cursorWidth)*width, h, color)
 			}
-			caretTransform := scene.UITransformFromXY(transform.Translation.X.Value+x, transform.Translation.Y.Value+y+h-2)
-			v.terminalQuad(world, &used, control, stack, caretTransform, max(width, w), 2, color)
 		}
 	}
 	for _, e := range v.decorations[used:] {

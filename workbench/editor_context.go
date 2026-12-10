@@ -30,11 +30,24 @@ func (model *workspaceModel) renderEditorContextMenu(view *htmlui.View) {
 	if !ui.contextOpen {
 		return
 	}
+	view.RemoveAttr("lsp-context", "hidden")
+	view.Attr("lsp-context", "style", languagePopupStyle(ui.contextX, ui.contextY))
+	if ui.contextGutter {
+		view.Attr("lsp-context", "data-gutter-menu", "")
+		view.RemoveAttr(gitAnnotationRef, "hidden")
+		view.Event(gitAnnotationRef, htmlui.EventClick)
+		label := "显示 Git 注释"
+		if ui.contextFile.gitAnnotated {
+			label = "隐藏 Git 注释"
+		}
+		view.Text(gitAnnotationRef, model.tr(label))
+		return
+	}
+	view.RemoveAttr("lsp-context", "data-gutter-menu")
+	view.Attr(gitAnnotationRef, "hidden", "")
 	for _, c := range pencodeEditorClipboardCommands {
 		view.Text(c.ref+"-shortcut", model.commandLabel(c.id))
 	}
-	view.RemoveAttr("lsp-context", "hidden")
-	view.Attr("lsp-context", "style", languagePopupStyle(ui.contextX, ui.contextY))
 	active := model.editorContextRefs()[ui.contextIndex]
 	if ui.contextGroup != 0 {
 		group := &pencodeEditorContextGroups[ui.contextGroup]
@@ -189,6 +202,15 @@ func (model *workspaceModel) handleEditorContextKeys(world *module.Content, stat
 }
 
 func (model *workspaceModel) handleEditorContextEvent(world *module.Content, ref string) bool {
+	if ref == gitAnnotationRef {
+		ui := &model.languageUI
+		if ui.contextOpen && ui.contextGutter && ui.contextFile == model.activeFile() {
+			ui.contextFile.gitAnnotated = !ui.contextFile.gitAnnotated
+			model.dismissLanguageContext()
+			ui.contextFocus = true
+		}
+		return true
+	}
 	if model.handleActionRef(world, ref) {
 		return true
 	}

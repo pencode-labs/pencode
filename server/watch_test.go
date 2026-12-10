@@ -163,7 +163,7 @@ func TestWorkspaceWatchClassifiesEventsWithoutAllocating(t *testing.T) {
 		{"source.go", filewatch.Remove, protocol.WorkspaceTreeChanged | protocol.WorkspaceGitChanged},
 		{".gitignore", filewatch.Write, protocol.WorkspaceTreeChanged | protocol.WorkspaceGitChanged | protocol.WorkspaceIgnoreChanged},
 		{filepath.Join("nested", ".gitignore"), filewatch.Write, protocol.WorkspaceTreeChanged | protocol.WorkspaceGitChanged | protocol.WorkspaceIgnoreChanged},
-		{filepath.Join(".git", "HEAD"), filewatch.Write, protocol.WorkspaceGitChanged},
+		{filepath.Join(".git", "HEAD"), filewatch.Write, protocol.WorkspaceGitChanged | protocol.WorkspaceGitRefsChanged},
 		{filepath.Join(".git", "index"), filewatch.Rename, protocol.WorkspaceTreeChanged | protocol.WorkspaceGitChanged | protocol.WorkspaceIgnoreChanged},
 		{filepath.Join(".git", "info", "exclude"), filewatch.Write, protocol.WorkspaceTreeChanged | protocol.WorkspaceGitChanged | protocol.WorkspaceIgnoreChanged},
 		{filepath.Join(".git", "config"), filewatch.Write, protocol.WorkspaceTreeChanged | protocol.WorkspaceGitChanged | protocol.WorkspaceIgnoreChanged},

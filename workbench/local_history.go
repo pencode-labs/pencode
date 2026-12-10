@@ -27,15 +27,16 @@ type localHistoryRow struct {
 type localHistory struct {
 	loading                                  *fileIOJob
 	collapsedDays                            map[string]bool
-	scope, err                               string
+	git                                      *gitFileHistory
 	rows                                     []localHistoryRow
+	scope, err                               string
 	selected                                 protocol.FileVersion
 	revision                                 uint64
 	expanded, directory, more, menu, refresh bool
 }
 
 func (h *localHistory) invalidate(files []protocol.FileEvent, reset bool) {
-	if !h.expanded || h.refresh {
+	if !h.expanded || h.refresh || h.git != nil {
 		return
 	}
 	h.refresh = reset
@@ -47,18 +48,33 @@ func (h *localHistory) invalidate(files []protocol.FileEvent, reset bool) {
 	}
 }
 
-func (m *workspaceModel) showLocalHistory(p *pencodeProject, scope string, directory bool) {
+func (m *workspaceModel) showFileHistory(p *pencodeProject, scope string, directory, git bool) {
 	m.activateProject(p)
 	if m.bottom.active != pencodePanelSourceControl {
 		m.sourceAction("sc-toggle")
 	}
-	h := &p.sourceControl.history
+	s := &p.sourceControl
+	h := &s.history
 	if h.loading != nil {
 		h.loading.cancel()
 	}
+	if strings.HasPrefix(s.PendingOpen, localHistoryOpenPrefix) || strings.HasPrefix(s.PendingOpen, gitHistoryOpenPrefix) {
+		s.PendingOpen, s.PendingPinned = "", false
+	}
 	*h = localHistory{scope: scope, expanded: true, directory: directory, revision: h.revision + 1}
-	m.loadLocalHistory(protocol.FileVersion{})
+	if git {
+		h.git = &gitFileHistory{}
+	}
+	m.refreshFileHistory()
 	m.sourceChanged()
+}
+
+func (m *workspaceModel) refreshFileHistory() {
+	if m.sourceState().history.git != nil {
+		m.loadGitHistory(gitHistoryQuery{})
+	} else {
+		m.loadLocalHistory(protocol.FileVersion{})
+	}
 }
 
 func (m *workspaceModel) loadLocalHistory(before protocol.FileVersion) {
@@ -85,7 +101,9 @@ func (m *workspaceModel) acceptLocalHistory(r *fileIOResult) {
 	if j.kind == fileHistoryRestore {
 		if r.err != nil {
 			m.setProjectStatus(p, r.err.Error())
-			h.err = r.err.Error()
+			if h.git == nil {
+				h.err = r.err.Error()
+			}
 		} else {
 			if f := p.Files[j.version.Path]; f != nil {
 				f.externalChanged = true
@@ -93,7 +111,9 @@ func (m *workspaceModel) acceptLocalHistory(r *fileIOResult) {
 			}
 			m.refreshResourceProject(p)
 			p.sourceControl.RefreshPending = true
-			h.refresh = h.expanded
+			if h.git == nil {
+				h.refresh = h.expanded
+			}
 			m.setProjectStatus(p, fmt.Sprintf(m.tr("已恢复 %s"), j.version.Path))
 		}
 		h.revision++
@@ -106,6 +126,10 @@ func (m *workspaceModel) acceptLocalHistory(r *fileIOResult) {
 	h.revision++
 	if r.err != nil {
 		h.err = r.err.Error()
+		return
+	}
+	if j.kind == fileGitHistory {
+		h.git.accept(j.gitHistory, r.gitHistory)
 		return
 	}
 	if j.version.Time == 0 {
@@ -127,6 +151,12 @@ func (m *workspaceModel) localHistoryAction(id string) {
 	}
 	h := &p.sourceControl.history
 	switch id {
+	case "sc-local-mode", "sc-local-git-mode":
+		git := id == "sc-local-git-mode"
+		if h.expanded && (h.git != nil) != git {
+			m.showFileHistory(p, h.scope, h.directory, git)
+		}
+		return
 	case "sc-local-toggle":
 		h.expanded = !h.expanded
 		h.menu = false
@@ -136,7 +166,14 @@ func (m *workspaceModel) localHistoryAction(id string) {
 			h.loading = nil
 		}
 	case "sc-local-more":
-		if h.more && h.loading == nil && len(h.rows) != 0 {
+		if h.loading != nil {
+			return
+		}
+		if g := h.git; g != nil && g.more {
+			query := g.query
+			query.offset = len(g.commits)
+			m.loadGitHistory(query)
+		} else if h.more && len(h.rows) != 0 {
 			m.loadLocalHistory(h.rows[len(h.rows)-1].version)
 		}
 	case "sc-local-restore":
@@ -239,12 +276,21 @@ func dirtyHistoryTab(root, target string, tabs []*sourceTab) bool {
 }
 
 func (m *workspaceModel) renderLocalHistory(b *sourceVNodeView) {
-	h := &m.sourceState().history
+	s := m.sourceState()
+	h := &s.history
 	title := m.tr("本地历史")
+	switchID, switchLabel := "sc-local-git-mode", "Git History"
+	if h.git != nil {
+		title, switchID, switchLabel = switchLabel, "sc-local-mode", title
+	}
 	b.open("aside", "local-history", "id", "sc-local-history", "class", "sc-local-history", "aria-label", title, "data-collapsed", strconv.FormatBool(!h.expanded))
+	if h.expanded && s.HistoryWidthStyle != "" {
+		b.attr("style", s.HistoryWidthStyle)
+	}
 	b.open("header", "header", "class", "sc-repositories-header")
 	if h.expanded {
 		b.text("h2", "title", title, "id", "sc-local-title", "class", "sc-heading")
+		b.button(switchID, switchLabel, "class", "sc-history-switch", "title", switchLabel)
 	}
 	b.open("button", "toggle", "id", "sc-local-toggle", "type", "button", "class", "pencode-icon-button sc-repositories-toggle", "title", title, "aria-label", title, "aria-expanded", strconv.FormatBool(h.expanded), "aria-controls", "sc-local-list")
 	m.sourceIcon(b, "icon", "chevron-right", "")
@@ -261,7 +307,14 @@ func (m *workspaceModel) renderLocalHistory(b *sourceVNodeView) {
 	b.open("div", "list", "id", "sc-local-list", "class", "sc-repositories-list", "aria-busy", strconv.FormatBool(h.loading != nil))
 	if h.err != "" {
 		b.text("p", "error", h.err, "class", "muted", "role", "status")
-	} else if len(h.rows) == 0 {
+	}
+	if h.git != nil {
+		m.renderGitHistory(b, h)
+		b.close()
+		b.close()
+		return
+	}
+	if h.err == "" && len(h.rows) == 0 {
 		label := "暂无本地历史"
 		if h.loading != nil {
 			label = "正在加载…"
@@ -290,21 +343,30 @@ func (m *workspaceModel) renderLocalHistory(b *sourceVNodeView) {
 			continue
 		}
 		clock, _, _ = strings.Cut(clock, ".")
-		name := path.Base(row.version.Path)
-		b.open("button", row.id, "id", row.id, "type", "button", "class", "sc-local-version", "aria-pressed", strconv.FormatBool(h.selected == row.version), "title", row.tooltip)
-		m.sourceFileIcon(b, "icon", name, false, false)
-		b.open("span", "labels", "class", "sc-local-labels")
-		b.open("span", "summary", "class", "sc-local-summary")
-		b.text("span", "name", name, "class", "sc-repository-name")
-		b.text("span", "time", clock, "class", "sc-local-time")
-		b.close()
-		b.text("span", "path", row.version.Path, "class", "sc-local-path")
-		b.close()
-		b.close()
+		m.renderFileHistoryRow(b, row.id, path.Base(row.version.Path), clock, row.version.Path, row.tooltip, h.selected == row.version, false)
 	}
 	if h.more {
 		sourceButton(b, "sc-local-more", m.tr("加载更早的版本"), h.loading != nil)
 	}
+	b.close()
+	b.close()
+}
+
+func (m *workspaceModel) renderFileHistoryRow(b *sourceVNodeView, id, label, clock, detail, tooltip string, selected, commit bool) {
+	b.open("button", id, "id", id, "type", "button", "class", "sc-local-version", "aria-pressed", strconv.FormatBool(selected), "title", tooltip)
+	if commit {
+		m.sourceIcon(b, "icon", "git-commit", "")
+	} else {
+		m.sourceFileIcon(b, "icon", label, false, false)
+	}
+	b.open("span", "labels", "class", "sc-local-labels")
+	b.open("span", "summary", "class", "sc-local-summary")
+	b.text("span", "name", label, "class", "sc-repository-name")
+	if clock != "" {
+		b.text("span", "time", clock, "class", "sc-local-time")
+	}
+	b.close()
+	b.text("span", "path", detail, "class", "sc-local-path")
 	b.close()
 	b.close()
 }
@@ -319,7 +381,7 @@ func (m *workspaceModel) renderLocalHistoryMenu(b *sourceVNodeView) {
 func (m *workspaceModel) updateLocalHistoryMenu(world *module.Content, state *input.State, x, y float32) bool {
 	s := m.sourceState()
 	h := &s.history
-	if !h.expanded || m.bottom.active != pencodePanelSourceControl || s.modal() || !state.MousePressed(input.MouseRight) && !state.MousePressed(input.MouseLeft) {
+	if !h.expanded || h.git != nil || m.bottom.active != pencodePanelSourceControl || s.modal() || !state.MousePressed(input.MouseRight) && !state.MousePressed(input.MouseLeft) {
 		return false
 	}
 	if h.menu && m.pointerInsideRefs(world, x, y, []string{"sc-local-menu"}) {

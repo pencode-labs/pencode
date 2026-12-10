@@ -10,8 +10,13 @@ import (
 // Keep test history out of user storage and independent of other tests.
 func newPencodeTestSession(t testing.TB, backend *client.Client) *Session {
 	t.Helper()
+	return newPencodeTestSessionWithHistory(t, backend, nil)
+}
+
+func newPencodeTestSessionWithHistory(t testing.TB, backend *client.Client, history *RecentProjects) *Session {
+	t.Helper()
 	directory := t.TempDir()
-	return newSession(backend, filepath.Join(directory, "cache"), filepath.Join(directory, "config"))
+	return newSession(backend, filepath.Join(directory, "cache"), filepath.Join(directory, "config"), history)
 }
 
 func TestSessionHistoryStorageIsolation(t *testing.T) {
@@ -30,7 +35,7 @@ func TestSessionHistoryStorageIsolation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	user := NewSession(nil)
+	user := NewSession(nil, nil)
 	remember(user, "/projects/user")
 	for range 2 {
 		session := newPencodeTestSession(t, nil)
@@ -38,13 +43,13 @@ func TestSessionHistoryStorageIsolation(t *testing.T) {
 			t.Fatal("test session inherited existing history")
 		}
 		remember(session, "/projects/test")
-		recent := loadPencodeRecentProjects(filepath.Dir(session.recentProjects.file))
+		recent := LoadRecentProjects(filepath.Dir(session.recentProjects.file))
 		quick := loadPencodeQuickHistory(filepath.Dir(session.quickHistory.file))
 		if recent.count != 1 || recent.entries[0].Path != "/projects/test" || quick.count != 1 || quick.entries[0].project != "/projects/test" {
 			t.Fatal("test session history was not persisted in its own storage")
 		}
 	}
-	user = NewSession(nil)
+	user = NewSession(nil, nil)
 	if user.recentProjects.count != 1 || user.recentProjects.entries[0].Path != "/projects/user" || user.quickHistory.count != 1 || user.quickHistory.entries[0].project != "/projects/user" {
 		t.Fatal("test sessions changed user history")
 	}

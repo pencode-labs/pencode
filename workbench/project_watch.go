@@ -156,6 +156,9 @@ func (m *workspaceModel) pollProjectWatches() bool {
 			if changes&protocol.WorkspaceGitChanged != 0 {
 				project.sourceControl.RefreshPending = true
 			}
+			if a := m.editor.git; a != nil && a.query.project == project && (reset || changes&(protocol.WorkspaceGitRefsChanged|protocol.WorkspaceRepositoriesChanged) != 0) {
+				a.reload = true
+			}
 			if changes&protocol.WorkspaceRepositoriesChanged != 0 {
 				project.sourceControl.RepositoriesLoaded = false
 				project.sourceControl.repositoriesChangedDuringJob = project.sourceControl.Done != nil
@@ -238,6 +241,7 @@ func (w *pencodeProjectWatch) collect(batch protocol.FileChanges) {
 }
 
 func (m *workspaceModel) distributeFileChanges(project *pencodeProject, files []protocol.FileEvent, reset bool) {
+	m.refreshProjectLanguageOptions(project.Path, files, reset)
 	for _, file := range project.Files {
 		if file.untitled() {
 			continue

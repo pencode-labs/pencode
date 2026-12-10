@@ -25,6 +25,7 @@ type pencodeTheme struct {
 	border, guide    graphics.ColorRGBA
 	bracket          graphics.ColorRGBA
 	link             graphics.ColorRGBA
+	gitAnnotation    [sourceGraphColorCount + 1]graphics.ColorRGBA
 	unusedOpacity    float32
 }
 
@@ -51,7 +52,10 @@ var pencodeThemeIcons = [...]struct{ ref, source, foreground string }{
 	{"reveal-active-file-icon", "icons/locate-fixed.svg", "icon.foreground"},
 	{"reload-from-disk-icon", "icons/refresh-cw.svg", "icon.foreground"},
 	{"find-previous-icon", "icons/chevron-right.svg", "icon.foreground"},
+	{"find-heading-icon", "icons/search.svg", "textLink.foreground"},
 	{"find-toggle-replace-icon", "icons/chevron-right.svg", "icon.foreground"},
+	{"folder-search-heading-icon", "icons/search.svg", "textLink.foreground"},
+	{"folder-search-project-icon", "icons/folder.svg", "descriptionForeground"},
 	{"folder-search-toggle-icon", "icons/chevron-right.svg", "icon.foreground"},
 	{"folder-search-close-icon", "icons/close.svg", "icon.foreground"},
 	{"folder-search-previous-icon", "icons/chevron-right.svg", "icon.foreground"},
@@ -331,6 +335,14 @@ func preparePencodeTheme(id string, theme *syntax.Theme, source string) (pencode
 		return pencodeTheme{}, err
 	}
 	result.link = pencodeSyntaxColor(link)
+	for i, key := range [...]string{"scmGraph.foreground1", "scmGraph.foreground2", "scmGraph.foreground3", "scmGraph.foreground4", "scmGraph.foreground5", "scmGraph.foreground6", "gitDecoration.modifiedResourceForeground"} {
+		value, err := color(key)
+		if err != nil {
+			return pencodeTheme{}, err
+		}
+		result.gitAnnotation[i] = pencodeSyntaxColor(value)
+		result.gitAnnotation[i].A *= .18
+	}
 	for i, key := range [...]string{"editor.findMatchHighlightBackground", "editor.findMatchBackground", "editor.findMatchBorder"} {
 		value, err := color(key)
 		if err != nil {

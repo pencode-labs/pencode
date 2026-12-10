@@ -58,7 +58,7 @@ func TestWorkspaceWatchNativeEvents(t *testing.T) {
 		{"remove", all},
 		{"rename", all},
 		{"git-index", all | protocol.WorkspaceIgnoreChanged},
-		{"git-ref", protocol.WorkspaceGitChanged},
+		{"git-ref", protocol.WorkspaceGitChanged | protocol.WorkspaceGitRefsChanged},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			c, workspace := peer(t, nil)
@@ -212,7 +212,7 @@ func TestWorkspaceWatchExternalGitMetadata(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(metadata, "refs/heads/main"), []byte("reference\n"), 0600); err != nil {
 				t.Fatal(err)
 			}
-			if changes, err := nextWorkspaceChanges(ctx, watch); err != nil || changes != protocol.WorkspaceGitChanged {
+			if changes, err := nextWorkspaceChanges(ctx, watch); err != nil || changes != protocol.WorkspaceGitChanged|protocol.WorkspaceGitRefsChanged {
 				t.Fatalf("external Git metadata: changes=%b, err=%v", changes, err)
 			}
 		})

@@ -25,6 +25,7 @@ func (model *workspaceModel) selectExtensionTab(surface *pencodeExtensionSurface
 
 func (model *workspaceModel) renderEditorTabs(view *htmlui.View, definition *htmlui.Definition[tabProps, struct{}]) {
 	source := model.sourceState()
+	closeBlocked := source.tabCloseBlocked()
 	for tab := range model.editorTabs() {
 		props := tabProps{Model: model, Theme: model.workbenchTheme, Icons: model.fileIcons}
 		var key uint64
@@ -44,7 +45,7 @@ func (model *workspaceModel) renderEditorTabs(view *htmlui.View, definition *htm
 				props.Icon = "icons/file-text.svg"
 			}
 			props.Active, props.Preview = source.Active == comparison.Key, comparison.Preview
-			props.Dirty, props.CloseDisabled = comparison.Result != comparison.Saved, source.busy()
+			props.Dirty, props.CloseDisabled = comparison.Result != comparison.Saved, closeBlocked
 			key = componentKey(comparison.Key) ^ componentKey("sc-tab-group")
 		case tab.surface != nil:
 			surface := tab.surface

@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -206,6 +207,110 @@ func TestSourceControlRepositoryRowActionsRunIndependently(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait(func() bool { return attribute(push, "aria-label") == "Push" && attribute(push, "aria-busy") == "" })
+}
+
+func TestSourceControlCloseComparisonDuringSyncAndPush(t *testing.T) {
+	r := sourceTestRepository(t)
+	const name = "main.go"
+	sourceTestWrite(t, r, name, "package main\n")
+	sourceTestGit(t, r, "add", name)
+	sourceTestGit(t, r, "commit", "-m", "base")
+	remote := filepath.Join(t.TempDir(), "remote.git")
+	sourceTestGit(t, r, "clone", "--bare", r.Root, remote)
+	sourceTestGit(t, r, "remote", "add", "origin", remote)
+	sourceTestGit(t, r, "push", "-u", "origin", "main")
+	hooks := filepath.Join(r.Root, ".git", "hooks")
+	sourceTestGit(t, r, "config", "core.hooksPath", hooks)
+	const hook = "#!/bin/sh\ntouch .git/push-started\nwhile [ ! -f .git/push-release ]; do sleep 0.05; done\n"
+	if err := os.WriteFile(filepath.Join(hooks, "pre-push"), []byte(hook), 0755); err != nil {
+		t.Fatal(err)
+	}
+	started := filepath.Join(r.Root, ".git", "push-started")
+	release := filepath.Join(r.Root, ".git", "push-release")
+
+	t.Setenv("ONIX_PENCODE_PROFILE_PROJECT", r.Root)
+	t.Setenv("ONIX_PENCODE_PROFILE_FILE", name)
+	app, m, _, state := languageInteractionFixture(t)
+	m.languages = nil
+	click := func(t *testing.T, id string) { editorContextClick(t, app, m, state, id) }
+	click(t, "status-source-control")
+	sourceWait(t, app, m)
+	s := m.sourceState()
+	for _, operation := range []string{"sync", "repository-push", "toolbar-push"} {
+		t.Run(operation, func(t *testing.T) {
+			for _, marker := range []string{started, release} {
+				if err := os.Remove(marker); err != nil && !os.IsNotExist(err) {
+					t.Fatal(err)
+				}
+			}
+			t.Cleanup(func() { _ = os.WriteFile(release, nil, 0644) })
+			sourceTestWrite(t, r, name, "package main\n// "+operation+"\n")
+			m.sourceAction("sc-refresh")
+			sourceWait(t, app, m)
+			m.sourceAction("sc-open:changes:" + name)
+			sourceWait(t, app, m)
+			tab := s.activeTab()
+			if tab == nil {
+				t.Fatal("comparison did not open")
+			}
+			sourceTestGit(t, r, "add", name)
+			sourceTestGit(t, r, "commit", "-m", operation)
+			m.sourceAction("sc-refresh")
+			sourceWait(t, app, m)
+			switch operation {
+			case "sync":
+				click(t, "sc-create-commit")
+			case "repository-push":
+				tab.editResult(tab.Result + "// draft\n")
+				click(t, sourceRepositoryActionPrefix+"push:"+r.Root)
+			case "toolbar-push":
+				click(t, "sc-op:push")
+				click(t, "sc-prompt-confirm")
+			}
+			deadline := time.Now().Add(5 * time.Second)
+			for {
+				if _, err := os.Stat(started); err == nil {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("push hook did not start, status %q, notice %q", m.status, s.Notice)
+				}
+				languageInteractionStep(t, app)
+				time.Sleep(time.Millisecond)
+			}
+			switch operation {
+			case "sync":
+				click(t, "sc-close-tab:"+tab.Key)
+			case "repository-push":
+				tabContextRightClick(t, app, m, state, "sc-tab-group:"+tab.Key)
+				click(t, "tab-context-close")
+				if s.Prompt != "discard-tabs" || s.activeTab() != tab {
+					t.Fatal("closing a comparison with unsaved edits did not ask for confirmation")
+				}
+				click(t, "sc-prompt-confirm")
+			case "toolbar-push":
+				modifier := input.KeyLeftControl
+				if runtime.GOOS == "darwin" {
+					modifier = input.KeyLeftSuper
+				}
+				state.Enqueue(input.Event{Kind: input.EventKeyDown, Key: modifier})
+				state.Enqueue(input.Event{Kind: input.EventKeyDown, Key: input.KeyW})
+				state.Enqueue(input.Event{Kind: input.EventKeyUp, Key: input.KeyW})
+				state.Enqueue(input.Event{Kind: input.EventKeyUp, Key: modifier})
+				languageInteractionStep(t, app)
+			}
+			if len(s.Tabs) != 0 || s.visible() || !s.repositoryBusy(r.Root) {
+				t.Fatal("comparison did not close while the Git job was running")
+			}
+			if err := os.WriteFile(release, nil, 0644); err != nil {
+				t.Fatal(err)
+			}
+			sourceWait(t, app, m)
+			if len(s.Tabs) != 0 || s.Snapshot.Sync != (sourceSyncStatus{}) {
+				t.Fatal("Git completion reopened the comparison or left stale tracking counts")
+			}
+		})
+	}
 }
 
 func TestSourceControlBranchCheckoutDuringCommitAndSync(t *testing.T) {

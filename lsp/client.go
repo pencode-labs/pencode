@@ -63,7 +63,7 @@ func Connect(ctx context.Context, options Options, conn io.ReadWriteCloser) (*Cl
 	params := map[string]any{
 		// The GUI PID is meaningless on another host; pipe lifetime owns the server.
 		"processId": nil, "clientInfo": map[string]string{"name": "pencode", "version": "1"},
-		"rootUri": c.Root, "capabilities": caps, "workspaceFolders": []WorkspaceFolder{{c.Root, filepath.Base(options.Root)}},
+		"capabilities": caps, "workspaceFolders": []WorkspaceFolder{{c.Root, filepath.Base(options.Root)}},
 	}
 	if len(options.InitializationOptions) > 0 {
 		params["initializationOptions"] = options.InitializationOptions
@@ -84,28 +84,23 @@ func Connect(ctx context.Context, options Options, conn io.ReadWriteCloser) (*Cl
 		}
 	}
 	if raw := c.Capabilities["textDocumentSync"]; len(raw) > 0 {
-		var kind int
-		if json.Unmarshal(raw, &kind) == nil {
-			c.syncKind, c.openClose = kind, true
-		} else {
-			var sync struct {
-				Save      json.RawMessage `json:"save"`
-				Change    int             `json:"change"`
-				OpenClose bool            `json:"openClose"`
-				WillSave  bool            `json:"willSave"`
+		var syncOptions struct {
+			Save      json.RawMessage `json:"save"`
+			Change    int             `json:"change"`
+			OpenClose bool            `json:"openClose"`
+			WillSave  bool            `json:"willSave"`
+		}
+		if err := json.Unmarshal(raw, &syncOptions); err != nil {
+			return fail(fmt.Errorf("lsp: invalid textDocumentSync: %w", err))
+		}
+		c.syncKind, c.openClose, c.willSave = syncOptions.Change, syncOptions.OpenClose, syncOptions.WillSave
+		if len(syncOptions.Save) > 0 && string(syncOptions.Save) != "false" && string(syncOptions.Save) != "null" {
+			c.save = true
+			var save struct {
+				IncludeText bool `json:"includeText"`
 			}
-			if err := json.Unmarshal(raw, &sync); err != nil {
-				return fail(err)
-			}
-			c.syncKind, c.openClose, c.willSave = sync.Change, sync.OpenClose, sync.WillSave
-			if len(sync.Save) > 0 && string(sync.Save) != "false" && string(sync.Save) != "null" {
-				c.save = true
-				var save struct {
-					IncludeText bool `json:"includeText"`
-				}
-				_ = json.Unmarshal(sync.Save, &save)
-				c.saveText = save.IncludeText
-			}
+			_ = json.Unmarshal(syncOptions.Save, &save)
+			c.saveText = save.IncludeText
 		}
 	}
 	if c.syncKind < 0 || c.syncKind > 2 {

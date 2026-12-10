@@ -74,6 +74,7 @@ func TestDebugRemoteAttachFromProjectJSON(t *testing.T) {
 		"label":"remote", "adapter":"Example", "request":"attach", "host":"127.0.0.1", "port":`+port+`,
 		"configuration":{"port":9003,"target":9007199254740993}
 	}]`)
+	resourceTestWrite(t, p, ".pencode/dap/Example.json", `{"attach":{"port":9000,"cwd":"${workspaceFolder}"}}`)
 	m.startDebug()
 	waitDebugConfigs(t, m)
 	conn, err := listener.Accept()
@@ -99,7 +100,8 @@ func TestDebugRemoteAttachFromProjectJSON(t *testing.T) {
 			if command == "initialize" && string(args["adapterID"]) != `"Example"` {
 				t.Fatalf("incorrect adapter identity: %s", msg.Arguments)
 			}
-			if command == "attach" && (len(args) != 2 || string(args["port"]) != "9003" || string(args["target"]) != "9007199254740993") {
+			cwd, _ := json.Marshal(p.Path)
+			if command == "attach" && (len(args) != 3 || string(args["port"]) != "9003" || string(args["target"]) != "9007199254740993" || string(args["cwd"]) != string(cwd)) {
 				t.Fatalf("incorrect attach arguments: %s", msg.Arguments)
 			}
 		case <-time.After(time.Until(deadline)):

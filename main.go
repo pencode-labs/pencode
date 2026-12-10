@@ -118,7 +118,9 @@ func main() {
 		panic(err)
 	}
 	application.plan, application.source, application.executable, application.recorder = plan, source, executable, recorder
-	application.remoteListeners = remotelisten.Open(filepath.Join(directory, "pencode"))
+	configDirectory := filepath.Join(directory, "pencode")
+	application.recentProjects = workbench.LoadRecentProjects(configDirectory)
+	application.remoteListeners = remotelisten.Open(configDirectory)
 	defer application.remoteListeners.Close()
 	defer application.native.Close()
 	// Finder events are delivered to the active window of this application.

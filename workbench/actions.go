@@ -125,6 +125,9 @@ func (model *workspaceModel) fileContextRefs() []string {
 	return pencodeFileContextRefs[:]
 }
 func (model *workspaceModel) editorContextRefs() []string {
+	if model.languageUI.contextGutter {
+		return []string{gitAnnotationRef}
+	}
 	if model.actions.rightRefs != nil && !model.sourceState().visible() {
 		return model.actions.rightRefs
 	}

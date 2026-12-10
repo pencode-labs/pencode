@@ -54,6 +54,9 @@ func (model *workspaceModel) syncTooltip(world *module.Content, now time.Time) {
 	p := state.Pointer()
 	var control ecs.Entity
 	var button htmlui.Control
+	var bounds htmlui.Rect
+	var label string
+	zoom := max(float32(model.settings.Zoom)/100, .01)
 	if p.Device == input.PointerDeviceMouse {
 		for entity, pair := range world.Query2[htmlui.Control, scene.InputState2D]() {
 			c, pointer := pair.A.Get(), pair.B.Get()
@@ -62,18 +65,18 @@ func (model *workspaceModel) syncTooltip(world *module.Content, now time.Time) {
 				break
 			}
 		}
+		if control != 0 {
+			if node, found := world.HTMLNode(model.surface, button.ID); found {
+				label = tooltipText(node)
+			}
+		} else if model.editor.git != nil {
+			control, label, bounds = model.gitAnnotationTooltip(world, p.X/zoom, p.Y/zoom)
+		}
 	}
 	if control == 0 {
 		*t = pencodeTooltip{}
-	} else {
-		node, found := world.HTMLNode(model.surface, button.ID)
-		label := ""
-		if found {
-			label = tooltipText(node)
-		}
-		if control != t.control || label != t.text {
-			*t = pencodeTooltip{control: control, id: button.ID, text: label, due: now.Add(pencodeTooltipDelay)}
-		}
+	} else if control != t.control || label != t.text {
+		*t = pencodeTooltip{control: control, id: button.ID, text: label, due: now.Add(pencodeTooltipDelay)}
 	}
 	if p.Down || p.Pressed || p.Released || p.WheelX != 0 || p.WheelY != 0 || model.uiKey(state, input.KeyEscape) {
 		t.open, t.dismissed = false, true
@@ -98,16 +101,20 @@ func (model *workspaceModel) syncTooltip(world *module.Content, now time.Time) {
 	if !t.open {
 		return
 	}
-	position := world.Ref[scene.UIGlobalTransform](t.control)
-	buttonSize := world.Ref[scene.Size2D](t.control)
+	if bounds.Height == 0 {
+		position := world.Ref[scene.UIGlobalTransform](t.control)
+		buttonSize := world.Ref[scene.Size2D](t.control)
+		if position == nil || buttonSize == nil {
+			return
+		}
+		bounds = htmlui.Rect{X: position.Matrix[12] / zoom, Y: position.Matrix[13] / zoom, Height: buttonSize.Height * position.Matrix[5] / zoom}
+	}
 	root, _ := world.HTMLNode(model.surface, "pencode-root")
 	viewport, _ := root.Bounds()
 	size, measured := popup.Bounds()
-	if position == nil || buttonSize == nil || !measured {
+	if !measured {
 		return
 	}
-	zoom := max(float32(model.settings.Zoom)/100, .01)
-	bounds := htmlui.Rect{X: position.Matrix[12] / zoom, Y: position.Matrix[13] / zoom, Height: buttonSize.Height * position.Matrix[5] / zoom}
 	x := max(8, min(bounds.X, viewport.Width-size.Width-8))
 	y := bounds.Y + bounds.Height + 6
 	if y+size.Height > viewport.Height-8 {

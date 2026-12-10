@@ -14,9 +14,7 @@ await serveExtension({
     selectors: [{ match: Match.FileSuffix, pattern: '.txt' }],
   }],
 }, {
-  editor(message) {
-    return { view: { html: '<p>只读预览</p>', css: '' } };
-  },
+  newEditor: () => () => ({ view: { html: '<p>只读预览</p>', css: '' } }),
 });
 ```
 
@@ -40,4 +38,4 @@ npm test
 
 语言包通过 `languagePacks: [{ id, label, path }]` 注册，使用 PEB v20 的 `LanguagePacks` 能力；格式与 Go 相同。参见[语言包文档与示例](../../docs/localization.zh-CN.md)。
 
-有状态编辑器使用 `newEditor(signal)`，返回该视图独享的 `editor` 处理函数，例如 `{ newEditor: () => createViewer() }`。服务端在同一窗口内复用进程，关闭标签取消该视图的 signal 并释放处理函数，不影响其他视图。底层 `Frame.session` 与 `Writer.send(kind, id, payload, session)` 对应 v20 的 20 字节帧头，request ID 在各 session 内独立。
+`newEditor(signal)` 为每个视图返回独立的处理函数。服务端在同一窗口内复用进程，关闭标签会取消该视图的 signal 并释放处理函数。底层 `Frame.session` 与 `Writer.send(kind, id, payload, session)` 对应 v20 的 20 字节帧头，request ID 在各 session 内独立。

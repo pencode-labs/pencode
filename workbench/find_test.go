@@ -49,8 +49,17 @@ func TestFindReplaceNativeControlsAndUndo(t *testing.T) {
 	if !m.replaceOpen {
 		t.Fatal("toggle did not reveal replace")
 	}
-	if bounds := editorContextBounds(t, m, "find-toggle-replace"); bounds.Height < 55 {
-		t.Fatalf("expanded toggle does not span both rows: %+v", bounds)
+	query := editorContextBounds(t, m, "find-query")
+	replace := editorContextBounds(t, m, "replace-query")
+	if query.Width < 100 || replace.X != query.X || replace.Width != query.Width || replace.Y < query.Y+query.Height {
+		t.Fatalf("find and replace fields are not aligned: query=%+v replace=%+v", query, replace)
+	}
+	bar := editorContextBounds(t, m, "find-bar")
+	for _, ref := range []string{"find-options", "replace-row"} {
+		group := editorContextBounds(t, m, ref)
+		if group.X < query.X+query.Width || group.X+group.Width > bar.X+bar.Width {
+			t.Fatalf("%s escapes the toolbar: group=%+v bar=%+v", ref, group, bar)
+		}
 	}
 	dispatch("replace-query", "替换")
 	dispatch("replace-one", "")

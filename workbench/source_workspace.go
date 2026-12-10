@@ -24,7 +24,12 @@ const (
 	sourceQuery sourceJobKind = iota
 	sourceWrite
 	sourceRefresh
+	sourcePush
 )
+
+func (kind sourceJobKind) writesRepository() bool {
+	return kind == sourceWrite || kind == sourcePush
+}
 
 type sourceResult struct {
 	Err               error
@@ -60,7 +65,7 @@ type sourcePanelKey struct {
 	Files, CommitFiles                       *sourceFile
 	Commits                                  *sourceCommit
 	Locale, RepositoryError                  string
-	ChangesWidthStyle                        string
+	ChangesWidthStyle, HistoryWidthStyle     string
 	Message, Selected, MergeMessage          string
 	Repositories                             sourceRepositoryListKey
 	Changes                                  [3]sourceRowRange
@@ -69,7 +74,7 @@ type sourcePanelKey struct {
 	TreeRevision, HistoryRevision            uint64
 	FileCount, CommitCount, CommitFileCount  int
 	Busy, Modal, HasMore, Multiline, Syncing bool
-	Resizing                                 bool
+	Resizing                                 pencodeResizeTarget
 	Rebasing                                 bool
 	GraphRefreshing                          bool
 }
@@ -111,6 +116,7 @@ type pencodeSourceControl struct {
 	refreshButton                           string
 	RepositoryError                         string
 	RepositoriesWidthStyle                  string
+	HistoryWidthStyle                       string
 	lastClick                               string
 	OpenID, OpenKey                         string
 	MenuHash                                string
@@ -212,6 +218,11 @@ func (s *pencodeSourceControl) unsavedRepositories() bool {
 func (s *pencodeSourceControl) busy() bool {
 	root := s.Snapshot.Repository.Root
 	return s.repositoryJobs[root].Done != nil || s.Done != nil && (s.JobKind != sourceRefresh || root == "")
+}
+
+func (s *pencodeSourceControl) tabCloseBlocked() bool {
+	// Repository jobs update snapshots independently of open comparisons.
+	return s.Done != nil && s.JobKind != sourceRefresh && s.JobKind != sourcePush
 }
 
 func (s *pencodeSourceControl) cancelRefresh() {
@@ -467,7 +478,7 @@ func (m *workspaceModel) pollSourceResult(s *pencodeSourceControl, project *penc
 			s.MenuOpen, s.BranchMenuOpen = false, false
 		}
 		if snapshot := result.Snapshot; snapshot != nil && snapshot.Repository.Root != "" {
-			if s.JobKind == sourceWrite && snapshot.Repository.Root == s.jobRoot && s.jobRoot != s.Snapshot.Repository.Root {
+			if s.JobKind.writesRepository() && snapshot.Repository.Root == s.jobRoot && s.jobRoot != s.Snapshot.Repository.Root {
 				s.cacheRepositorySnapshot(s.jobRoot, snapshot)
 			} else {
 				if snapshot.Repository.Root != s.Snapshot.Repository.Root {
@@ -645,7 +656,7 @@ func (m *workspaceModel) updateSourceControl(world *module.Content, state *input
 		changed = true
 	}
 	if m.bottom.active == pencodePanelSourceControl && s.history.expanded && s.history.refresh && s.history.loading == nil && !s.history.menu {
-		m.loadLocalHistory(protocol.FileVersion{})
+		m.refreshFileHistory()
 		changed = true
 	}
 	if m.followSourceRepository() {
@@ -1159,7 +1170,7 @@ func (m *workspaceModel) sourceCloseBlocked(project *pencodeProject) bool {
 		if m.pollSourceResult(s, p) {
 			m.sourceChanged()
 		}
-		if s.unsavedRepositories() || len(s.repositoryJobs) != 0 || s.Done != nil && s.JobKind == sourceWrite {
+		if s.unsavedRepositories() || len(s.repositoryJobs) != 0 || s.Done != nil && s.JobKind.writesRepository() {
 			m.activateProject(p)
 			if s.unsavedRepositories() {
 				s.Notice = m.tr("差异或合并编辑标签中有未保存的修改，请保存或关闭这些标签后再关闭项目或窗口。")

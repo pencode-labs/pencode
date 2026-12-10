@@ -55,6 +55,7 @@ const (
 	FileHistoryRead
 	DiskStorage
 	IndexDelta
+	GitBlame
 )
 
 type WorkspaceChange uint32
@@ -64,6 +65,7 @@ const (
 	WorkspaceGitChanged
 	WorkspaceRepositoriesChanged
 	WorkspaceIgnoreChanged
+	WorkspaceGitRefsChanged
 )
 
 type Port struct {

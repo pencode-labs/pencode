@@ -236,10 +236,14 @@ func (s *services) git(ctx context.Context, root string, d *protocol.Decoder, e 
 	if err != nil {
 		return err
 	}
-	if len(args) == 2 && args[0] == "rev-parse" && args[1] == "--show-toplevel" {
+	discovery := args
+	if len(args) == 4 && args[0] == "-C" && filepath.IsLocal(args[1]) {
+		discovery = args[2:]
+	}
+	if len(discovery) == 2 && discovery[0] == "rev-parse" && discovery[1] == "--show-toplevel" {
 		s.mu.Lock()
 		discovered := strings.TrimSuffix(string(data), "\n")
-		if s.roots[root] {
+		if s.roots[root] && !s.roots[discovered] {
 			s.roots[discovered] = true
 			s.derived[discovered] = root
 		}
@@ -248,6 +252,31 @@ func (s *services) git(ctx context.Context, root string, d *protocol.Decoder, e 
 	e.Bytes(data)
 	return nil
 }
+
+func gitBlame(ctx context.Context, root string, d *protocol.Decoder, e *protocol.Encoder) error {
+	name, source := filepath.FromSlash(d.String()), d.Bytes()
+	if d.Done() != nil || root == "" || !filepath.IsLocal(name) || filepath.Clean(name) != name || name == "." {
+		return protocol.ErrProtocol
+	}
+	// Starting from the file's directory selects the innermost repository.
+	dir, base := filepath.Join(root, filepath.Dir(name)), filepath.Base(name)
+	args := []string{"blame", "--incremental", "--encoding=UTF-8", "--no-textconv", "--contents", "-", "--", base}
+	var out limitedOutput
+	if err := runGit(ctx, dir, args, source, &out); err != nil {
+		// A new path (or an unborn branch) attributes the entire buffer to the working tree.
+		head, checkErr := command(ctx, dir, []string{"rev-parse", "--revs-only", "HEAD"})
+		if checkErr == nil && len(head) != 0 {
+			head, checkErr = command(ctx, dir, []string{"ls-tree", "-z", "--name-only", strings.TrimSpace(string(head)), "--", base})
+		}
+		if checkErr != nil || len(head) != 0 {
+			return err
+		}
+		out.data = nil
+	}
+	e.Bytes(out.data)
+	return nil
+}
+
 func (s *services) diff(ctx context.Context, d *protocol.Decoder, e *protocol.Encoder) error {
 	left, right := d.Bytes(), d.Bytes()
 	if err := d.Done(); err != nil {

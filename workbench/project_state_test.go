@@ -32,6 +32,7 @@ func TestProjectStateRoundTrip(t *testing.T) {
 	p.tree.position = -1230
 	p.sourceControl.Snapshot.Repository.Root = p.Path + "/nested"
 	p.sourceControl.RepositoriesCollapsed, p.sourceControl.RepositoriesWidthStyle = true, "width:300px;"
+	p.sourceControl.HistoryWidthStyle = "width:320px;"
 	m.toggleSidebar()
 	m.sidebarWidthStyle, m.sourceChangesWidthStyle = "flex-basis:300px;", "width:260px;"
 	m.bottom.active, m.bottom.heightStyle = pencodePanelSourceControl, "height:320px;max-height:75%;"
@@ -44,7 +45,7 @@ func TestProjectStateRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Restore in another session, through the real workspace/document protocol.
-	next := &workspaceModel{backend: m.backend, session: newSession(m.backend, "", s.stateDirectory), activeProjectIndex: -1}
+	next := &workspaceModel{backend: m.backend, session: newSession(m.backend, "", s.stateDirectory, nil), activeProjectIndex: -1}
 	t.Cleanup(func() {
 		for _, project := range next.projects {
 			project.stopScan()
@@ -78,6 +79,9 @@ func TestProjectStateRoundTrip(t *testing.T) {
 	}
 	if !restored.sourceControl.RepositoriesCollapsed || restored.sourceControl.RepositoriesWidthStyle != p.sourceControl.RepositoriesWidthStyle {
 		t.Fatal("repository sidebar layout was not restored")
+	}
+	if restored.sourceControl.HistoryWidthStyle != p.sourceControl.HistoryWidthStyle {
+		t.Fatal("file history width was not restored")
 	}
 }
 

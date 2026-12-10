@@ -187,6 +187,8 @@ func (s *services) dispatch(ctx context.Context, payload []byte, reply *serviceR
 		return s.searchText(ctx, root, &d, reply.encoder())
 	case protocol.GitCommand:
 		return s.git(ctx, root, &d, reply.encoder())
+	case protocol.GitBlame:
+		return gitBlame(ctx, root, &d, reply.encoder())
 	case protocol.GitRepositories:
 		return s.gitRepositories(ctx, root, &d, reply.encoder())
 	case protocol.GitCheckIgnore:

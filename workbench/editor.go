@@ -25,11 +25,13 @@ type pencodeEditor struct {
 	compositionSource, compositionValue piecetree.Snapshot
 	caretContent                        piecetree.Snapshot
 	caretInfo                           string
+	pagedEditorStyle, pagedGutterStyle  string
 	compositionText                     string
 	sourceLines                         []int
 	numberBuffer                        []byte
 	linkSpans                           []scene.TextSpan2D
 	compositionSpans                    []scene.TextSpan2D
+	git                                 *pencodeGitAnnotations
 	navigationPaint                     pencodeNavigationPaint
 	debugPaint                          pencodeDebugPaint
 	layoutKey                           pencodeGutterLayoutKey
@@ -45,6 +47,8 @@ type pencodeEditor struct {
 	control, text, gutter, numbers      ecs.Entity
 	guide                               ecs.Entity
 	caretIndex, caretLine               int
+	caretPageLine, caretPageColumn      uint64
+	pagedGutterWidth, pagedFontSize     int
 	needsFocus                          bool
 	restoreFocus                        bool
 }
@@ -56,6 +60,7 @@ type pencodeGutterLayoutKey struct {
 	fontSize, dpi       float64
 	wrapWidth, tabWidth float32
 	foldRevision        uint64
+	lineOffset          uint64
 	wrapMode            scene.TextWrapMode
 }
 
@@ -225,9 +230,6 @@ func (editor *pencodeEditor) syncText(world *module.Content, surface ecs.Entity,
 func (editor *pencodeEditor) syncCaretStatus(world *module.Content, surface ecs.Entity, model *workspaceModel) {
 	field, ok := world.Get[engineui.TextField](editor.control)
 	visible := ok && model.screen == pencodeWorkspace && model.textEditorActive()
-	if visible && editor.caretLine != 0 && editor.caretContent == field.Text() && editor.caretIndex == field.Caret {
-		return
-	}
 	if !visible && editor.caretLine == 0 {
 		return
 	}
@@ -236,18 +238,28 @@ func (editor *pencodeEditor) syncCaretStatus(world *module.Content, surface ecs.
 		return
 	}
 	label := ""
-	editor.caretContent, editor.caretIndex, editor.caretLine = piecetree.Snapshot{}, 0, 0
 	if visible {
-		document := model.activeFile().snapshotBuffer()
+		file := model.activeFile()
+		if editor.caretLine != 0 && editor.caretContent == field.Text() && editor.caretIndex == field.Caret &&
+			editor.caretPageLine == file.page.Line && editor.caretPageColumn == file.page.Column {
+			return
+		}
+		document := file.snapshotBuffer()
 		line, column := document.Position(document.ByteOffset(field.Caret))
-		line, column = line+1, column+1
+		fileColumn := uint64(column) + 1
+		if line == 0 {
+			fileColumn += file.page.Column
+		}
 		var buffer [64]byte
 		value := append(buffer[:0], "Ln "...)
-		value = strconv.AppendInt(value, int64(line), 10)
+		value = strconv.AppendUint(value, file.page.Line+uint64(line)+1, 10)
 		value = append(value, ", Col "...)
-		value = strconv.AppendInt(value, int64(column), 10)
+		value = strconv.AppendUint(value, fileColumn, 10)
 		label = string(value)
-		editor.caretContent, editor.caretIndex, editor.caretLine = field.Text(), field.Caret, line
+		editor.caretContent, editor.caretIndex, editor.caretLine = field.Text(), field.Caret, line+1
+		editor.caretPageLine, editor.caretPageColumn = file.page.Line, file.page.Column
+	} else {
+		editor.caretContent, editor.caretIndex, editor.caretLine = piecetree.Snapshot{}, 0, 0
 	}
 	// Update only the status text; caret movement must not rebuild the file tree.
 	editor.caretInfo = label
@@ -320,12 +332,23 @@ func (editor *pencodeEditor) syncPaint(valueText *scene.Text2D, field engineui.T
 
 func (editor *pencodeEditor) syncGutter(world *module.Content, surface ecs.Entity, model *workspaceModel) {
 	visible := model.screen == pencodeWorkspace && model.textEditorActive()
+	width := 0
+	if visible {
+		width = model.gitAnnotationWidth()
+	}
+	model.updateGitAnnotations(width)
+	if width == 0 && editor.git != nil {
+		editor.git.paint.hide(world)
+	}
 	if !visible {
 		return
 	}
 	valueText := world.Mut[scene.Text2D](editor.text)
 	if valueText == nil {
 		return
+	}
+	if width > 0 && editor.git.fitWidth(valueText, max(200, 16+14*model.settings.FontSize)) {
+		model.refreshRegion(world, pencodeRefreshEditor)
 	}
 	valueTransform, _ := world.Get[scene.UITransform](editor.text)
 	if !world.IsAlive(editor.gutter) {
@@ -371,6 +394,7 @@ func (editor *pencodeEditor) syncGutter(world *module.Content, surface ecs.Entit
 	numbers.InkOffsetY = valueText.InkOffsetY
 	model.ensureSyntaxTheme()
 	numbers.Color = pencodeSyntaxColor(model.syntaxTheme.Color("editorLineNumber.foreground"))
+	bounds.Width -= float32(width)
 	numbers.TextAlignment, numbers.WrapWidth = scene.TextAlignRight, float32(bounds.Width)-23-foldIconSize
 	lineHeight := numbers.LineHeight
 	if lineHeight <= 0 {
@@ -385,12 +409,15 @@ func (editor *pencodeEditor) syncGutter(world *module.Content, surface ecs.Entit
 		return originY+rect.Y >= bounds.Height
 	})
 	key := gutterLayoutKey(valueText)
+	file := model.activeFile()
+	key.lineOffset = file.page.Line
 	_, _, firstRow, _ := scene.TextLineRange2D(valueText, first)
-	if key != editor.layoutKey || first != editor.firstLine || last != editor.lastLine {
+	layoutChanged := key != editor.layoutKey || first != editor.firstLine || last != editor.lastLine
+	if layoutChanged {
 		editor.sourceLines = editor.sourceLines[:0]
 		buffer := editor.numberBuffer[:0]
 		previousY := firstRow.Y
-		document := model.activeFile().snapshotBuffer()
+		document := file.snapshotBuffer()
 		value := valueText.Text()
 		indexed := document.MatchesSnapshot(value)
 		for index := first; index < last; index++ {
@@ -408,7 +435,7 @@ func (editor *pencodeEditor) syncGutter(world *module.Content, surface ecs.Entit
 					line, _ = value.Position(start)
 				}
 				number = line + 1
-				buffer = strconv.AppendInt(buffer, int64(number), 10)
+				buffer = strconv.AppendUint(buffer, key.lineOffset+uint64(number), 10)
 			}
 			editor.sourceLines = append(editor.sourceLines, number)
 		}
@@ -421,6 +448,9 @@ func (editor *pencodeEditor) syncGutter(world *module.Content, surface ecs.Entit
 	editor.firstLine, editor.lastLine = first, last
 	numberTransform := world.Mut[scene.UITransform](editor.numbers)
 	numberTransform.Translation.Y.Value = originY + firstRow.Y
+	if width != 0 {
+		editor.git.paint.sync(world, model, valueText, stack, bounds.Width, float32(width), originY+firstRow.Y, firstRow.Y, layoutChanged)
+	}
 	editor.paintFoldIcons(world, model, valueText, bounds, originY, lineHeight, stack)
 }
 
@@ -478,6 +508,11 @@ func (editor *pencodeEditor) syncWidthGuide(world *module.Content, widthPercent 
 }
 
 func (editor *pencodeEditor) dispose(world *module.Content) {
+	if editor.git != nil {
+		editor.git.stop()
+		editor.git.worker.close()
+		editor.git.paint.dispose(world)
+	}
 	if editor.foldWorker != nil {
 		editor.foldWorker.close()
 	}

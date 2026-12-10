@@ -104,8 +104,12 @@ func TestProjectMenuInteraction(t *testing.T) {
 			if allocations := testing.AllocsPerRun(100, func() { m.focusProjectMenu(m.fontResources) }); allocations != 0 {
 				t.Fatalf("idle project menu allocated %g times", allocations)
 			}
-			history := &pencodeRecentProjects{}
-			s.recentProjects = history
+			history := s.recentProjects
+			for history.count != 0 {
+				if err := history.remove(history.entries[0]); err != nil {
+					t.Fatal(err)
+				}
+			}
 			click("add-project")
 			trigger := editorContextBounds(t, m, projectMenuRecent)
 			scale := float64(m.settings.Zoom) / 100

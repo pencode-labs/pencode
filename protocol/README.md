@@ -1,4 +1,8 @@
-# Pencode CS v29
+# Pencode CS v31
+
+v31 增加 GitBlame。客户端发送工作区路径、相对文件名和当前编辑器文本，服务端返回 Git 的增量逐行归属记录。当前分支尚未提交过的文件返回空记录，其内容均视为未提交。
+
+v30 为文档分段增加起点的行列号，并支持从指定字节位置向前读取一段。客户端和服务端需同时更新。
 
 v29 的 IndexOpen 支持保留可查询的旧索引，同时强制核对磁盘。客户端和服务端需同时更新。
 
@@ -35,7 +39,7 @@ GUI 和无头服务通过有序双向字节流通信。本地传输是子进程�
 | 偏移 | 长度 | 内容 |
 | --- | --- | --- |
 | 0 | 4 | `pcs\0` |
-| 4 | 2 | 协议版本，当前 27 |
+| 4 | 2 | 协议版本，当前 30 |
 | 6 | 2 | Kind，见 protocol.go |
 | 8 | 8 | 非零 request ID |
 | 16 | 4 | 保留的 stream ID，当前必须为 0 |
@@ -52,10 +56,10 @@ v10 为 WorkspaceWatch 增加独立游标、工作区相对路径事件和完整
 | WorkspaceOpen | path:string | id:u64, path:string, name:string |
 | WorkspaceClose | id:u64 | 空 |
 | DirectoryRead | workspace:u64, path:string | count:u32, {name:string, mode:u32}[] |
-| DocumentOpen | workspace:u64, path:string, mode:u32 | id:u64, version:u64, content:string, offset:u64, size:u64, paged:u32 |
+| DocumentOpen | workspace:u64, path:string, mode:u32 | id:u64, version:u64, content:string, offset:u64, size:u64, line:u64, column:u64, paged:u32 |
 | DocumentCreate | workspace:u64, path:string, content:string | id:u64, version:u64 |
 | DocumentChange | id:u64, baseVersion:u64, pageOffset:u64, start:u32, end:u32, text:string | version:u64 |
-| DocumentRead | id:u64, version:u64, offset:u64 | content:string, offset:u64, size:u64, paged:u32 |
+| DocumentRead | id:u64, version:u64, offset:u64, before:u32 | content:string, offset:u64, size:u64, line:u64, column:u64, paged:u32 |
 | DocumentSave | id:u64, version:u64 | 空 |
 | DocumentClose | id:u64 | 空 |
 | DocumentMove | id:u64, workspace:u64, path:string | 空 |
@@ -66,6 +70,8 @@ v10 为 WorkspaceWatch 增加独立游标、工作区相对路径事件和完整
 | ResourceImport | target:u64, source:string, directory:string, overwrite:u32 | destination:string |
 
 directory 只接受 0/1；DocumentOpen mode 接受 0（路径）、1（检查文本）、2（用户确认以文本打开）；ResourceTransfer flags 的 bit 0 表示移动，bit 1 表示碰撞时生成副本名称。DocumentMove 在文件系统移动完成后重定位打开的文档，保留其未保存缓冲和磁盘基线。二进制文件打开只校验普通文件，返回零文档 ID 和空内容。
+
+DocumentRead 的 `before` 只接受 0/1。为 1 时，指定偏移是所读分段的排他终点。返回的 `line` 和 `column` 是实际分段起点的零基行号和 Unicode 码点列号，换行按 LF 计数，包含未保存编辑。
 
 v12 新增 ResourceImport：source 是服务端主机的绝对原生路径，directory 是目标工作区内的目录，overwrite 只接受 0/1。未确认覆盖时遇到同名资源返回 Conflict；确认后目录合并，同名文件替换。GUI 只在本地工作区将系统剪贴板文件传给此请求，远端工作区不能使用本机路径。GUI 与 server 必须同时更新。
 
@@ -90,6 +96,7 @@ IndexOpen 的 full=1 或 previous=0 强制完整扫描；full=0 且 previous 非
 | SettingsSave | data:bytes（JSON object） | 空 |
 | DiskStorage | clean:u32（分类位掩码，0 表示仅统计） | host:string, problem:string, removedBytes:u64, removedFiles:u64, {bytes:u64, files:u64}[8] |
 | GitCommand | args:string[] | output:bytes |
+| GitBlame | path:string, content:bytes | output:bytes |
 | GitRepositories | index:u64（0 表示实时扫描） | count:u32, {root:string}[]（项目及其子目录内的仓库） |
 | GitRebasing | 空 | rebasing:u32（0 或 1） |
 | WorkspaceWatch | after:u64（首次为 0；root 为工作区目录） | version:u64, changes:u32, reset:u32, files[] |

@@ -296,7 +296,7 @@ python3 tools/build_material_icons.py
 
 ## 代码高亮与主题
 
-Pencode 和引擎的 Markdown 代码块共用 Onix 的 `syntax` 包，使用固定版本的 [textmate-go](https://github.com/eugenioenko/textmate-go/tree/v0.2.2) 读取 TextMate grammar。按文件名、语言 ID 或 Markdown 围栏别名识别语言；未知语言保持纯文本。高亮不构建语法树，词法 token 保留完整 scope 栈，并沿用现有 VS Code 主题与自定义高亮类别覆盖。
+Pencode 和引擎的 Markdown 代码块共用 Onix 的 `syntax` 包，使用 Onix 的内置词法规则生成 TextMate scope。按文件名、语言 ID 或 Markdown 围栏别名识别语言；未知语言保持纯文本。高亮不构建语法树，词法 token 保留完整 scope 栈，并沿用现有 VS Code 主题与自定义高亮类别覆盖。
 
 每行缓存结束状态和 token。编辑后从首个受影响行重新着色，进入未改后缀且词法状态一致时复用其余行。活动文档在空闲时保留状态；只读差异快照完成绘制后释放会话。单行超过 20,000 字节时跳过该行的词法规则，保留输入状态。UTF-8 字节偏移、CRLF 和中文预编辑的颜色移动规则保持一致。主题切换只重新着色，不执行词法规则；未变化文本与主题的缓存路径零分配，实际编辑仍有词法引擎及协议缓冲区的分配。
 
@@ -314,7 +314,7 @@ Pencode 和引擎的 Markdown 代码块共用 Onix 的 `syntax` 包，使用固�
 
 构建打包会保留含 `currentColor` 的 SVG 原文，供运行时按主题着色。它们不能提前栅格化或做纹理压缩，否则默认黑色会固化在资源包中。旧版本构建的资源包需要重新构建；构建缓存版本已更新，会自动丢弃旧结果。
 
-内置配置位于仓库的 `syntax/resources/themes/`；capture 到 TextMate scope 的默认映射位于 `syntax/resources/highlights.json`。这些文件随 `syntax` 包嵌入程序。
+Onix 的 `syntax` 包通过 `BuiltinTheme` 提供内置主题，通过 `DefaultDefinitions` 提供 capture 和语言 ID 到 TextMate scope 的默认映射。
 
 ## 添加自定义主题
 

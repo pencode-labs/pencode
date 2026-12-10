@@ -8,31 +8,42 @@ import (
 )
 
 type gitAnnotationPaint struct {
-	theme        *pencodeTheme
-	status       gitAnnotation
-	backgrounds  []ecs.Entity
-	buffer       []byte
-	serial       uint64
-	lane, labels ecs.Entity
-	stack        scene.UIStackIndex
-	width        float32
-	matched      bool
+	theme              *pencodeTheme
+	status             gitAnnotation
+	backgrounds        []ecs.Entity
+	buffer             []byte
+	serial             uint64
+	lane, rows, labels ecs.Entity
+	stack              scene.UIStackIndex
+	width              float32
+	matched            bool
 }
 
-func (p *gitAnnotationPaint) sync(world *module.Content, m *workspaceModel, text *scene.Text2D, stack scene.UIStackIndex, x, width, y, firstY float32, layoutChanged bool) {
+func (p *gitAnnotationPaint) sync(world *module.Content, m *workspaceModel, text *scene.Text2D, stack scene.UIStackIndex, x, width, height, y, firstY float32, layoutChanged bool) {
 	editor := &m.editor
 	a := editor.git
 	if !world.IsAlive(p.lane) {
-		bundle := ecs.NewBundle(3)
-		bundle.Put(scene.UITransformFromXY(x, y))
+		bundle := ecs.NewBundle(8)
+		bundle.Put(scene.UITransformFromXY(x, 0))
 		bundle.Put(scene.UIGlobalTransform{})
 		bundle.Put(scene.Parent{Entity: editor.gutter})
+		bundle.Put(scene.AnchorTopLeft)
+		bundle.Put(scene.Visibility{Visible: true})
+		bundle.Put(scene.InputTarget2D{Width: width, Height: height})
+		bundle.Put(scene.InputRoute2D{Handle: editor.routeGitAnnotationWheel})
+		bundle.Put(stack)
 		p.lane = world.Spawn(bundle)
+
+		bundle = ecs.NewBundle(3)
+		bundle.Put(scene.UITransformFromXY(0, y))
+		bundle.Put(scene.UIGlobalTransform{})
+		bundle.Put(scene.Parent{Entity: p.lane})
+		p.rows = world.Spawn(bundle)
 
 		bundle = ecs.NewBundle(7)
 		bundle.Put(scene.UITransformFromXY(gitAnnotationPadding, 0))
 		bundle.Put(scene.UIGlobalTransform{})
-		bundle.Put(scene.Parent{Entity: p.lane})
+		bundle.Put(scene.Parent{Entity: p.rows})
 		bundle.Put(scene.AnchorTopLeft)
 		bundle.Put(scene.Visibility{Visible: true})
 		bundle.Put(scene.NewText2D(""))
@@ -40,8 +51,12 @@ func (p *gitAnnotationPaint) sync(world *module.Content, m *workspaceModel, text
 		p.labels = world.Spawn(bundle)
 		layoutChanged = true
 	}
+	world.SetIfChanged(p.lane, scene.Visibility{Visible: true})
+	world.SetIfChanged(p.lane, scene.InputTarget2D{Width: width, Height: height})
+	world.SetIfChanged(p.lane, stack)
+	world.SetIfChanged(p.lane, scene.UITransformFromXY(x, 0))
 	world.SetIfChanged(p.labels, scene.Visibility{Visible: true})
-	world.SetIfChanged(p.lane, scene.UITransformFromXY(x, y))
+	world.SetIfChanged(p.rows, scene.UITransformFromXY(0, y))
 	matched := a.query.source == text.Text()
 	if !layoutChanged && p.serial == a.result.serial && p.status == a.status && p.matched == matched && p.theme == m.workbenchTheme && p.stack == stack && p.width == width {
 		return
@@ -53,7 +68,7 @@ func (p *gitAnnotationPaint) sync(world *module.Content, m *workspaceModel, text
 	labels.Font, labels.FontSize, labels.DPI = text.Font, text.FontSize, text.DPI
 	labels.LineHeight, labels.InkOffsetY = text.LineHeight, text.InkOffsetY
 	labels.MaxWidth = width - 2*gitAnnotationPadding
-	labels.Color = pencodeSyntaxColor(m.syntaxTheme.Color("editor.foreground"))
+	labels.Color = pencodeSyntaxColor(m.syntaxTheme.EditorForeground())
 	used := 0
 	buffer := p.buffer[:0]
 	if a.status.label != "" {
@@ -71,7 +86,7 @@ func (p *gitAnnotationPaint) sync(world *module.Content, m *workspaceModel, text
 			}
 			previousY = row.Y
 			buffer = append(buffer, item.label...)
-			entity := editorSpriteEntity(world, &p.backgrounds, &used, p.lane, stack)
+			entity := editorSpriteEntity(world, &p.backgrounds, &used, p.rows, stack)
 			world.SetIfChanged(entity, scene.UITransformFromXY(0, row.Y-firstY))
 			sprite := scene.NewSprite2D()
 			sprite.Width, sprite.Height = width, text.LineHeight
@@ -89,11 +104,21 @@ func (p *gitAnnotationPaint) sync(world *module.Content, m *workspaceModel, text
 	}
 }
 
+func (editor *pencodeEditor) routeGitAnnotationWheel(world *ecs.World, ctx *scene.InputEventContext) {
+	if ctx.Event.Kind == scene.InputEventWheel && world.IsAlive(editor.control) {
+		event := *ctx.Event
+		event.Entity, event.Path = editor.control, nil
+		scene.DispatchInputEvent(world, event)
+		ctx.Consume()
+	}
+}
+
 func (p *gitAnnotationPaint) dispose(world *module.Content) {
 	for _, entity := range p.backgrounds {
 		world.Despawn(entity)
 	}
 	world.Despawn(p.labels)
+	world.Despawn(p.rows)
 	world.Despawn(p.lane)
 }
 
@@ -102,6 +127,7 @@ func (p *gitAnnotationPaint) hide(world *module.Content) {
 		return
 	}
 	p.width = 0
+	world.SetIfChanged(p.lane, scene.Visibility{})
 	world.SetIfChanged(p.labels, scene.Visibility{})
 	for _, entity := range p.backgrounds {
 		world.SetIfChanged(entity, scene.Visibility{})

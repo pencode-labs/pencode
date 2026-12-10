@@ -61,9 +61,11 @@ func TestInputContextSelectionRemainsVisible(t *testing.T) {
 					if visual.Control != model.inputContext.target || !visual.Selection {
 						continue
 					}
-					size, _ := world.Get[scene.Size2D](entity)
 					visibility, _ := world.Get[scene.Visibility](entity)
-					found = found || visibility.Visible && size.Width > 0 && size.Height > 0
+					rects, _ := world.Get[scene.UIVisualRects2D](entity)
+					for _, rect := range rects {
+						found = found || visibility.Visible && rect.Width > 0 && rect.Height > 0
+					}
 				}
 				if found != visible {
 					t.Fatalf("selection visibility = %v, want %v", found, visible)

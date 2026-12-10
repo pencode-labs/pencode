@@ -15,6 +15,7 @@ import (
 	"github.com/onix-engine/onix/syntax"
 	engineui "github.com/onix-engine/onix/ui"
 	htmlui "github.com/onix-engine/onix/ui/html"
+	"github.com/pencode-labs/pencode/internal/vscodetheme"
 )
 
 func pencodeComputedTheme(t *testing.T, theme pencodeTheme, page string) map[string]*style.ComputedStyle {
@@ -35,6 +36,8 @@ func pencodeComputedTheme(t *testing.T, theme pencodeTheme, page string) map[str
 	for node, computed := range styles {
 		if ref, ok := node.Attr("data-ref"); ok {
 			result[ref] = computed
+		} else if id, ok := node.Attr("id"); ok {
+			result[id] = computed
 		}
 	}
 	return result
@@ -96,7 +99,7 @@ func TestPencodeWorkbenchThemeColors(t *testing.T) {
 				if got, want := divider.BackgroundColor.Color, sourcePanel["changes"].BackgroundColor.Color; got != want || want.A == 0 {
 					t.Fatalf("%s background = %v, changes pane = %v", ref, got, want)
 				}
-				if divider.BorderWidth.Left != style.LengthPx(1) || divider.BorderColor.Left.Color != style.Color(theme.Color("focusBorder")) {
+				if divider.BorderWidth.Left != style.LengthPx(1) || divider.BorderColor.Left.Color != style.Color(*theme.Colors.FocusBorder) {
 					t.Fatalf("%s is missing the theme's 1px drag indicator", ref)
 				}
 			}
@@ -134,11 +137,11 @@ func TestPencodeWorkbenchThemeColors(t *testing.T) {
 				t.Fatal("Ctrl hover text and underline use different theme colors")
 			}
 			choices := pencodeComputedTheme(t, prepared, `<label class="pencode-storage-choice"><input type="checkbox" data-ref="checked" checked><input type="checkbox" data-ref="disabled" disabled></label>`)
-			if checked := choices["checked"]; checked.BackgroundColor.Color != style.Color(theme.Color("button.background")) ||
-				checked.Color.Color != style.Color(theme.Color("button.foreground")) || checked.Appearance == style.Keyword("none") {
+			if checked := choices["checked"]; checked.BackgroundColor.Color != style.Color(*theme.Colors.ButtonBackground) ||
+				checked.Color.Color != style.Color(*theme.Colors.ButtonForeground) || checked.Appearance == style.Keyword("none") {
 				t.Fatal("selected storage checkbox did not use the theme's button colors and native checkmark")
 			}
-			if disabled := choices["disabled"]; disabled.BackgroundColor.Color != style.Color(theme.Color("settings.dropdownBackground")) ||
+			if disabled := choices["disabled"]; disabled.BackgroundColor.Color != style.Color(*theme.Colors.SettingsDropdownBackground) ||
 				disabled.Opacity.Number <= 0 || disabled.Opacity.Number >= 1 {
 				t.Fatal("disabled storage checkbox did not use the dimmed theme background")
 			}
@@ -156,12 +159,12 @@ func TestPencodeWorkbenchThemeColors(t *testing.T) {
 				}
 				if pageName == "workspace.html" {
 					for _, ref := range []string{"file-context-delete", "file-context-delete-shortcut"} {
-						if computed[ref].Color.Color != style.Color(theme.Color("errorForeground")) {
+						if computed[ref].Color.Color != style.Color(*theme.Colors.ErrorForeground) {
 							t.Fatalf("%s did not use the theme's error foreground", ref)
 						}
 					}
-					completion := computed["lsp-completion"]
-					if completion == nil || completion.ScrollbarWidth != style.Keyword("thin") || completion.ScrollbarThumbColor != style.ColorValue(style.Color(theme.Color("scrollbarSlider.background"))) || completion.ScrollbarTrackColor != style.ColorValue(style.Color{}) {
+					completion := computed["lsp-completion-list"]
+					if completion == nil || completion.ScrollbarWidth != style.Keyword("thin") || completion.ScrollbarThumbColor != style.ColorValue(style.Color(*theme.Colors.ScrollbarSliderBackground)) || completion.ScrollbarTrackColor != style.ColorValue(style.Color{}) {
 						t.Fatal("completion scrollbar did not follow the workbench theme")
 					}
 					pairs = append(pairs, struct{ ref, key string }{"tabs", "editorGroupHeader.tabsBackground"}, struct{ ref, key string }{"find-bar", "editorWidget.background"})
@@ -174,14 +177,15 @@ func TestPencodeWorkbenchThemeColors(t *testing.T) {
 					if value == nil {
 						t.Fatalf("%s is missing %s", pageName, pair.ref)
 					}
-					if value.BackgroundColor.Color != style.Color(theme.Color(pair.key)) {
-						t.Fatalf("%s %s background = %v, want %v", pageName, pair.ref, value.BackgroundColor.Color, theme.Color(pair.key))
+					want, ok := vscodetheme.LookupColor(&theme.Colors, pair.key)
+					if !ok || value.BackgroundColor.Color != style.Color(want) {
+						t.Fatalf("%s %s background = %v, want %v", pageName, pair.ref, value.BackgroundColor.Color, want)
 					}
 				}
 				if titlebar := computed["titlebar"]; titlebar == nil || titlebar.BackgroundColor.Color.A != 0 {
 					t.Fatal("titlebar should have a transparent background")
 				}
-				if computed["theme-select"].Color.Color != style.Color(theme.Color("settings.dropdownForeground")) {
+				if computed["theme-select"].Color.Color != style.Color(*theme.Colors.SettingsDropdownForeground) {
 					t.Fatal("theme selector foreground did not follow the theme")
 				}
 			}
@@ -194,7 +198,7 @@ func TestPencodeCustomWorkbenchThemeAndLightDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	theme, err := syntax.LoadTheme(fstest.MapFS{"resources/custom.json": &fstest.MapFile{Data: []byte(`{
+	theme, err := vscodetheme.Load(fstest.MapFS{"resources/custom.json": &fstest.MapFile{Data: []byte(`{
   "type":"light",
   "colors":{
    "titleBar.activeBackground":"#112233", "sideBar.background":"#ddeeff",
@@ -203,6 +207,7 @@ func TestPencodeCustomWorkbenchThemeAndLightDefaults(t *testing.T) {
    "input.background":"#eeddcc", "dropdown.background":"#ffeedd",
    "widget.shadow":"#00000000", "icon.foreground":"#2468ac",
    "window.activeBorder":"#135790", "editorRuler.foreground":"#456789",
+   "editorBracketMatch.background":"#34567890",
    "scmGraph.foreground2":"#8c36b0", "symbolIcon.functionForeground":"#bc246880",
    "gitDecoration.ignoredResourceForeground":"#789abc"
   }
@@ -245,10 +250,10 @@ func TestPencodeCustomWorkbenchThemeAndLightDefaults(t *testing.T) {
 			t.Fatalf("custom %s background = %v, want %v", ref, computed[ref].BackgroundColor.Color, expected)
 		}
 	}
-	if computed["tab-label"].Color.Color != (style.Color{R: 0x33, G: 0x33, B: 0x33, A: 255}) || theme.Color("editor.foreground") != (syntax.Color{A: 255}) {
+	if computed["tab-label"].Color.Color != (style.Color{R: 0x33, G: 0x33, B: 0x33, A: 255}) || theme.EditorForeground() != (syntax.Color{A: 255}) {
 		t.Fatal("light theme did not default to dark editor text")
 	}
-	if computed["status"].Color.Color != style.Color(theme.Color("editor.foreground")) {
+	if computed["status"].Color.Color != style.Color(theme.EditorForeground()) {
 		t.Fatal("status bar foreground should follow the editor theme")
 	}
 	if computed["find"].BoxShadow[0].Color.A != 0 {
@@ -257,13 +262,16 @@ func TestPencodeCustomWorkbenchThemeAndLightDefaults(t *testing.T) {
 	if prepared.border != graphics.ColorFromRGB(0x13, 0x57, 0x90) || prepared.guide != graphics.ColorFromRGB(0x45, 0x67, 0x89) || !strings.HasSuffix(prepared.icons[pencodeIconKey{"icons/close.svg", "icon.foreground"}], "foreground=2468ac") {
 		t.Fatal("native decorations or icon palette did not adopt custom colors")
 	}
+	if prepared.bracketBackground != graphics.ColorFromRGBA(0x34, 0x56, 0x78, 0x90) {
+		t.Fatal("matching brackets did not use the custom background")
+	}
 	if source := prepared.icons[languageCompletionIcon(3)]; source != "icons/square-function.svg?foreground=bc246880" {
 		t.Fatalf("completion icon did not adopt custom color and opacity: %s", source)
 	}
 }
 
 func TestPencodeWorkbenchDiagnosticThemeOverrides(t *testing.T) {
-	theme, err := syntax.LoadTheme(fstest.MapFS{"diagnostics.json": &fstest.MapFile{Data: []byte(`{
+	theme, err := vscodetheme.Load(fstest.MapFS{"diagnostics.json": &fstest.MapFile{Data: []byte(`{
   "type":"light", "colors":{
    "editorError.foreground":"#cc1122", "editorWarning.foreground":"#bb990080",
    "editorInfo.foreground":"#1177cc", "editorHint.foreground":"#77777700"
@@ -277,7 +285,8 @@ func TestPencodeWorkbenchDiagnosticThemeOverrides(t *testing.T) {
 		t.Fatal(err)
 	}
 	for severity, key := range [...]string{"editorInfo.foreground", "editorError.foreground", "editorWarning.foreground", "editorInfo.foreground", "editorHint.foreground"} {
-		if prepared.diagnosticColors[severity] != pencodeSyntaxColor(theme.Color(key)) {
+		want, ok := theme.Colors.CustomColor(key)
+		if !ok || prepared.diagnosticColors[severity] != pencodeSyntaxColor(want) {
 			t.Fatalf("severity %d ignored theme color %s", severity, key)
 		}
 	}
@@ -303,7 +312,7 @@ func TestPencodeWorkbenchThemeSyncReusesCache(t *testing.T) {
 	}
 	field = content.Mut[engineui.TextField](editor)
 	nativeStyle, ok := content.Get[engineui.StyleOverride[engineui.TextFieldStyle]](editor)
-	if field.Caret != 18 || field.Anchor != 8 || !ok || nativeStyle.Value.Caret.Background.Fill != graphics.Black || nativeStyle.Value.Selection.Background.Fill != pencodeSyntaxColor(model.syntaxTheme.Color("editor.selectionBackground")) {
+	if field.Caret != 18 || field.Anchor != 8 || !ok || nativeStyle.Value.Caret.Background.Fill != graphics.Black || nativeStyle.Value.Selection.Background.Fill != pencodeSyntaxColor(*model.syntaxTheme.Colors.EditorSelectionBackground) {
 		t.Fatalf("theme switch: caret=%d anchor=%d style=%v caretColor=%+v selectionColor=%+v", field.Caret, field.Anchor, ok, nativeStyle.Value.Caret.Background.Fill, nativeStyle.Value.Selection.Background.Fill)
 	}
 	var treeIconFound bool
@@ -338,16 +347,9 @@ func TestPencodeIconOnlyThemeChangeUpdatesTexture(t *testing.T) {
 	if !ok {
 		t.Fatal("settings icon was not decoded")
 	}
-	data, err := os.ReadFile("../../onix/syntax/resources/themes/monokai.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	data = []byte(strings.Replace(string(data), `"icon.foreground": "`+model.syntaxTheme.Color("icon.foreground").Hex()+`"`, `"icon.foreground": "#ff0000"`, 1))
-	theme, err := syntax.LoadTheme(fstest.MapFS{"resources/red.json": &fstest.MapFile{Data: data}}, "resources/red.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	prepared, err := preparePencodeTheme("red-icons", theme, model.themeSourceCSS)
+	theme := *model.syntaxTheme
+	theme.Colors.IconForeground = &syntax.Color{R: 255, A: 255}
+	prepared, err := preparePencodeTheme("red-icons", &theme, model.themeSourceCSS)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -397,7 +399,7 @@ func TestPencodeSettingsIndicatorsAndOptionsFollowThemes(t *testing.T) {
 				continue
 			}
 			image := access.Ref()
-			want := pencodeSyntaxColor(model.syntaxTheme.Color("settings.dropdownForeground"))
+			want := pencodeSyntaxColor(*model.syntaxTheme.Colors.SettingsDropdownForeground)
 			if image.Tint != want {
 				t.Fatalf("%s selector %s indicator tint = %v, want %v", id, control.ID, image.Tint, want)
 			}
@@ -413,7 +415,7 @@ func TestPencodeSettingsIndicatorsAndOptionsFollowThemes(t *testing.T) {
 		for _, state := range []engineui.ControlState{{Selected: true}, {Hovered: true}, {Pressed: true}} {
 			background := palette.Item.Resolve(state).Background.Fill
 			foreground := palette.Text.Resolve(state)
-			if background != pencodeSyntaxColor(model.syntaxTheme.Color("list.activeSelectionBackground")) || foreground != pencodeSyntaxColor(model.syntaxTheme.Color("list.activeSelectionForeground")) {
+			if background != pencodeSyntaxColor(*model.syntaxTheme.Colors.ListActiveSelectionBackground) || foreground != pencodeSyntaxColor(*model.syntaxTheme.Colors.ListActiveSelectionForeground) {
 				t.Fatalf("%s option state %+v has stale theme colors: %v, %v", id, state, background, foreground)
 			}
 		}

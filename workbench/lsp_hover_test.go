@@ -12,6 +12,7 @@ import (
 	"github.com/onix-engine/onix/scene"
 	"github.com/onix-engine/onix/syntax"
 	htmlui "github.com/onix-engine/onix/ui/html"
+	"github.com/pencode-labs/pencode/internal/vscodetheme"
 )
 
 func hoverNodeText(nodes []htmlui.VNode) string {
@@ -64,12 +65,12 @@ func TestLanguageHoverCodeUsesThemeAndCaptureDefinitions(t *testing.T) {
 		}
 		previous = style
 	}
-	custom, err := syntax.LoadTheme(fstest.MapFS{"custom.json": {Data: []byte(`{"tokenColors":[{"scope":"hover.keyword","settings":{"foreground":"#123456"}}]}`)}}, "custom.json")
+	custom, err := vscodetheme.Load(fstest.MapFS{"custom.json": {Data: []byte(`{"tokenColors":[{"scope":"hover.keyword","settings":{"foreground":"#123456"}}]}`)}}, "custom.json")
 	if err != nil {
 		t.Fatal(err)
 	}
 	model.syntaxTheme = custom
-	overrides := &syntax.Definitions{Captures: map[string]string{"keyword": "hover.keyword", "keyword.function": "hover.keyword"}}
+	overrides := &syntax.Definitions{Captures: []syntax.ScopeMapping{{Name: "keyword", Scope: "hover.keyword"}, {Name: "keyword.function", Scope: "hover.keyword"}}}
 	model.syntaxDefinitions = syntax.DefaultDefinitions().WithOverrides(overrides)
 	settleHover(t, &model)
 	if style := hoverTokenStyle(h.nodes, "func"); !strings.Contains(style, "#123456") {

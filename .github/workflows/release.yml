@@ -18,7 +18,7 @@ env:
   CGO_ENABLED: '1'
   # Hosted Windows images may define VCPKG_ROOT. Pencode needs no codec libraries.
   VCPKG_ROOT: ''
-  ONIX_REF: ${{ vars.ONIX_REF || '5e509cabbd8c371045299fad78a55b769222ab42' }}
+  ONIX_REF: ${{ vars.ONIX_REF || '0ed245c417fe7d7ca32b593c111f5b9fdfc76e41' }}
   RELEASE_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || format('dev-{0}', github.sha) }}
 
 jobs:

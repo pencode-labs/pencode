@@ -12,6 +12,7 @@ import (
 	"github.com/onix-engine/onix/images/svg"
 	"github.com/onix-engine/onix/syntax"
 	"github.com/pencode-labs/pencode/client"
+	"github.com/pencode-labs/pencode/internal/vscodetheme"
 	"github.com/pencode-labs/pencode/localization"
 	"github.com/pencode-labs/pencode/output"
 	"github.com/pencode-labs/pencode/peb"
@@ -227,7 +228,7 @@ func loadBundle(source fs.FS, id string, c peb.Contributions) (result *Bundle, f
 		if ext := path.Ext(t.Path); !validResourcePath(t.Path, true) || ext != ".json" && ext != ".jsonc" {
 			return nil, fmt.Errorf("invalid theme resource %q", t.Path)
 		}
-		theme, err := syntax.LoadTheme(&files, t.Path)
+		theme, err := vscodetheme.Load(&files, t.Path)
 		if err != nil {
 			return nil, err
 		}

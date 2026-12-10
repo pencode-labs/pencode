@@ -171,7 +171,7 @@ func TestTreeAndTabNamesRenderWithGitThemeColor(t *testing.T) {
 		computed := pencodeComputedTheme(t, *m.workbenchTheme, `<span data-ref="name" data-file-decoration="`+(fileNameDecoration{git: status}).value()+`"></span>`)
 		want := pencodeSyntaxColor(syntax.Color(computed["name"].Color.Color))
 		if status == treeGitClean {
-			want = pencodeSyntaxColor(m.syntaxTheme.Color("sideBar.foreground"))
+			want = pencodeSyntaxColor(*m.syntaxTheme.Colors.SideBarForeground)
 		}
 		// First update mounted labels through the Git-only refresh.
 		expandedBefore := p.ExpandedDirs["changed"]
@@ -198,13 +198,13 @@ func TestTreeAndTabNamesRenderWithGitThemeColor(t *testing.T) {
 					found++
 					activeColor := want
 					if status == treeGitClean {
-						activeColor = pencodeSyntaxColor(m.syntaxTheme.Color("list.activeSelectionForeground"))
+						activeColor = pencodeSyntaxColor(*m.syntaxTheme.Colors.ListActiveSelectionForeground)
 					}
 					if text.Color != activeColor {
 						t.Errorf("active tab status=%d color=%v, want %v", status, text.Color, activeColor)
 					}
 				case "clean":
-					if text.Color != pencodeSyntaxColor(m.syntaxTheme.Color("sideBar.foreground")) {
+					if text.Color != pencodeSyntaxColor(*m.syntaxTheme.Colors.SideBarForeground) {
 						t.Error("unaffected sibling changed color")
 					}
 				}

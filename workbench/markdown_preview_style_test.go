@@ -237,7 +237,7 @@ func TestMarkdownPreviewStylesFollowWorkbenchTheme(t *testing.T) {
 						t.Errorf("first heading top margin = %v, want 0px", value.Margin.Top)
 					}
 				case "diagram-label":
-					want, err := style.ParseColor(fmt.Sprintf("color-mix(in srgb, %s 65%%, %s)", theme.Color("textLink.foreground").Hex(), theme.Color("editor.foreground").Hex()))
+					want, err := style.ParseColor(fmt.Sprintf("color-mix(in srgb, %s 65%%, %s)", theme.Colors.TextLinkForeground.Hex(), theme.EditorForeground().Hex()))
 					if err != nil || value.Color != style.ColorValue(want) || value.FontWeight.Number != 600 {
 						t.Fatalf("diagram label does not follow theme: %v, %v", value.Color, err)
 					}
@@ -249,10 +249,10 @@ func TestMarkdownPreviewStylesFollowWorkbenchTheme(t *testing.T) {
 					if value.BorderWidth.Top != style.LengthPx(1) || value.BorderStyle.Top != style.Keyword("solid") || value.BorderRadius.TopLeft != (style.Radius{Horizontal: style.LengthPx(16), Vertical: style.LengthPx(16)}) {
 						t.Fatalf("%s lost its rounded border: %v %v %v", ref, value.BorderWidth.Top, value.BorderStyle.Top, value.BorderRadius.TopLeft)
 					}
-					background := style.Color(theme.Color("editor.background"))
+					background := style.Color(theme.EditorBackground())
 					if ref == "diagram-node" {
 						var err error
-						background, err = style.ParseColor(fmt.Sprintf("color-mix(in srgb, %s 22%%, %s)", theme.Color("button.background").Hex(), theme.Color("editor.background").Hex()))
+						background, err = style.ParseColor(fmt.Sprintf("color-mix(in srgb, %s 22%%, %s)", theme.Colors.ButtonBackground.Hex(), theme.EditorBackground().Hex()))
 						if err != nil {
 							t.Fatal(err)
 						}
@@ -273,7 +273,7 @@ func TestMarkdownPreviewStylesFollowWorkbenchTheme(t *testing.T) {
 						t.Error("the preview link has no hover color feedback")
 					}
 				case "link":
-					linkColor := style.ColorValue(style.Color(theme.Color("textLink.foreground")))
+					linkColor := style.ColorValue(style.Color(*theme.Colors.TextLinkForeground))
 					if value.Color != linkColor || value.FontWeight.Number != 600 || value.BorderWidth.Bottom != style.LengthPx(1) || value.BorderStyle.Bottom != style.Keyword("solid") || value.BorderColor.Bottom != linkColor {
 						t.Fatalf("link has no visible click styling: color=%v weight=%v underline=%v", value.Color, value.FontWeight, value.BorderColor.Bottom)
 					}
@@ -283,7 +283,7 @@ func TestMarkdownPreviewStylesFollowWorkbenchTheme(t *testing.T) {
 						widths, borders, colors = [2]style.Value{value.BorderWidth.Top, value.BorderWidth.Left}, [2]style.Value{value.BorderStyle.Top, value.BorderStyle.Left}, [2]style.Value{value.BorderColor.Top, value.BorderColor.Left}
 					}
 					for i := range widths {
-						if widths[i] != style.LengthPx(1) || borders[i] != style.Keyword("solid") || colors[i] != style.ColorValue(style.Color(theme.Color("editorWidget.border"))) {
+						if widths[i] != style.LengthPx(1) || borders[i] != style.Keyword("solid") || colors[i] != style.ColorValue(style.Color(*theme.Colors.EditorWidgetBorder)) {
 							t.Fatalf("%s border %d is not visible: %v %v %v", ref, i, widths[i], borders[i], colors[i])
 						}
 					}

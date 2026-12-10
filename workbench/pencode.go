@@ -1308,23 +1308,29 @@ func handlePencodeRootEvent(context *module.ContentEventContext[appProps, appSta
 		}
 		markPencodeRootDirty(context, model)
 	case "editor":
-		popup := model.languageUI.hover.open || model.languageUI.contextOpen || model.languages != nil && model.languages.panel.open
-		previous := model.activeSnapshot()
-		next := snapshotText(context.Event.Value)
-		if context.Event.Document {
-			next = context.Event.Snapshot
-		}
-		if model.applyFileSnapshot(model.activeFile(), model.activeProjectState(), next, true) {
-			model.scheduleLanguageCompletion(context.World, context.Event, previous)
-			model.cancelLanguageHover()
-			model.dismissLanguageContext()
-			if popup {
-				markPencodeRootDirty(context, model)
-			} else {
-				model.refreshRegion(context.World, pencodeRefreshEditor)
-			}
-		}
+		model.editorInput(context.World, context.Event)
 	}
+}
+
+func (model *workspaceModel) editorInput(world *module.Content, event htmlui.Event) bool {
+	popup := model.languageUI.hover.open || model.languageUI.contextOpen || model.languages != nil && model.languages.panel.open
+	previous := model.activeSnapshot()
+	next := snapshotText(event.Value)
+	if event.Document {
+		next = event.Snapshot
+	}
+	if model.applyFileSnapshot(model.activeFile(), model.activeProjectState(), next, true) {
+		model.scheduleLanguageCompletion(world, event, previous)
+		model.cancelLanguageHover()
+		model.dismissLanguageContext()
+		if popup {
+			markPencodeRootDirtyByModel(world, model)
+		} else {
+			model.refreshRegion(world, pencodeRefreshEditor)
+		}
+		return true
+	}
+	return false
 }
 
 func handleTreeEvent(context *module.ContentEventContext[treeProps, treeRowState]) {

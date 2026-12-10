@@ -8,6 +8,7 @@ import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/scene"
 	"github.com/onix-engine/onix/syntax"
+	"github.com/pencode-labs/pencode/internal/vscodetheme"
 )
 
 func TestFindHighlightBackgroundAndCurrentBorder(t *testing.T) {
@@ -172,7 +173,7 @@ func TestFindHighlightThemeColors(t *testing.T) {
 		})
 	}
 	t.Run("custom", func(t *testing.T) {
-		theme, err := syntax.LoadTheme(fstest.MapFS{"find.json": &fstest.MapFile{Data: []byte(`{
+		theme, err := vscodetheme.Load(fstest.MapFS{"find.json": &fstest.MapFile{Data: []byte(`{
   "colors": {
     "editor.findMatchHighlightBackground": "#11223344",
     "editor.findMatchBackground": "#55667788",
@@ -187,7 +188,8 @@ func TestFindHighlightThemeColors(t *testing.T) {
 			t.Fatal(err)
 		}
 		for i, key := range [...]string{"editor.findMatchHighlightBackground", "editor.findMatchBackground", "editor.findMatchBorder"} {
-			if prepared.findColors[i] != pencodeSyntaxColor(theme.Color(key)) {
+			want, ok := theme.Colors.CustomColor(key)
+			if !ok || prepared.findColors[i] != pencodeSyntaxColor(want) {
 				t.Fatal("ignored custom search color", key)
 			}
 		}

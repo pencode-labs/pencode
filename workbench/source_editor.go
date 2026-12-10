@@ -2,6 +2,8 @@ package workbench
 
 import (
 	"fmt"
+	"path"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -23,44 +25,30 @@ func (a *workspaceModel) renderSourceTabs(b *sourceVNodeView) {
 		b.close()
 		return
 	}
-	if tab.Kind == "merge" && !tab.Binary {
-		b.open("div", "toolbar", "class", "sc-toolbar")
-		sourceButton(b, "sc-save-merge", "Complete Merge · Save & Stage", s.busy())
-		sourceButton(b, "sc-accept:local", "Use Local File", s.busy())
-		sourceButton(b, "sc-accept:incoming", "Use Incoming File", s.busy())
-		b.close()
-	}
 	if tab.Binary {
 		b.text("p", "binary", "Binary files cannot be displayed in the text editor.", "class", "muted")
 	} else if tab.Kind == "merge" {
-		conflicts := sourceConflicts(tab.Result)
-		b.open("div", "conflicts", "class", "sc-conflict-actions", "aria-label", "Resolve conflicts")
-		b.text("span", "count", fmt.Sprintf("%d unresolved conflicts", len(conflicts)))
-		for i := range conflicts {
-			b.open("div", strconv.Itoa(i), "class", "sc-toolbar")
-			b.text("span", "label", fmt.Sprintf("Conflict %d", i+1))
-			for _, choice := range []struct{ ID, Label string }{{"local", "Accept Local"}, {"incoming", "Accept Incoming"}, {"both", "Accept Both"}} {
-				sourceButton(b, fmt.Sprintf("sc-resolve:%d:%s", i, choice.ID), choice.Label, s.busy())
-			}
-			b.close()
-		}
-		b.close()
+		a.renderMergeToolbar(b, tab)
 		b.open("div", "merge", "class", "sc-merge")
 		b.open("section", "local", "class", "sc-merge-side")
-		b.text("h3", "label", "Local / Current", "class", "sc-heading")
+		a.mergeSideHeading(b, "local", "当前版本", "使用整个当前文件")
 		a.sourceCodeLines(b, tab, true)
 		b.close()
 		b.open("section", "result", "class", "sc-merge-result")
-		b.text("label", "label", "Merge Result", "for", "sc-merge-result", "class", "sc-heading")
-		b.open("textarea", "text", "id", "sc-merge-result", "class", "sc-result-input", "wrap", "soft", "spellcheck", "false", "aria-label", "Editable merge result")
+		b.text("label", "label", a.tr("合并结果"), "for", "sc-merge-result", "class", "sc-heading")
+		b.open("div", "body", "class", "sc-merge-result-body")
+		a.renderMergeGutter(b, tab.mergeSelection(), "local")
+		b.open("textarea", "text", "id", "sc-merge-result", "class", "sc-result-input", "wrap", "off", "spellcheck", "false", "aria-label", a.tr("合并结果"))
 		if s.busy() {
 			b.attr("readonly", "")
 		}
 		b.content(tab.Result)
 		b.close()
+		a.renderMergeGutter(b, tab.mergeSelection(), "incoming")
+		b.close()
 		b.close()
 		b.open("section", "incoming", "class", "sc-merge-side")
-		b.text("h3", "label", "Incoming", "class", "sc-heading")
+		a.mergeSideHeading(b, "incoming", "传入版本", "使用整个传入文件")
 		a.sourceCodeLines(b, tab, false)
 		b.close()
 		b.close()
@@ -89,6 +77,67 @@ func (a *workspaceModel) renderSourceTabs(b *sourceVNodeView) {
 		b.close()
 	}
 	b.close()
+	b.close()
+}
+
+// Both rails follow the result's marker lines. Repeated source text and
+// one-sided deletions therefore target the same conflict as the visible marker.
+func (a *workspaceModel) renderMergeGutter(b *sourceVNodeView, m *sourceMergeSelection, side string) {
+	id := "sc-merge-gutter-" + side
+	label := "将左侧版本合入此冲突"
+	if side == "incoming" {
+		label = "将右侧版本合入此冲突"
+	}
+	label = a.tr(label)
+	b.open("div", id, "id", id, "class", "sc-merge-gutter", "role", "group", "aria-label", label)
+	b.open("div", "track", "id", id+"-track", "class", "sc-merge-gutter-track", "style", m.gutterTop)
+	start := sort.Search(len(m.conflicts), func(i int) bool { return m.conflicts[i].Row >= m.gutterWindow.First })
+	for _, conflict := range m.conflicts[start:] {
+		if conflict.Row >= m.gutterWindow.End {
+			break
+		}
+		offset := strconv.Itoa(conflict.Start)
+		b.open("div", offset, "class", "sc-diff-block-action", "style", fmt.Sprintf("top:%dpx", conflict.Row*20))
+		a.sourceIconButton(b, "sc-merge-take:"+side+":"+offset, label, "arrow-right", a.sourceState().busy(), "")
+		b.close()
+	}
+	b.close()
+	b.close()
+}
+
+func (a *workspaceModel) renderMergeToolbar(b *sourceVNodeView, tab *sourceTab) {
+	m := tab.mergeSelection()
+	busy := a.sourceState().busy()
+	b.open("div", "toolbar", "id", "sc-merge-toolbar", "class", "sc-merge-toolbar", "role", "group", "aria-label", a.tr("合并冲突"))
+	if n := len(m.conflicts); n > 0 {
+		b.text("span", "count", fmt.Sprintf(a.tr("冲突 %d / %d"), m.index+1, n))
+		a.sourceIconButton(b, "sc-conflict-prev", a.tr("上一个冲突"), "chevron-down", busy || n == 1, "sc-conflict-prev")
+		a.sourceIconButton(b, "sc-conflict-next", a.tr("下一个冲突"), "chevron-down", busy || n == 1, "")
+		b.open("div", "choices", "class", "sc-conflict-choices")
+		sourceButton(b, "sc-resolve:local", a.tr("采用当前"), busy)
+		sourceButton(b, "sc-resolve:incoming", a.tr("采用传入"), busy)
+		sourceButton(b, "sc-resolve:both", a.tr("保留双方"), busy)
+		b.close()
+	} else {
+		label := "冲突已解决"
+		if m.markers {
+			label = "仍有冲突标记"
+		}
+		b.text("span", "status", a.tr(label), "role", "status")
+	}
+	b.open("button", "complete", "id", "sc-save-merge", "type", "button", "title", a.tr("保存合并结果并暂存"))
+	if busy || m.markers {
+		b.attr("disabled", "")
+	}
+	b.content(a.tr("完成合并"))
+	b.close()
+	b.close()
+}
+
+func (a *workspaceModel) mergeSideHeading(b *sourceVNodeView, side, label, action string) {
+	b.open("div", "heading", "class", "sc-merge-heading")
+	b.text("h3", "label", a.tr(label), "class", "sc-heading")
+	a.sourceIconButton(b, "sc-accept:"+side, a.tr(action), "copy", a.sourceState().busy(), "")
 	b.close()
 }
 
@@ -208,8 +257,9 @@ func (a *workspaceModel) renderSourceMenu(b *sourceVNodeView) {
 	s := a.sourceState()
 	b.open("div", "context", "id", "sc-context-menu", "class", "pencode-editor-context sc-context-menu", "role", "menu", "aria-label", "Git actions", "style", fmt.Sprintf("left:%gpx;top:%gpx", s.MenuX, s.MenuY))
 	if s.MenuPath != "" {
-		b.button("sc-use:local", "Use Current", "role", "menuitem")
-		b.button("sc-use:incoming", "Use Incoming", "role", "menuitem")
+		b.attr("data-merge-menu", "")
+		b.button("sc-use:local", a.tr("使用当前"), "role", "menuitem")
+		b.button("sc-use:incoming", a.tr("使用远程"), "role", "menuitem")
 		b.close()
 		return
 	}
@@ -222,18 +272,10 @@ func (a *workspaceModel) renderSourceMenu(b *sourceVNodeView) {
 func (a *workspaceModel) renderSourcePrompt(b *sourceVNodeView) {
 	s := a.sourceState()
 	b.open("div", "backdrop", "class", "sc-backdrop pencode-close-overlay")
-	role := "dialog"
 	if s.Notice != "" {
-		role = "alertdialog"
-	}
-	b.open("section", "prompt", "class", "sc-prompt pencode-close-dialog", "role", role, "aria-modal", "true", "aria-labelledby", "sc-prompt-title", "aria-describedby", "sc-prompt-message")
-	if s.Notice != "" {
-		b.text("h2", "title", "Source Control", "id", "sc-prompt-title")
-		b.text("p", "message", s.Notice, "id", "sc-prompt-message", "class", "pencode-close-message")
-		b.open("div", "actions", "class", "pencode-close-actions")
-		b.button("sc-notice-close", a.tr("确定"), "class", "pencode-close-save")
-		b.close()
+		a.renderSourceNotice(b, s)
 	} else {
+		b.open("section", "prompt", "class", "sc-prompt pencode-close-dialog", "role", "dialog", "aria-modal", "true", "aria-labelledby", "sc-prompt-title", "aria-describedby", "sc-prompt-message")
 		b.text("h2", "title", "Confirm Git Operation", "id", "sc-prompt-title")
 		picker := s.promptBranches()
 		var message string
@@ -323,7 +365,45 @@ func (a *workspaceModel) renderSourcePrompt(b *sourceVNodeView) {
 		b.button("sc-prompt-cancel", cancelLabel)
 		b.button("sc-prompt-confirm", confirmLabel, "class", confirmClass)
 		b.close()
+		b.close()
 	}
+	b.close()
+}
+
+func (a *workspaceModel) renderSourceNotice(b *sourceVNodeView, s *pencodeSourceControl) {
+	files := s.noticeFiles
+	title := "源代码管理"
+	if len(files) > 0 && s.Notice == a.tr(sourceUnresolvedMessage) {
+		title = "暂存前需解决冲突"
+	} else {
+		files = nil
+	}
+	b.open("section", "notice", "class", "pencode-close-dialog pencode-save-dialog sc-notice", "role", "alertdialog", "aria-modal", "true", "aria-labelledby", "sc-prompt-title", "aria-describedby", "sc-prompt-message")
+	b.open("header", "heading", "class", "pencode-save-heading")
+	b.text("h2", "title", a.tr(title), "id", "sc-prompt-title")
+	b.close()
+	b.open("div", "body", "class", "pencode-save-body")
+	if len(files) == 0 {
+		b.text("p", "message", s.Notice, "id", "sc-prompt-message", "class", "pencode-close-message")
+	} else {
+		b.text("p", "message", fmt.Sprintf(a.tr("选择文件以打开合并编辑器（%d）"), len(files)), "id", "sc-prompt-message")
+		for i, file := range files {
+			id := "sc-notice-file:" + strconv.Itoa(i)
+			b.open("button", file, "id", id, "type", "button", "class", "sc-notice-file", "title", file, "aria-label", file)
+			a.sourceFileIcon(b, "icon", path.Base(file), false, false)
+			b.open("span", "details", "class", "sc-notice-details")
+			b.text("strong", "name", path.Base(file))
+			if dir := path.Dir(file); dir != "." {
+				b.text("span", "dir", dir)
+			}
+			b.close()
+			a.sourceIcon(b, "open", "chevron-right", "")
+			b.close()
+		}
+	}
+	b.close()
+	b.open("footer", "actions", "class", "pencode-close-actions")
+	b.button("sc-notice-close", a.tr("关闭"), "class", "pencode-close-save")
 	b.close()
 	b.close()
 }

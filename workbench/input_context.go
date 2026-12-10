@@ -377,16 +377,34 @@ func (m *workspaceModel) syncInputContext(world *module.Content) {
 	}
 }
 
-// Menu focus suspends native selection visibility. Keep the existing themed
-// selection parts visible after native layout without routing typing to the field.
+// Onix clears the native selection rectangles when focus moves to the menu.
 func (m *workspaceModel) syncInputContextSelection(world *module.Content) {
 	c := &m.inputContext
 	if !c.open || c.selection != nil || c.caret == c.anchor {
 		return
 	}
-	for entity, access := range world.Query2[engineui.Relation[engineui.SurfaceStyle], engineui.Part[engineui.SelectionPart]]() {
-		if access.A.Get().Owner == c.target {
-			world.SetIfChanged(entity, scene.Visibility{Visible: true})
-		}
+	part, ok := world.FindPart[engineui.SelectionPart, engineui.SurfaceStyle](c.target)
+	if !ok {
+		return
 	}
+	value, ok := world.FindPart[engineui.ValuePart, scene.Text2D](c.target)
+	if !ok {
+		return
+	}
+	text := world.Ref[scene.Text2D](value)
+	rects := world.Mut[scene.UIVisualRects2D](part)
+	if text == nil || rects == nil {
+		return
+	}
+	transform, _ := world.Get[scene.UITransform](value)
+	control, _ := world.Get[htmlui.Control](c.target)
+	x, y := transform.Translation.X.Value, transform.Translation.Y.Value
+	rows := (*rects)[:0]
+	for rect := range scene.TextSelectionRects2D(text, text.Text(), c.anchor, c.caret, -y, control.PaddingBox.Height-y) {
+		rect.X += x
+		rect.Y += y
+		rows = append(rows, rect)
+	}
+	*rects = rows
+	world.SetIfChanged(part, scene.Visibility{Visible: len(rows) != 0})
 }

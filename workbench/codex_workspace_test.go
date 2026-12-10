@@ -128,7 +128,7 @@ func TestCodexWorkspaceColumnsRetainInputAndFollowTranscript(t *testing.T) {
 	checkScrollTheme := func(id string) {
 		t.Helper()
 		style, ok := w.HTMLScrollStyle(m.surface, id)
-		want := pencodeSyntaxColor(m.workbenchTheme.theme.Color("scrollbarSlider.background"))
+		want := pencodeSyntaxColor(*m.workbenchTheme.theme.Colors.ScrollbarSliderBackground)
 		if !ok || !style.HasThumbColor || style.ThumbColor != want || !style.HasTrackColor || style.TrackColor.A != 0 {
 			t.Fatalf("scrollbar %s does not follow theme %s: %+v, want thumb %v and a transparent track", id, m.workbenchTheme.id, style, want)
 		}

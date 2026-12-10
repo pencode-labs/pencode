@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/onix-engine/onix/input"
+	htmlui "github.com/onix-engine/onix/ui/html"
 	"github.com/pencode-labs/pencode/lsp"
 )
 
@@ -55,7 +56,7 @@ func TestLanguageCompletionIconsFollowSortedPages(t *testing.T) {
 			if panel.rows[index].completionKind != kinds[index] {
 				t.Fatalf("row %d lost its completion kind", index)
 			}
-			if !strings.Contains(markup, "icons/"+wantIcons[index]+".svg?foreground=") || !strings.Contains(markup, fmt.Sprintf(">item%02d — detail</span>", index)) {
+			if !strings.Contains(markup, "icons/"+wantIcons[index]+".svg?foreground=") || !strings.Contains(markup, fmt.Sprintf(">item%02d</span>", index)) || !strings.Contains(markup, ">detail</span>") {
 				t.Fatalf("row %d has the wrong themed icon or label: %s", index, markup)
 			}
 			icon, ok := world.HTMLNode(model.surface, pencodeCompletionDetailRefs[i].icon)
@@ -87,5 +88,32 @@ func TestLanguageCompletionIconsFollowSortedPages(t *testing.T) {
 	languageInteractionStep(t, app)
 	if panel.completion || model.activeContent() != want {
 		t.Fatalf("icon click failed to accept the current page's suggestion: completion=%v", panel.completion)
+	}
+}
+
+func TestCompletionPlacementKeepsCaretLineVisible(t *testing.T) {
+	for _, tc := range []struct {
+		name                     string
+		viewport, caretY, height float32
+		above                    bool
+	}{
+		{"near top", 500, 20, 180, false},
+		{"near bottom", 500, 450, 180, true},
+		{"short editor", 150, 70, 270, true},
+		{"short list", 500, 350, 80, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			caret := htmlui.Rect{X: 390, Y: tc.caretY, Height: 20}
+			viewport := htmlui.Rect{Width: 400, Height: tc.viewport}
+			popup := htmlui.Rect{Width: 320, Height: tc.height}
+			x, y, limit := completionPlacement(caret, viewport, popup)
+			height := min(popup.Height, limit)
+			if height <= 0 || x < 4 || x+popup.Width > viewport.Width-4 || y < 4 || y+height > viewport.Height-4 {
+				t.Fatalf("popup outside editor: x=%g y=%g height=%g", x, y, height)
+			}
+			if tc.above && y+height > caret.Y-12 || !tc.above && y < caret.Y+caret.Height+12 {
+				t.Fatalf("missing clearance: caret=%+v y=%g height=%g", caret, y, height)
+			}
+		})
 	}
 }

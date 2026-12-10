@@ -1,5 +1,24 @@
 package workbench
 
+import htmlui "github.com/onix-engine/onix/ui/html"
+
+const completionMaxHeight = 270
+
+func completionPlacement(caret, viewport, popup htmlui.Rect) (x, y, limit float32) {
+	const gap, margin = 12, 4
+	bottom := caret.Y + caret.Height + gap
+	above := caret.Y - gap - margin
+	below := viewport.Height - margin - bottom
+	limit = max(0, min(completionMaxHeight, max(below, above)))
+	height := min(popup.Height, limit)
+	y = bottom
+	if height > below && above > below {
+		y = caret.Y - gap - height
+	}
+	x = max(margin, min(caret.X+gap, viewport.Width-popup.Width-margin))
+	return x, max(margin, min(y, viewport.Height-height-margin)), limit
+}
+
 // Indexed by LSP CompletionItemKind; zero also covers omitted or unknown kinds.
 // Static keys let both theme preparation and row rendering reuse cached sources.
 var pencodeCompletionIcons = [...]pencodeIconKey{

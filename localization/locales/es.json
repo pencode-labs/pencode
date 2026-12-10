@@ -167,6 +167,7 @@
     "确认关闭": "Confirmar cierre",
     "继续关闭": "Continuar cierre",
     "不保存": "No guardar",
+    "关闭前保存更改？": "¿Guardar los cambios antes de cerrar?",
     "未保存的更改": "Cambios sin guardar",
     "覆盖": "Sobrescribir",
     "已选择 %d 项": "%d elementos seleccionados",

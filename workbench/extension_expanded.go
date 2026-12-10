@@ -9,6 +9,7 @@ import (
 )
 
 type pencodeExtensionExpanded struct{ ref, value string }
+type extensionTerminalSource struct{ ref, text string }
 
 type pencodeExtensionMarkup struct {
 	tree      *uinode.Node
@@ -16,6 +17,7 @@ type pencodeExtensionMarkup struct {
 	html      string
 	expanded  []pencodeExtensionExpanded
 	scrollIDs []string
+	terminals []extensionTerminalSource
 }
 
 // Keep expansion in render state so a menu toggle preserves a pressed button.
@@ -50,6 +52,21 @@ func extensionMarkup(source string, old *pencodeExtensionMarkup, detach bool, sc
 }
 
 func (m *pencodeExtensionMarkup) normalize(n, previous *uinode.Node, scrollPrefix, controlPrefix string) bool {
+	// The native log control owns the transcript. Keep its changing text out
+	// of the template so each snapshot can update the mounted control in place.
+	if n.Data == "textarea" && n.Namespace == uinode.HTML {
+		ref := n.AttrValue("data-ref")
+		_, output := n.Attr("data-pencode-terminal-output")
+		_, readonly := n.Attr("readonly")
+		if output && readonly && ref != "" {
+			var text string
+			if len(n.Children) != 0 {
+				text = n.Children[0].Data
+				n.ClearChildren()
+			}
+			m.terminals = append(m.terminals, extensionTerminalSource{ref, text})
+		}
+	}
 	if value, ok := n.Attr("aria-expanded"); ok {
 		if ref := n.AttrValue("data-ref"); ref != "" {
 			m.expanded = append(m.expanded, pencodeExtensionExpanded{ref, value})

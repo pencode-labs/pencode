@@ -481,7 +481,7 @@ func TestSourceControlMergeWorkflow(t *testing.T) {
 	if err := r.saveMerge(*tab); err == nil {
 		t.Fatal("saved unresolved merge")
 	}
-	tab.Result = resolveSourceConflict(tab.Result, 0, "both")
+	tab.resolveConflict("both")
 	if tab.Result != "before\nlocal\nincoming\nafter\n" {
 		t.Fatal(tab.Result)
 	}
@@ -572,7 +572,9 @@ func TestSourceControlDiffAlignment(t *testing.T) {
 func TestSourceControlResolveDiff3CRLF(t *testing.T) {
 	value := "before\r\n<<<<<<< HEAD\r\nlocal\r\n||||||| base\r\nbase\r\n=======\r\nincoming\r\n>>>>>>> other\r\nafter\r\n"
 	for side, want := range map[string]string{"local": "local\r\n", "incoming": "incoming\r\n", "both": "local\r\nincoming\r\n"} {
-		if got := resolveSourceConflict(value, 0, side); got != "before\r\n"+want+"after\r\n" {
+		tab := sourceTab{Result: value}
+		tab.resolveConflict(side)
+		if got := tab.Result; got != "before\r\n"+want+"after\r\n" {
 			t.Fatalf("%s: %q", side, got)
 		}
 	}

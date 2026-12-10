@@ -57,5 +57,5 @@ func (m *workspaceModel) editorKeyHandled(state *input.State) bool {
 	if state.KeyPressed(input.KeyTab) && state.KeyModifiers(input.KeyTab)&(input.ModifierControl|input.ModifierSuper|input.ModifierAlt) == 0 {
 		return !m.commandMatches("editor-indent", state, runtime.GOOS) && !m.commandMatches("editor-outdent", state, runtime.GOOS)
 	}
-	return false
+	return m.indentEditorNewlines(state)
 }

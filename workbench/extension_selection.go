@@ -783,7 +783,7 @@ func (s *pencodeExtensionTextSelection) sync(world *module.Content, m *workspace
 		if s.grid != nil {
 			a, b = pencodeExtensionTextPoint{}, pencodeExtensionTextPoint{span: len(s.spans) - 1}
 		}
-		color := pencodeSyntaxColor(m.syntaxTheme.Color("editor.selectionBackground"))
+		color := pencodeSyntaxColor(themeForeground(m.syntaxTheme, m.syntaxTheme.Colors.EditorSelectionBackground))
 		color.A = min(color.A, .55)
 		for i := a.span; i <= b.span; i++ {
 			span := s.spans[i]

@@ -11,11 +11,11 @@ import (
 	"github.com/onix-engine/onix/graphics/codec/ontex"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
-	"github.com/onix-engine/onix/syntax"
 	"github.com/onix-engine/onix/ui"
 	htmlui "github.com/onix-engine/onix/ui/html"
 	"github.com/pencode-labs/pencode/actions"
 	"github.com/pencode-labs/pencode/extensions"
+	"github.com/pencode-labs/pencode/internal/vscodetheme"
 	"github.com/pencode-labs/pencode/peb"
 )
 
@@ -97,7 +97,7 @@ func TestCodexStatusBarIconRenders(t *testing.T) {
 }
 
 func TestPencodeIconsRasterizeThemeColorsAndReuseTextures(t *testing.T) {
-	theme, err := syntax.LoadTheme(fstest.MapFS{"resources/icons.json": &fstest.MapFile{Data: []byte(`{
+	theme, err := vscodetheme.Load(fstest.MapFS{"resources/icons.json": &fstest.MapFile{Data: []byte(`{
   "type":"light", "colors":{
    "icon.foreground":"#2468ac80", "descriptionForeground":"#507182", "errorForeground":"#bf2438", "button.foreground":"#135790", "textLink.foreground":"#315ac8",
    "symbolIcon.textForeground":"#2468ac80", "symbolIcon.methodForeground":"#652d90", "symbolIcon.functionForeground":"#652d90",
@@ -170,7 +170,7 @@ func TestPencodeIconsRasterizeThemeColorsAndReuseTextures(t *testing.T) {
 			t.Fatalf("%s uploaded without mipmap filtering: %v", source, descriptor.Filter)
 		}
 		pixels := driver.pixels[handle]
-		expected, ok := theme.LookupColor(key.foreground)
+		expected, ok := vscodetheme.LookupColor(&theme.Colors, key.foreground)
 		if !ok {
 			t.Fatalf("test theme is missing %q for %s", key.foreground, key.source)
 		}

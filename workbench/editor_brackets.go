@@ -4,7 +4,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/module"
 	"github.com/onix-engine/onix/scene"
 	"github.com/onix-engine/onix/syntax"
 	"github.com/onix-engine/onix/text/piecetree"
@@ -21,6 +23,7 @@ type pencodeBracketIndex struct {
 	items  []pencodeBracket
 	spans  []scene.TextSpan2D
 	paint  pencodeOverlayKey
+	match  [2]int
 }
 
 // A paint revision is required as reusable span buffers can change in place.
@@ -54,6 +57,22 @@ func (index *pencodeBracketIndex) set[V piecetree.Value](source V, items []penco
 	index.source = piecetree.Text(source)
 	index.items = append(index.items[:0], items...)
 	index.paint = pencodeOverlayKey{}
+	index.match = [2]int{}
+}
+
+func (index *pencodeBracketIndex) search(offset int) (int, bool) {
+	return slices.BinarySearchFunc(index.items, offset, func(bracket pencodeBracket, offset int) int {
+		return bracket.Offset - offset
+	})
+}
+
+func (index *pencodeBracketIndex) codeBracket(source piecetree.Snapshot, offset int) bool {
+	// A newly typed brace can precede the asynchronous syntax update.
+	if index.source != source {
+		return true
+	}
+	_, found := index.search(offset)
+	return found
 }
 
 func pencodeBracketMate(character byte) byte {
@@ -114,13 +133,16 @@ func (builder *pencodeBracketBuilder) add[V piecetree.Value](value V, tokens syn
 }
 
 func (index *pencodeBracketIndex) highlight(field engineui.TextField, model *workspaceModel, base []scene.TextSpan2D) []scene.TextSpan2D {
+	index.match = [2]int{}
 	if !field.Focused || field.Caret != field.Anchor || field.Composition != "" || index.source != field.Text() || len(index.items) == 0 || model.workbenchTheme == nil {
 		return base
 	}
-	offset := model.activeFile().snapshotBuffer().ByteOffset(field.Caret)
-	item, found := slices.BinarySearchFunc(index.items, offset, func(bracket pencodeBracket, offset int) int {
-		return bracket.Offset - offset
-	})
+	file := model.activeFile()
+	if file == nil {
+		return base
+	}
+	offset := file.snapshotBuffer().ByteOffset(field.Caret)
+	item, found := index.search(offset)
 	if !found {
 		item--
 		if item < 0 || index.items[item].Offset+1 != offset {
@@ -135,6 +157,7 @@ func (index *pencodeBracketIndex) highlight(field engineui.TextField, model *wor
 	if start > end {
 		start, end = end, start
 	}
+	index.match = [2]int{start, end}
 	color := model.workbenchTheme.bracket
 	key := pencodeOverlayPaintKey(model, field.Text(), base, start, end)
 	if key == index.paint {
@@ -144,4 +167,55 @@ func (index *pencodeBracketIndex) highlight(field engineui.TextField, model *wor
 	index.spans = overlayLanguageSpans(index.spans[:0], base, overlay[:])
 	index.paint = key
 	return index.spans
+}
+
+type pencodeBracketBackground struct {
+	layout              pencodeGutterLayoutKey
+	entity              ecs.Entity
+	match               [2]int
+	spacing, lineHeight float32
+}
+
+func (editor *pencodeEditor) syncBracketBackground(world *module.Content, model *workspaceModel, text *scene.Text2D) {
+	background := &editor.bracketBackground
+	match := editor.brackets.match
+	theme := model.workbenchTheme
+	if match[0] == match[1] || model.settingsOpen || !model.textEditorActive() || theme == nil || theme.bracketBackground.A <= 0 || text == nil || text.Font == nil {
+		world.SetIfChanged(background.entity, scene.Visibility{})
+		background.layout = pencodeGutterLayoutKey{}
+		return
+	}
+	stack, _ := world.Get[scene.UIStackIndex](editor.text)
+	fill := scene.UIBackground2D{Shape: scene.RoundedRectShape2D(theme.bracketBackground, 0), Alpha: 1}
+	if !world.IsAlive(background.entity) {
+		bundle := ecs.NewBundle(8)
+		bundle.Put(scene.UITransformFromXY(0, 0))
+		bundle.Put(scene.UIGlobalTransform{})
+		bundle.Put(scene.Parent{Entity: editor.text})
+		bundle.Put(scene.AnchorTopLeft)
+		bundle.Put(scene.Visibility{})
+		bundle.Put(stack - 1)
+		bundle.Put(fill)
+		bundle.Put(make(scene.UIVisualRects2D, 0, len(match)))
+		*background = pencodeBracketBackground{entity: world.Spawn(bundle)}
+	}
+	// Sharing the text entity's transform keeps the rectangles aligned and clipped during scrolling.
+	world.SetIfChanged(background.entity, scene.Parent{Entity: editor.text})
+	world.SetIfChanged(background.entity, stack-1)
+	world.SetIfChanged(background.entity, fill)
+	layout := gutterLayoutKey(text)
+	if layout != background.layout || match != background.match || text.LetterSpacing != background.spacing || text.LineHeight != background.lineHeight {
+		rects := world.Mut[scene.UIVisualRects2D](background.entity)
+		*rects = (*rects)[:0]
+		buffer := model.activeFile().snapshotBuffer()
+		for _, offset := range match {
+			start := buffer.RuneOffset(offset)
+			for rect := range scene.TextSelectionRects2D(text, layout.value, start, start+1, 0, 0) {
+				*rects = append(*rects, rect)
+			}
+		}
+		background.layout, background.match = layout, match
+		background.spacing, background.lineHeight = text.LetterSpacing, text.LineHeight
+	}
+	world.SetIfChanged(background.entity, scene.Visibility{Visible: true})
 }

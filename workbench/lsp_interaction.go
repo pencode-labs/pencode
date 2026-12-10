@@ -551,9 +551,9 @@ func (model *workspaceModel) languageSymbolAtPointer(world *module.Content, ed *
 }
 
 // offset is a byte position, as used by all LSP jobs.
-func (model *workspaceModel) editorPopupPoint(world *module.Content, offset int) (float32, float32) {
+func (model *workspaceModel) editorPopupCaret(world *module.Content, value piecetree.Snapshot, offset int) htmlui.Rect {
 	if world == nil {
-		return 8, 8
+		return htmlui.Rect{X: 8, Y: 8}
 	}
 	body, bodyOK := world.HTMLNode(model.surface, "editor-body")
 	ref := "editor"
@@ -563,7 +563,7 @@ func (model *workspaceModel) editorPopupPoint(world *module.Content, offset int)
 	}
 	editor, editorOK := world.HTMLNode(model.surface, ref)
 	if !bodyOK || !editorOK {
-		return 8, 8
+		return htmlui.Rect{X: 8, Y: 8}
 	}
 	bodyRect, _ := body.Bounds()
 	editorRect, _ := editor.Bounds()
@@ -572,13 +572,17 @@ func (model *workspaceModel) editorPopupPoint(world *module.Content, offset int)
 		editorRect.Y += tab.scrollApplied[s.languageSide][1]
 	}
 	text, originX, originY := model.languageEditor().languageEditorGeometry(world, editorRect)
-	value := model.languageFile().snapshot()
 	caret := value.RuneOffset(min(offset, value.Len()))
-	x, y, _, height, ok := scene.TextCaretRect2D(text, value, caret)
+	x, y, width, height, ok := scene.TextCaretRect2D(text, value, caret)
 	if !ok {
-		return 8, 8
+		return htmlui.Rect{X: 8, Y: 8}
 	}
-	return originX - bodyRect.X + x, originY - bodyRect.Y + y + height
+	return htmlui.Rect{X: originX - bodyRect.X + x, Y: originY - bodyRect.Y + y, Width: width, Height: height}
+}
+
+func (p *pencodeLanguagePanel) setCaretAnchor(caret htmlui.Rect) {
+	p.caret = caret
+	p.anchorX, p.anchorY = caret.X, caret.Y+caret.Height
 }
 
 func languagePopupStyle(x, y float32) string { return fmt.Sprintf("left:%.1fpx;top:%.1fpx", x, y) }
@@ -622,10 +626,10 @@ func (model *workspaceModel) constrainLanguagePopups(world *module.Content) {
 			return
 		}
 		anchorX, anchorY := *x, *y
-		if ref == "lsp-panel" || ref == "lsp-completion" {
+		if ref == "lsp-panel" {
 			p := &model.languages.panel
 			if p.job.document != nil && p.job.document.file == model.languageFile() {
-				anchorX, anchorY = p.originX, p.originY
+				anchorX, anchorY = p.caret.X, p.caret.Y+p.caret.Height
 			}
 		}
 		nextX := max(4, min(anchorX, viewport.Width-bounds.Width-4))
@@ -662,9 +666,24 @@ func (model *workspaceModel) constrainLanguagePopups(world *module.Content) {
 		p := &model.languages.panel
 		if p.open {
 			constrain("lsp-panel", &p.anchorX, &p.anchorY)
+			if p.revealSelection && p.method == "textDocument/references" && len(p.rows) != 0 {
+				model.revealMenuItem(world, "lsp-results", pencodeLanguageRowRefs[p.selection%len(pencodeLanguageRowRefs)])
+				p.revealSelection = false
+			}
 		}
 		if p.completion {
-			constrain("lsp-completion", &p.anchorX, &p.anchorY)
+			node, _ := world.HTMLNode(model.surface, "lsp-completion")
+			if bounds, ok := node.Bounds(); ok {
+				caret := model.editorPopupCaret(world, p.job.content, p.job.offset)
+				x, y, limit := completionPlacement(caret, viewport, bounds)
+				if x != p.anchorX || y != p.anchorY || limit != p.completionLimit {
+					p.anchorX, p.anchorY, p.completionLimit = x, y, limit
+					changed = true
+				} else if p.revealSelection {
+					model.revealMenuItem(world, "lsp-completion-list", pencodeCompletionRefs[p.completionIndex%len(pencodeCompletionRefs)])
+					p.revealSelection = false
+				}
+			}
 		}
 	}
 	if changed {

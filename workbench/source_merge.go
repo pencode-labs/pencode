@@ -1,44 +1,84 @@
 package workbench
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/onix-engine/onix/scene"
+)
 
 type sourceConflict struct {
 	Local, Incoming string
-	Start, End      int
+	Start, End, Row int
+}
+
+type sourceMergeSelection struct {
+	value, gutterTop           string
+	conflicts                  []sourceConflict
+	layout                     scene.TextLineLayout2D
+	index, caret               int
+	gutterWindow               sourceRowRange
+	lines                      int
+	firstOffset                [1]float32
+	resultScroll               [2]float32
+	sourceAnchor, resultAnchor float32
+	gutterOffset               float32
+	reveal, markers            bool
 }
 
 // Byte offsets preserve CRLF, trailing newlines and all text outside a conflict.
-func sourceConflicts(value string) []sourceConflict {
-	var conflicts []sourceConflict
+func (t *sourceTab) mergeSelection() *sourceMergeSelection {
+	if t.merge == nil {
+		t.merge = &sourceMergeSelection{reveal: true}
+	}
+	m := t.merge
+	if m.value == t.Result {
+		return m
+	}
+	value := t.Result
+	m.value, m.markers = value, false
+	clear(m.conflicts)
+	conflicts := m.conflicts[:0]
 	start, local, base, incoming, offset := -1, -1, -1, -1, 0
+	row, startRow := 0, 0
 	for line := range strings.SplitAfterSeq(value, "\n") {
 		text := strings.TrimRight(line, "\r\n")
+		if !m.markers {
+			m.markers = sourceMarkerLine(text)
+		}
 		switch {
-		case strings.HasPrefix(text, "<<<<<<< ") && start < 0:
+		case (text == "<<<<<<<" || strings.HasPrefix(text, "<<<<<<< ")) && start < 0:
+			startRow = row
 			start, local, base, incoming = offset, offset+len(line), -1, -1
-		case strings.HasPrefix(text, "||||||| ") && start >= 0 && incoming < 0:
+		case (text == "|||||||" || strings.HasPrefix(text, "||||||| ")) && start >= 0 && incoming < 0:
 			base = offset
 		case text == "=======" && start >= 0 && incoming < 0:
 			if base < 0 {
 				base = offset
 			}
 			incoming = offset + len(line)
-		case strings.HasPrefix(text, ">>>>>>> ") && start >= 0 && incoming >= 0:
-			conflicts = append(conflicts, sourceConflict{Start: start, End: offset + len(line), Local: value[local:base], Incoming: value[incoming:offset]})
+		case (text == ">>>>>>>" || strings.HasPrefix(text, ">>>>>>> ")) && start >= 0 && incoming >= 0:
+			conflicts = append(conflicts, sourceConflict{Start: start, End: offset + len(line), Row: startRow, Local: value[local:base], Incoming: value[incoming:offset]})
 			start = -1
 		}
 		offset += len(line)
+		row++
 	}
-	return conflicts
+	m.lines = row
+	if value == "" || strings.HasSuffix(value, "\n") {
+		m.lines++
+	}
+	m.conflicts = conflicts
+	m.index = min(m.index, max(0, len(conflicts)-1))
+	return m
 }
 
-func resolveSourceConflict(value string, index int, side string) string {
-	conflicts := sourceConflicts(value)
-	if index < 0 || index >= len(conflicts) {
-		return value
+func (t *sourceTab) resolveConflict(side string) {
+	m := t.mergeSelection()
+	if len(m.conflicts) == 0 {
+		return
 	}
-	c := conflicts[index]
-	replacement := ""
+	c := m.conflicts[m.index]
+	var replacement string
 	switch side {
 	case "local":
 		replacement = c.Local
@@ -47,9 +87,34 @@ func resolveSourceConflict(value string, index int, side string) string {
 	case "both":
 		replacement = c.Local + c.Incoming
 	default:
-		return value
+		return
 	}
-	return value[:c.Start] + replacement + value[c.End:]
+	t.editResult(t.Result[:c.Start] + replacement + t.Result[c.End:])
+	m.reveal = true
+}
+
+// Navigate the aligned inputs when a conflict side has an unambiguous line range.
+func (t *sourceTab) conflictRow(c sourceConflict) int {
+	for side, snippet := range [...]string{c.Local, c.Incoming} {
+		if snippet == "" {
+			continue
+		}
+		text := t.Local
+		if side == 1 {
+			text = t.Incoming
+		}
+		before, after, found := strings.Cut(text, snippet)
+		if !found || before != "" && before[len(before)-1] != '\n' || strings.Contains(after, snippet) {
+			continue
+		}
+		line := 1 + strings.Count(before, "\n")
+		for i, row := range t.Rows {
+			if side == 0 && row.LeftNumber == line || side == 1 && row.RightNumber == line {
+				return i
+			}
+		}
+	}
+	return -1
 }
 
 // Comparison and ordinary files share delta history and the same memory budget.

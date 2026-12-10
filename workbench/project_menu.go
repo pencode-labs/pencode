@@ -335,7 +335,7 @@ func (m *workspaceModel) focusProjectMenu(world *module.Content) {
 		if m.projectMenu.recentStyle != "" && m.projectMenu.recentIndex >= 0 {
 			menu = projectMenuRecentList
 		}
-		m.revealProjectMenuItem(world, menu, ref)
+		m.revealMenuItem(world, menu, ref)
 	}
 	if entity, ok := world.HTMLControl(m.surface, ref); ok && world.Focus(entity) {
 		if m.projectMenu.open && !world.Has[engineui.TextFieldKeyHandler](entity) {
@@ -345,7 +345,7 @@ func (m *workspaceModel) focusProjectMenu(world *module.Content) {
 	}
 }
 
-func (m *workspaceModel) revealProjectMenuItem(world *module.Content, menu, ref string) {
+func (m *workspaceModel) revealMenuItem(world *module.Content, menu, ref string) {
 	node, _ := world.HTMLNode(m.surface, menu)
 	scroll, ok := node.ScrollContainer()
 	if !ok {

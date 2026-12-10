@@ -84,7 +84,7 @@ func TestMarkdownPreviewInlineCodePaddingAndWrapping(t *testing.T) {
 						t.Fatalf("padded code lost its text baseline: code=%g after=%g", text.Glyphs[0].Y, after.Glyphs[0].Y)
 					}
 				}
-				background := style.Color(theme.Color("editor.background"))
+				background := style.Color(theme.EditorBackground())
 				color := code.Style.BackgroundColor.Color
 				difference := func(a, b uint8) int { return max(int(a), int(b)) - min(int(a), int(b)) }
 				if color.A != 255 || difference(color.R, background.R)+difference(color.G, background.G)+difference(color.B, background.B) < 36 {

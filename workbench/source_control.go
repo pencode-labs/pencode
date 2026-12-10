@@ -89,6 +89,7 @@ type sourceDiffBlock struct {
 	LeftStart, LeftEnd, RightStart, RightEnd int
 }
 type sourceTab struct {
+	merge                     *sourceMergeSelection
 	comparison                *sourceComparison
 	languageFiles             [2]*openFile
 	Root, PreviousPath        string
@@ -499,10 +500,17 @@ func (r sourceRepository) objectFile(revision, path string) ([]byte, error) {
 
 func sourceHasMarkers(value string) bool {
 	for line := range strings.SplitSeq(value, "\n") {
-		for _, marker := range []string{"<<<<<<<", "|||||||", "=======", ">>>>>>>"} {
-			if strings.HasPrefix(line, marker) && (len(line) == len(marker) || line[len(marker)] == ' ' || line[len(marker)] == '\r') {
-				return true
-			}
+		if sourceMarkerLine(line) {
+			return true
+		}
+	}
+	return false
+}
+
+func sourceMarkerLine(line string) bool {
+	for _, marker := range [...]string{"<<<<<<<", "|||||||", "=======", ">>>>>>>"} {
+		if strings.HasPrefix(line, marker) && (len(line) == len(marker) || line[len(marker)] == ' ' || line[len(marker)] == '\r') {
+			return true
 		}
 	}
 	return false
@@ -513,7 +521,16 @@ const sourceUnresolvedMessage = "请先解决以下文件的合并冲突，再�
 type sourceUnresolvedFiles []string
 
 func (files sourceUnresolvedFiles) Error() string {
-	return sourceUnresolvedMessage + "\n\n" + strings.Join(files, "\n")
+	var message strings.Builder
+	message.WriteString(sourceUnresolvedMessage + "\n")
+	for _, name := range files {
+		message.WriteByte('\n')
+		if strings.ContainsAny(name, "\r\n") {
+			name = strconv.Quote(name)
+		}
+		message.WriteString(name)
+	}
+	return message.String()
 }
 
 func (r sourceRepository) stage(files []sourceFile) error {
@@ -552,11 +569,7 @@ func (r sourceRepository) stage(files []sourceFile) error {
 				return fmt.Errorf("%s: %w", f.Path, err)
 			}
 			if sourceHasMarkers(string(data)) {
-				name := f.Path
-				if strings.ContainsAny(name, "\r\n") {
-					name = strconv.Quote(name)
-				}
-				unresolved = append(unresolved, name)
+				unresolved = append(unresolved, f.Path)
 			}
 		}
 	}

@@ -43,6 +43,7 @@ type sourceResult struct {
 	Hash              string
 	RepositoryError   string
 	DiffPath          string
+	ResolvedFolder    string
 	Files             []sourceFile
 	Repositories      []string
 	RepositoryRefs    []string
@@ -113,6 +114,8 @@ type pencodeSourceControl struct {
 	branchPicker, promptPicker              *sourceBranchPicker
 	BranchTrigger                           string
 	jobRoot                                 string
+	noticeRoot                              string
+	noticeFiles                             sourceUnresolvedFiles
 	refreshButton                           string
 	RepositoryError                         string
 	RepositoriesWidthStyle                  string
@@ -400,9 +403,6 @@ func (m *workspaceModel) refreshProjectSourceControl(owner *pencodeProject, back
 }
 
 func (m *workspaceModel) sourceErrorMessage(result sourceResult) (string, bool) {
-	if files, ok := result.Err.(sourceUnresolvedFiles); ok {
-		return m.tr(sourceUnresolvedMessage) + "\n\n" + strings.Join(files, "\n"), false
-	}
 	if missingSourceSubmodule(result.Err) != "" {
 		return result.Err.Error(), true
 	}
@@ -501,6 +501,8 @@ func (m *workspaceModel) pollSourceResult(s *pencodeSourceControl, project *penc
 		if branch, ok := result.Err.(sourceUnmergedBranch); ok {
 			s.Prompt, s.PromptHash = "force-delete-branch", branch.Ref
 			s.promptPicker = &sourceBranchPicker{Root: s.jobRoot, Branches: []sourceBranch{sourceBranch(branch)}}
+		} else if files, ok := result.Err.(sourceUnresolvedFiles); ok {
+			s.Notice, s.noticeFiles, s.noticeRoot = m.tr(sourceUnresolvedMessage), files, s.jobRoot
 		} else if result.Err != nil && !result.StatusOnly {
 			if s.JobKind != sourceRefresh && missingSourceSubmodule(result.Err) != "" {
 				s.RefreshPending = true
@@ -575,6 +577,9 @@ func (m *workspaceModel) pollSourceResult(s *pencodeSourceControl, project *penc
 					tab.Saved, tab.Disk = tab.Result, tab.Result
 				}
 			}
+		}
+		if result.ResolvedFolder != "" && s.Snapshot.Repository.Root == s.jobRoot {
+			m.closeResolvedSourceTabs(s, result.ResolvedFolder)
 		}
 		if result.Message != "" && result.Err == nil {
 			if project != nil {
@@ -715,12 +720,18 @@ func (m *workspaceModel) updateSourceControl(world *module.Content, state *input
 		}
 		changed = m.positionSourceBranchSubmenu(world) || changed
 	}
-	if !s.modal() && !s.busy() && m.bottom.active == pencodePanelSourceControl && state.MousePressed(input.MouseRight) {
-		for _, row := range s.changeTrees[0].rows {
-			if row.File == nil || !m.pointerInsideRefs(world, x, y, []string{"sc-changes-list"}) {
-				continue
+	if !s.modal() && !s.busy() && m.bottom.active == pencodePanelSourceControl && state.MousePressed(input.MouseRight) &&
+		m.pointerInsideRefs(world, x, y, []string{"sc-changes-list"}) {
+		rows, window := s.changeTrees[0].rows, s.panelKey.Changes[0]
+		for _, row := range rows[min(window.First, len(rows)):min(window.End, len(rows))] {
+			target := row.Path
+			var id string
+			if row.File == nil {
+				id, target = "sc-folder:merge:"+row.Path, target+"/"
+			} else {
+				id = "sc-open:merge:" + url.PathEscape(row.Path)
 			}
-			node, ok := world.HTMLNode(m.surface, "sc-open:merge:"+url.PathEscape(row.Path))
+			node, ok := world.HTMLNode(m.surface, id)
 			if !ok {
 				continue
 			}
@@ -731,7 +742,7 @@ func (m *workspaceModel) updateSourceControl(world *module.Content, state *input
 			}
 			root, _ := world.HTMLNode(m.surface, "pencode-root")
 			area, _ := root.Bounds()
-			s.MenuPath, s.MenuHash, s.MenuOpen = row.Path, "", true
+			s.MenuPath, s.MenuHash, s.MenuOpen = target, "", true
 			s.BranchMenuOpen = false
 			s.MenuX, s.MenuY = max(0, min(x-area.X, area.Width-270)), max(0, min(y-area.Y, area.Height-80))
 			changed = true
@@ -903,7 +914,7 @@ func (m *workspaceModel) renderSourceWorkspace(view *htmlui.View) {
 func (m *workspaceModel) syncSourceScroll(world *module.Content) {
 	s := m.sourceState()
 	tab := s.activeTab()
-	if world == nil || tab == nil || tab.Binary || s.RestoreScroll {
+	if world == nil || tab == nil || tab.Binary || tab.Kind == "merge" || s.RestoreScroll {
 		return
 	}
 	var scrolls [2]*scene.UIScroll
@@ -1056,8 +1067,10 @@ func (m *workspaceModel) bindSourceControls(world *module.Content) {
 		} else {
 			_ = world.Insert(entity, htmlui.ControlTextFont{Font: m.codeFont()})
 		}
-		if tab := s.activeTab(); tab != nil {
-			field, _ := world.Get[engineui.TextField](entity)
+		if tab := s.activeTab(); tab != nil && tab.Kind == "merge" {
+			selection := tab.mergeSelection()
+			reveal := selection.reveal && !s.modal() && len(selection.conflicts) > 0
+			field := world.Mut[engineui.TextField](entity)
 			if field.Value != tab.Result {
 				world.SetControlValue(entity, tab.Result)
 			}
@@ -1065,6 +1078,38 @@ func (m *workspaceModel) bindSourceControls(world *module.Content) {
 				world.Focus(entity)
 				s.FocusedTab = tab.Key
 			}
+			if selection.reveal && !s.modal() {
+				selection.reveal = false
+				if len(selection.conflicts) > 0 {
+					c := selection.conflicts[selection.index]
+					caret := tab.textBuffer(tab.Result).RuneOffset(c.Start)
+					world.Focus(entity)
+					field = world.Mut[engineui.TextField](entity)
+					field.Anchor, field.Caret, selection.caret = caret, caret, caret
+				}
+			} else if field.Focused && selection.caret != field.Caret && len(selection.conflicts) > 1 {
+				selection.caret = field.Caret
+				offset := field.Text().ByteOffset(field.Caret)
+				i, inside := slices.BinarySearchFunc(selection.conflicts, offset, func(c sourceConflict, offset int) int {
+					switch {
+					case c.End <= offset:
+						return -1
+					case c.Start > offset:
+						return 1
+					default:
+						return 0
+					}
+				})
+				if inside && i != selection.index {
+					selection.index = i
+					m.sourceChanged()
+				}
+			}
+			m.syncSourceMergePaint(world)
+			if !m.syncMergeScroll(world, entity, tab, s.RestoreScroll, reveal) && reveal {
+				selection.reveal = true
+			}
+			s.RestoreScroll = false
 		}
 	}
 	if s.RestoreScroll {
@@ -1083,7 +1128,6 @@ func (m *workspaceModel) bindSourceControls(world *module.Content) {
 		}
 		s.RestoreScroll = false
 	}
-	m.syncSourceMergePaint(world)
 	m.bindSourceDiffControls(world)
 	m.syncSourceOverview(world)
 	if tab := s.activeTab(); tab != nil && !tab.Binary && (s.gutterTab != tab || s.gutterY != tab.ScrollY || s.gutterRevision != s.RenderRevision) {
@@ -1099,7 +1143,8 @@ func (m *workspaceModel) sourceShortcut(world *module.Content, state *input.Stat
 	if s.modal() {
 		if m.uiKey(state, input.KeyEscape) {
 			s.TabClose = nil
-			s.Prompt, s.Notice, s.promptPicker = "", "", nil
+			s.Prompt, s.promptPicker = "", nil
+			s.dismissNotice()
 			s.FocusedModal, s.FocusedTab = "", ""
 			return true, true
 		}

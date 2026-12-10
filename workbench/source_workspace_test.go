@@ -1,9 +1,11 @@
 package workbench
 
 import (
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -391,14 +393,15 @@ func TestSourceControlCommitMessageModes(t *testing.T) {
 func TestSourceControlPencodeMergeEditor(t *testing.T) {
 	r := sourceTestRepository(t)
 	name := "resources/main.go"
-	sourceTestWrite(t, r, name, "package demo\n// base\n")
+	gap := "// " + strings.Repeat("long line ", 40) + "\n" + strings.Repeat("// unchanged\n", 199)
+	sourceTestWrite(t, r, name, "package demo\n// base\n"+gap+"// base tail\n")
 	sourceTestGit(t, r, "add", "--all")
 	sourceTestGit(t, r, "commit", "-m", "base")
 	sourceTestGit(t, r, "switch", "-c", "incoming")
-	sourceTestWrite(t, r, name, "package demo\n// incoming\n")
+	sourceTestWrite(t, r, name, "package demo\n// incoming\n"+gap+"// incoming tail\n")
 	sourceTestGit(t, r, "commit", "-am", "incoming")
 	sourceTestGit(t, r, "switch", "main")
-	sourceTestWrite(t, r, name, "package demo\n// local\n")
+	sourceTestWrite(t, r, name, "package demo\n// local\n"+gap+"// local tail\n")
 	sourceTestGit(t, r, "commit", "-am", "local")
 	if _, err := r.command("merge", "incoming"); err == nil {
 		t.Fatal("expected conflict")
@@ -425,8 +428,7 @@ func TestSourceControlPencodeMergeEditor(t *testing.T) {
 	if !strings.Contains(s.Notice, "合并") {
 		t.Fatal("unresolved staging did not show merge warning", s.Notice)
 	}
-	editorContextClick(t, app, m, state, "sc-notice-close")
-	editorContextClick(t, app, m, state, "sc-open:merge:"+url.PathEscape(name))
+	editorContextClick(t, app, m, state, "sc-notice-file:0")
 	sourceWait(t, app, m)
 	tab := s.activeTab()
 	if tab == nil || tab.Kind != "merge" {
@@ -449,7 +451,79 @@ func TestSourceControlPencodeMergeEditor(t *testing.T) {
 	if left.Width < 100 || result.X < left.X+left.Width-1 || right.X < result.X+result.Width-1 {
 		t.Fatalf("three panes: left=%+v result=%+v right=%+v", left, result, right)
 	}
-	editorContextClick(t, app, m, state, "sc-resolve:0:both")
+	toolbar := editorContextBounds(t, m, "sc-merge-toolbar")
+	if toolbar.Height > 40 || len(tab.mergeSelection().conflicts) != 2 {
+		t.Fatalf("two conflicts should share a compact toolbar: %+v", toolbar)
+	}
+	// Drive all three native scrolling surfaces, including horizontal movement.
+	for _, ref := range []string{"sc-code-left", "sc-merge-result", "sc-code-right"} {
+		pane := editorContextBounds(t, m, ref)
+		state.Enqueue(input.Event{Kind: input.EventMouseMove, X: float64(pane.X+pane.Width/2) * scale, Y: float64(pane.Y+pane.Height/2) * scale})
+		languageInteractionStep(t, app)
+		before, beforeX := tab.ScrollY, tab.ScrollX
+		beforeResult := m.fontResources.Ref[engineui.Textarea](entity).ScrollY
+		state.Enqueue(input.Event{Kind: input.EventMouseWheel, WheelX: -2, WheelY: -3})
+		for range 4 {
+			languageInteractionStep(t, app)
+		}
+		ls, rs := m.diffScroll(m.fontResources, 0), m.diffScroll(m.fontResources, 1)
+		area := m.fontResources.Ref[engineui.Textarea](entity)
+		if ls.Position != rs.Position || tab.ScrollY >= before || area.ScrollY <= beforeResult || tab.ScrollX >= beforeX || area.ScrollX != -tab.ScrollX {
+			t.Fatalf("%s failed to scroll all panes: source %g -> %g, result %g -> %g", ref, before, tab.ScrollY, beforeResult, area.ScrollY)
+		}
+	}
+	editorContextClick(t, app, m, state, "sc-conflict-next")
+	selection := tab.mergeSelection()
+	field := m.fontResources.Mut[engineui.TextField](entity)
+	if selection.index != 1 || field.Caret != tab.textBuffer(tab.Result).RuneOffset(selection.conflicts[1].Start) {
+		t.Fatalf("next did not reveal the second conflict: index=%d caret=%d want=%d pending=%v", selection.index, field.Caret, selection.conflicts[1].Start, selection.reveal)
+	}
+	// Navigate far enough to replace the virtual window, then click an actual
+	// gutter button at its scrolled position.
+	for range 3 {
+		languageInteractionStep(t, app)
+	}
+	take := func(side string, index int) {
+		t.Helper()
+		c := tab.mergeSelection().conflicts[index]
+		id := "sc-merge-take:" + side + ":" + strconv.Itoa(c.Start)
+		button := editorContextBounds(t, m, id)
+		result := editorContextBounds(t, m, "sc-merge-result")
+		area := m.fontResources.Ref[engineui.Textarea](entity)
+		paint := m.fontResources.Mut[scene.Text2D](text)
+		_, y, _, h, ok := scene.TextCaretRect2D(paint, tab.Result, tab.textBuffer(tab.Result).RuneOffset(c.Start))
+		if !ok || math.Abs(float64(y+h/2-area.ScrollY-result.Height/2)) > 1 {
+			t.Fatalf("marker line not centered: top=%g height=%g scroll=%g viewport=%g", y, h, area.ScrollY, result.Height)
+		}
+		if distance := math.Abs(float64(button.Y + button.Height/2 - (result.Y + result.Height/2))); distance > 1 {
+			t.Fatalf("conflict %d was not centered: distance=%g button=%+v result=%+v", index, distance, button, result)
+		}
+		if button.Y < result.Y-1 || button.Y+button.Height > result.Y+result.Height+1 ||
+			side == "local" && button.X+button.Width > result.X+1 || side == "incoming" && button.X < result.X+result.Width-1 {
+			t.Fatalf("merge arrow outside its visible gutter: %s, button=%+v result=%+v", side, button, result)
+		}
+		editorContextClick(t, app, m, state, id)
+	}
+	take("incoming", 1)
+	if len(tab.mergeSelection().conflicts) != 1 || !strings.HasSuffix(tab.Result, "// incoming tail\n") {
+		t.Fatal("right gutter did not accept the incoming tail")
+	}
+	for range 3 {
+		languageInteractionStep(t, app)
+	}
+	take("local", 0)
+	if sourceHasMarkers(tab.Result) || strings.Contains(tab.Result, "// incoming\n") || !strings.Contains(tab.Result, "// local\n") {
+		t.Fatal("left gutter did not accept the current version")
+	}
+	languageInteractionStep(t, app)
+	if !tab.undoResult(false) || len(tab.mergeSelection().conflicts) != 1 {
+		t.Fatal("undo did not restore the resolved conflict")
+	}
+	m.sourceChanged()
+	for range 3 {
+		languageInteractionStep(t, app)
+	}
+	editorContextClick(t, app, m, state, "sc-resolve:both")
 	if sourceHasMarkers(tab.Result) || !strings.Contains(tab.Result, "// local\n// incoming") {
 		t.Fatal(tab.Result)
 	}

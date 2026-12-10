@@ -288,7 +288,7 @@ func TestPencodeTerminalBlockCursor(t *testing.T) {
 			t.Fatal("cursor block covers the glyph")
 		}
 		span := text.Spans[v.cursorSpan]
-		if got := v.value[span.Start:span.End]; got != glyph || span.Color != pencodeSyntaxColor(model.syntaxTheme.Color("editor.background")) {
+		if got := v.value[span.Start:span.End]; got != glyph || span.Color != pencodeSyntaxColor(model.syntaxTheme.EditorBackground()) {
 			t.Fatalf("cursor glyph = %q in %+v", got, span.Color)
 		}
 	}

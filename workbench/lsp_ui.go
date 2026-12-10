@@ -22,6 +22,7 @@ type pencodeLanguagePanel struct {
 	message                    chan pencodeLanguageReply
 	session                    *pencodeLanguageSession
 	method, query, title, body string
+	referenceSummary           string
 	rows                       []pencodeLanguageRow
 	referenceGroups            []pencodeReferenceGroup
 	job                        pencodeLanguageJob
@@ -31,7 +32,9 @@ type pencodeLanguagePanel struct {
 	offset, endOffset          int
 	completionIndex            int
 	anchorX, anchorY           float32
-	originX, originY           float32 // Unclamped caret anchor, retained across popup size changes.
+	caret                      htmlui.Rect // Editor-relative bounds of the source caret.
+	completionLimit            float32
+	revealSelection            bool
 	open, focus, pending       bool
 	controlClick               bool
 	completion                 bool
@@ -42,7 +45,7 @@ type pencodeLanguageRow struct {
 	sortText             string
 	kind                 string
 	fileName             string
-	path                 string
+	detail               string
 	count                string
 	label                string
 	raw                  json.RawMessage
@@ -69,19 +72,19 @@ var pencodeLanguageRowDetailRefs = [...]struct{ path, count, toggle string }{
 	{"lsp-row-11-path", "lsp-row-11-count", "lsp-row-11-toggle"},
 }
 var pencodeCompletionRefs = [...]string{"lsp-completion-0", "lsp-completion-1", "lsp-completion-2", "lsp-completion-3", "lsp-completion-4", "lsp-completion-5", "lsp-completion-6", "lsp-completion-7", "lsp-completion-8", "lsp-completion-9", "lsp-completion-10", "lsp-completion-11"}
-var pencodeCompletionDetailRefs = [...]struct{ icon, label string }{
-	{"lsp-completion-0-icon", "lsp-completion-0-label"},
-	{"lsp-completion-1-icon", "lsp-completion-1-label"},
-	{"lsp-completion-2-icon", "lsp-completion-2-label"},
-	{"lsp-completion-3-icon", "lsp-completion-3-label"},
-	{"lsp-completion-4-icon", "lsp-completion-4-label"},
-	{"lsp-completion-5-icon", "lsp-completion-5-label"},
-	{"lsp-completion-6-icon", "lsp-completion-6-label"},
-	{"lsp-completion-7-icon", "lsp-completion-7-label"},
-	{"lsp-completion-8-icon", "lsp-completion-8-label"},
-	{"lsp-completion-9-icon", "lsp-completion-9-label"},
-	{"lsp-completion-10-icon", "lsp-completion-10-label"},
-	{"lsp-completion-11-icon", "lsp-completion-11-label"},
+var pencodeCompletionDetailRefs = [...]struct{ icon, label, detail string }{
+	{"lsp-completion-0-icon", "lsp-completion-0-label", "lsp-completion-0-detail"},
+	{"lsp-completion-1-icon", "lsp-completion-1-label", "lsp-completion-1-detail"},
+	{"lsp-completion-2-icon", "lsp-completion-2-label", "lsp-completion-2-detail"},
+	{"lsp-completion-3-icon", "lsp-completion-3-label", "lsp-completion-3-detail"},
+	{"lsp-completion-4-icon", "lsp-completion-4-label", "lsp-completion-4-detail"},
+	{"lsp-completion-5-icon", "lsp-completion-5-label", "lsp-completion-5-detail"},
+	{"lsp-completion-6-icon", "lsp-completion-6-label", "lsp-completion-6-detail"},
+	{"lsp-completion-7-icon", "lsp-completion-7-label", "lsp-completion-7-detail"},
+	{"lsp-completion-8-icon", "lsp-completion-8-label", "lsp-completion-8-detail"},
+	{"lsp-completion-9-icon", "lsp-completion-9-label", "lsp-completion-9-detail"},
+	{"lsp-completion-10-icon", "lsp-completion-10-label", "lsp-completion-10-detail"},
+	{"lsp-completion-11-icon", "lsp-completion-11-label", "lsp-completion-11-detail"},
 }
 var pencodeLanguageContextRefs = [...]string{"lsp-context-0", "lsp-context-1", "lsp-context-2", "lsp-context-3", "lsp-context-4", "lsp-context-5", "lsp-context-6", "lsp-context-7", "lsp-context-8", "lsp-context-9", "lsp-context-10", "lsp-context-11", "lsp-context-12", "lsp-context-13", "lsp-context-14", "lsp-context-15", "lsp-context-16", "lsp-context-17", "lsp-context-18", "lsp-context-19", "lsp-context-20", "lsp-context-21", "lsp-context-22"}
 var pencodeLanguageActions = [...]struct{ method, capability, label string }{
@@ -132,14 +135,16 @@ func (model *workspaceModel) renderLanguageTools(view *htmlui.View) {
 	}
 	view.RemoveAttr("lsp-panel", "hidden")
 	view.Attr("lsp-panel", "style", languagePopupStyle(panel.anchorX, panel.anchorY))
-	title := model.tr(panel.title)
-	if panel.method == "textDocument/references" {
-		title = ""
-		view.Attr("lsp-panel-header", "hidden", "")
+	references := panel.method == "textDocument/references"
+	if references {
+		view.Attr("lsp-panel", "class", "pencode-lsp-panel pencode-lsp-references")
+		view.Text("lsp-title", model.tr("查找引用"))
 	} else {
-		view.RemoveAttr("lsp-panel-header", "hidden")
+		view.Attr("lsp-panel", "class", "pencode-lsp-panel")
+		view.Text("lsp-title", model.tr(panel.title))
 	}
-	view.Text("lsp-title", title)
+	setPanelVisible(view, "lsp-reference-summary", references && len(panel.referenceGroups) > 0)
+	view.Text("lsp-reference-summary", panel.referenceSummary)
 	view.Text("lsp-body", panel.body)
 	if panel.body == "" {
 		view.Attr("lsp-body", "hidden", "")
@@ -180,11 +185,11 @@ func (model *workspaceModel) renderLanguageTools(view *htmlui.View) {
 		}
 		view.Keyed(pencodeLanguageRowLabelRefs[i], label[:length])
 		details := pencodeLanguageRowDetailRefs[i]
-		view.Text(details.path, row.path)
+		view.Text(details.path, row.detail)
 		view.Text(details.count, row.count)
+		setPanelVisible(view, details.count, row.count != "")
 		if row.kind == "reference-file" {
-			view.RemoveAttr(details.path, "hidden")
-			view.RemoveAttr(details.count, "hidden")
+			setPanelVisible(view, details.path, row.detail != ".")
 			view.RemoveAttr(details.toggle, "hidden")
 			view.Attr(details.toggle, "src", model.themedIcon("icons/chevron-right.svg", "icon.foreground"))
 			if panel.referenceGroups[row.group].expanded {
@@ -194,7 +199,6 @@ func (model *workspaceModel) renderLanguageTools(view *htmlui.View) {
 			}
 		} else {
 			view.Attr(details.path, "hidden", "")
-			view.Attr(details.count, "hidden", "")
 			view.Attr(details.toggle, "hidden", "")
 			view.RemoveAttr(ref, "aria-expanded")
 		}
@@ -268,7 +272,7 @@ func (model *workspaceModel) renderLanguageEditorPopups(view *htmlui.View) {
 	if model.languages != nil && model.languages.panel.completion {
 		panel := &model.languages.panel
 		view.RemoveAttr("lsp-completion", "hidden")
-		view.Attr("lsp-completion", "style", languagePopupStyle(panel.anchorX, panel.anchorY))
+		view.Attr("lsp-completion", "style", fmt.Sprintf("left:%.1fpx;top:%.1fpx;max-height:%.1fpx", panel.anchorX, panel.anchorY, panel.completionLimit))
 		start := (panel.completionIndex / len(pencodeCompletionRefs)) * len(pencodeCompletionRefs)
 		view.Event("lsp-completion-previous", htmlui.EventClick)
 		view.Event("lsp-completion-next", htmlui.EventClick)
@@ -291,6 +295,8 @@ func (model *workspaceModel) renderLanguageEditorPopups(view *htmlui.View) {
 			icon := languageCompletionIcon(row.completionKind)
 			view.Attr(detail.icon, "src", model.themedIcon(icon.source, icon.foreground))
 			view.Text(detail.label, row.label)
+			view.Text(detail.detail, row.detail)
+			setPanelVisible(view, detail.detail, row.detail != "")
 			view.Attr(ref, "aria-selected", boolAttribute(start+i == panel.completionIndex))
 		}
 	} else {
@@ -369,8 +375,10 @@ func (model *workspaceModel) handleLanguageEvent(c *module.ContentEventContext[a
 	}
 	switch c.Ref {
 	case "lsp-completion-previous":
+		p.revealSelection = true
 		p.completionIndex = max(0, (p.completionIndex/len(pencodeCompletionRefs)-1)*len(pencodeCompletionRefs))
 	case "lsp-completion-next":
+		p.revealSelection = true
 		p.completionIndex = min(len(p.rows)-1, (p.completionIndex/len(pencodeCompletionRefs)+1)*len(pencodeCompletionRefs))
 	case "lsp-query":
 		p.query = c.Event.Value
@@ -380,9 +388,11 @@ func (model *workspaceModel) handleLanguageEvent(c *module.ContentEventContext[a
 		model.dismissLanguagePanel()
 		c.World.Focus(model.languageEditor().control)
 	case "lsp-previous":
+		p.revealSelection = true
 		p.page = max(0, p.page-1)
 		p.selection = p.page * len(pencodeLanguageRowRefs)
 	case "lsp-next":
+		p.revealSelection = true
 		p.page = min(max(0, (len(p.rows)-1)/len(pencodeLanguageRowRefs)), p.page+1)
 		p.selection = p.page * len(pencodeLanguageRowRefs)
 	default:
@@ -427,8 +437,7 @@ func (model *workspaceModel) runLanguageAction(world *module.Content, method str
 		p.job = pencodeLanguageJob{document: doc, content: doc.content, version: doc.version}
 		if world != nil {
 			if field, ok := world.Get[engineui.TextField](model.languageEditor().control); ok {
-				p.anchorX, p.anchorY = model.editorPopupPoint(world, runeOffsetBytes(doc.content, field.Caret))
-				p.originX, p.originY = p.anchorX, p.anchorY
+				p.setCaretAnchor(model.editorPopupCaret(world, doc.content, runeOffsetBytes(doc.content, field.Caret)))
 			}
 		}
 		return
@@ -522,8 +531,7 @@ func (model *workspaceModel) runLanguageAction(world *module.Content, method str
 	p.rows = nil
 	p.referenceGroups = nil
 	p.page = 0
-	p.anchorX, p.anchorY = model.editorPopupPoint(world, offset)
-	p.originX, p.originY = p.anchorX, p.anchorY
+	p.setCaretAnchor(model.editorPopupCaret(world, doc.content, offset))
 	job := pencodeLanguageJob{document: doc, uri: doc.uri, content: doc.content, version: doc.version, method: method, params: params, token: p.token, offset: offset, context: requestCtx, automatic: automatic}
 	p.job = job
 	select {
@@ -628,6 +636,8 @@ func (model *workspaceModel) acceptLanguageResult(world *module.Content, event p
 		}
 		p.completion = true
 		p.completionIndex = 0
+		p.completionLimit = completionMaxHeight
+		p.revealSelection = true
 		p.open = false
 		p.body = ""
 		prefixStart := languageWordStart(job.content, job.offset)
@@ -642,15 +652,11 @@ func (model *workspaceModel) acceptLanguageResult(world *module.Content, event p
 				if prefix != "" && !languageCompletionMatches(strings.ToLower(filter), prefix) {
 					continue
 				}
-				label := item.Label
-				if item.Detail != "" {
-					label += " — " + item.Detail
-				}
 				order := item.SortText
 				if order == "" {
 					order = item.Label
 				}
-				p.rows = append(p.rows, pencodeLanguageRow{label: label, raw: raw, kind: "completion", sortText: order, completionKind: item.Kind})
+				p.rows = append(p.rows, pencodeLanguageRow{label: item.Label, detail: item.Detail, raw: raw, kind: "completion", sortText: order, completionKind: item.Kind})
 			}
 		}
 		sort.SliceStable(p.rows, func(i, j int) bool { return p.rows[i].sortText < p.rows[j].sortText })
@@ -829,6 +835,7 @@ func (model *workspaceModel) languageLocationRows(raw json.RawMessage) {
 	p := &model.languages.panel
 	references := p.method == "textDocument/references"
 	var groups map[lsp.URI]int
+	referenceCount := 0
 	root := model.projectPath
 	if root == "" && p.session != nil {
 		root = p.session.key.root
@@ -854,6 +861,7 @@ func (model *workspaceModel) languageLocationRows(raw json.RawMessage) {
 		}
 		if references {
 			p.appendReferenceLocation(location, root, groups)
+			referenceCount++
 			continue
 		}
 		name := string(location.URI)
@@ -868,6 +876,8 @@ func (model *workspaceModel) languageLocationRows(raw json.RawMessage) {
 		p.rows = append(p.rows, pencodeLanguageRow{label: fmt.Sprintf("%s:%d:%d", name, location.Range.Start.Line+1, location.Range.Start.Character+1), fileName: filepath.Base(name), location: &location})
 	}
 	if references {
+		p.revealSelection = true
+		p.referenceSummary = fmt.Sprintf(model.tr("%d 个结果，%d 个文件"), referenceCount, len(groups))
 		model.prepareReferencePreviews(groups)
 		p.rows = make([]pencodeLanguageRow, 0, len(items)+len(groups))
 		p.rebuildReferenceRows(0)
@@ -1251,9 +1261,11 @@ func (model *workspaceModel) handleLanguageKeys(world *module.Content, state *in
 	if p.completion && len(p.rows) > 0 {
 		switch {
 		case model.uiKey(state, input.KeyDown):
+			p.revealSelection = true
 			p.completionIndex = (p.completionIndex + 1) % len(p.rows)
 			return true
 		case model.uiKey(state, input.KeyUp):
+			p.revealSelection = true
 			p.completionIndex = (p.completionIndex + len(p.rows) - 1) % len(p.rows)
 			return true
 		case model.uiKey(state, input.KeyEnter), model.uiKey(state, input.KeyTab):
@@ -1264,10 +1276,12 @@ func (model *workspaceModel) handleLanguageKeys(world *module.Content, state *in
 	if p.open && len(p.rows) > 0 {
 		switch {
 		case model.uiKey(state, input.KeyDown):
+			p.revealSelection = true
 			p.selection = (p.selection + 1) % len(p.rows)
 			p.page = p.selection / len(pencodeLanguageRowRefs)
 			return true
 		case model.uiKey(state, input.KeyUp):
+			p.revealSelection = true
 			p.selection = (p.selection + len(p.rows) - 1) % len(p.rows)
 			p.page = p.selection / len(pencodeLanguageRowRefs)
 			return true

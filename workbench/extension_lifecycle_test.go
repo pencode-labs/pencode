@@ -1,7 +1,6 @@
 package workbench
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/pencode-labs/pencode/extensions"
@@ -25,7 +24,7 @@ func TestExtensionCloseFinishesAfterReplyAndDisconnect(t *testing.T) {
 	}
 	replies <- extensions.ActionResult{Token: 7, Lifecycle: reply}
 	m.pollActions()
-	if len(m.closing.lifecyclePending) != 1 || m.closing.needsFocus || m.closing.message != "" {
+	if len(m.closing.lifecyclePending) != 1 || m.closing.needsFocus || len(m.closing.targets) != 0 {
 		t.Fatal("pending close prompted for background work")
 	}
 	close(disconnected)
@@ -51,7 +50,7 @@ func TestExtensionClosePromptsForEditsMadeBeforeReply(t *testing.T) {
 		file.Dirty = true
 		replies <- extensions.ActionResult{Token: 1, Lifecycle: &peb.LifecycleReply{Message: "Still running"}}
 		m.pollActions()
-		if len(m.closing.targets) != 1 || m.closing.targets[0].file != file || !strings.Contains(m.closing.message, file.Path) {
+		if len(m.closing.targets) != 1 || m.closing.targets[0].file != file || m.closing.directory != p.Name {
 			t.Fatalf("close %d skipped unsaved edits: %+v", action, m.closing)
 		}
 		m.clearCloseRequest()

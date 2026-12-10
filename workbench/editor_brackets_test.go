@@ -1,11 +1,13 @@
 package workbench
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
 
+	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/scene"
 	"github.com/onix-engine/onix/syntax"
@@ -201,6 +203,46 @@ func TestPencodeBracketEditorPaint(t *testing.T) {
 	if pencodeTestColour(spans, start) != model.workbenchTheme.bracket || pencodeTestColour(spans, end) != model.workbenchTheme.bracket {
 		t.Fatal("native editor did not paint matching brackets")
 	}
+	entity := model.editor.bracketBackground.entity
+	rects, _ := world.Get[scene.UIVisualRects2D](entity)
+	fill, _ := world.Get[scene.UIBackground2D](entity)
+	stack, _ := world.Get[scene.UIStackIndex](entity)
+	textStack, _ := world.Get[scene.UIStackIndex](model.editor.text)
+	if len(rects) != 2 || rects[0].Y >= rects[1].Y || rects[0].X <= rects[1].X || fill.Shape.Fill != model.workbenchTheme.bracketBackground || fill.Shape.Fill.A == 0 || stack >= textStack {
+		t.Fatalf("matching brackets need two themed backgrounds behind their glyphs: rects=%+v fill=%+v stack=%d text=%d", rects, fill, stack, textStack)
+	}
+	text := world.Mut[scene.Text2D](model.editor.text)
+	if allocations := testing.AllocsPerRun(100, func() { model.editor.syncBracketBackground(world, model, text) }); allocations != 0 {
+		t.Fatalf("unchanged bracket backgrounds allocated %g times", allocations)
+	}
+	if err := scene.SyncUIGlobalTransformSystem("").Run(app.World); err != nil {
+		t.Fatal(err)
+	}
+	graphics.BindFrame(app.World, graphics.NewCanvas2D(nil, 1440, 900))
+	scene.RegisterSpriteRenderer2D(app.World)
+	scene.RegisterTextRenderer2D(app.World)
+	if err := scene.ExtractRender2DSystem("").Run(app.World); err != nil {
+		t.Fatal(err)
+	}
+	rendered, _ := app.World.GetResource[*scene.RenderWorld]()
+	count := 0
+	for _, item := range rendered.Items2D {
+		if ecs.Entity(reflect.ValueOf(item).FieldByName("entity").Uint()) == entity {
+			count++
+		}
+	}
+	if count != 2 {
+		t.Fatalf("renderer emitted %d bracket backgrounds, want 2", count)
+	}
+	world.Mut[scene.UITransform](model.editor.text).Translation.Y.Value -= 5
+	if err := scene.SyncUIGlobalTransformSystem("").Run(app.World); err != nil {
+		t.Fatal(err)
+	}
+	backgroundTransform, _ := world.Get[scene.UIGlobalTransform](entity)
+	textTransform, _ := world.Get[scene.UIGlobalTransform](model.editor.text)
+	if backgroundTransform != textTransform {
+		t.Fatal("bracket backgrounds did not follow the scrolled text and its clip")
+	}
 	spans = paint(caret + 1)
 	if pencodeTestColour(spans, start) != model.workbenchTheme.bracket || pencodeTestColour(spans, end) != model.workbenchTheme.bracket {
 		t.Fatal("moving after the opening bracket lost highlighting")
@@ -208,5 +250,8 @@ func TestPencodeBracketEditorPaint(t *testing.T) {
 	spans = paint(0)
 	if !slices.Equal(spans, model.languageHighlight(model.highlightScratch)) {
 		t.Fatal("moving away from brackets did not restore syntax colors")
+	}
+	if visible, _ := world.Get[scene.Visibility](entity); visible.Visible {
+		t.Fatal("moving away from brackets left backgrounds visible")
 	}
 }

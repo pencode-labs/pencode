@@ -344,6 +344,9 @@ func (s *pencodeExtensionSurface) setView(view *peb.EditorView) error {
 	defer scratch.release()
 	regions := scratch.resizeRegions(len(parts))
 	previous, trees := scratch.previous, scratch.trees
+	for _, terminal := range outer.terminals {
+		scratch.terminalText[terminal.ref] = terminal.text
+	}
 	for i := range s.regions {
 		previous[s.regions[i].ref] = &s.regions[i]
 	}
@@ -363,6 +366,9 @@ func (s *pencodeExtensionSurface) setView(view *peb.EditorView) error {
 		}
 		regions[i] = pencodeExtensionRegion{ref: part.Ref, pencodeExtensionMarkup: content}
 		trees[part.Ref] = content.tree
+		for _, terminal := range content.terminals {
+			scratch.terminalText[terminal.ref] = terminal.text
+		}
 		expanded = append(expanded, content.expanded...)
 	}
 	tree := outer.tree
@@ -458,17 +464,12 @@ func (s *pencodeExtensionSurface) setView(view *peb.EditorView) error {
 			if target, _ := node.Attr("data-pencode-focus"); target != "" && !hidden {
 				focusTargets = append(focusTargets, pencodeExtensionFocusTarget{ref: ref, target: target})
 			}
-			key, terminalOutput := node.Attr("data-pencode-terminal-output")
-			_, readonly := node.Attr("readonly")
-			if !hidden && terminalOutput && readonly && node.Data == "textarea" {
+			if source, ok := scratch.terminalText[ref]; ok && !hidden {
 				id, _ := node.Attr("id")
 				if id == "" {
 					id = s.prefix + "control-" + ref
 				}
-				source := ""
-				if len(node.Children) > 0 {
-					source = node.Children[0].Data
-				}
+				key := node.AttrValue("data-pencode-terminal-output")
 				terminals = append(terminals, extensionTerminalBinding{ref: ref, id: id, key: key, source: source})
 			}
 			_, disabled := node.Attr("disabled")
@@ -569,9 +570,6 @@ func (s *pencodeExtensionSurface) setView(view *peb.EditorView) error {
 			}
 			for _, output := range surface.terminals {
 				target.Attr(output.ref, "id", output.id)
-				// The native textarea owns the VT transcript. Its DOM text would
-				// also shape the entire scrollback during flex layout.
-				target.Text(output.ref, "")
 			}
 			for _, f := range surface.focus {
 				target.Attr(f.ref, "id", f.id)

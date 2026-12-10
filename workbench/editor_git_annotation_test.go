@@ -8,6 +8,7 @@ import (
 
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/scene"
+	engineui "github.com/onix-engine/onix/ui"
 )
 
 func TestGitAnnotationGutter(t *testing.T) {
@@ -135,6 +136,24 @@ func TestGitAnnotationGutter(t *testing.T) {
 	m.selectTab(name)
 	languageInteractionStep(t, app)
 	wait(4)
+	m.updateActiveContent("one\nchanged\nthree\n" + strings.Repeat("tail\n", 120))
+	m.setEditorValueAndCaret(world, m.activeContent(), 0)
+	wait(123)
+	wheel := func(x, delta float64) float32 {
+		state.Enqueue(input.Event{Kind: input.EventMouseMove, X: x * scale, Y: float64(gutter.Y+gutter.Height/2) * scale})
+		state.Enqueue(input.Event{Kind: input.EventMouseWheel, WheelY: delta})
+		languageInteractionStep(t, app)
+		return world.Ref[engineui.Textarea](m.editor.control).ScrollY
+	}
+	editorX := float64(editorContextBounds(t, m, "editor").X + 24)
+	annotationX := float64(gutter.X + before.Width + 8)
+	step := wheel(editorX, -1)
+	if step <= 0 || wheel(annotationX, 1) != 0 || wheel(annotationX, -1) != step {
+		t.Fatalf("wheel over the annotation did not match the editor's scroll step %g", step)
+	}
+	if m.editor.sourceLines[0] <= 3 || !strings.HasPrefix(world.Ref[scene.Text2D](a.paint.labels).Value, m.tr("未提交")) {
+		t.Fatal("annotation and line numbers did not follow the scrolled code")
+	}
 	toggle()
 	languageInteractionStep(t, app)
 	if m.activeFile().gitAnnotated || editorContextBounds(t, m, "editor-gutter") != before {

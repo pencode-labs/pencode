@@ -36,6 +36,7 @@ type pencodeEditor struct {
 	debugPaint                          pencodeDebugPaint
 	layoutKey                           pencodeGutterLayoutKey
 	brackets                            pencodeBracketIndex
+	bracketBackground                   pencodeBracketBackground
 	compositionPaint                    pencodeOverlayKey
 	linkPaint                           pencodeOverlayKey
 	diagnostics                         pencodeDiagnosticPaint
@@ -279,7 +280,7 @@ func (editor *pencodeEditor) syncHighlight(valueText *scene.Text2D, field engine
 	}
 	spans = editor.languageLinkSpans(model, field, spans, model.activeFile(), model.highlightPaintRevision)
 	spans = editor.brackets.highlight(field, model, spans)
-	key := pencodeOverlayPaintKey(model, field.Text(), spans, editor.brackets.paint.start, editor.brackets.paint.end)
+	key := pencodeOverlayPaintKey(model, field.Text(), spans, editor.brackets.match[0], editor.brackets.match[1])
 	spans, key = editor.diagnostics.fadeUnused(model, valueText.Color, spans, key)
 	editor.syncPaint(valueText, field, spans, key)
 }
@@ -393,7 +394,7 @@ func (editor *pencodeEditor) syncGutter(world *module.Content, surface ecs.Entit
 	// Share the font's centered line metrics with code and diagnostic labels.
 	numbers.InkOffsetY = valueText.InkOffsetY
 	model.ensureSyntaxTheme()
-	numbers.Color = pencodeSyntaxColor(model.syntaxTheme.Color("editorLineNumber.foreground"))
+	numbers.Color = pencodeSyntaxColor(themeForeground(model.syntaxTheme, model.syntaxTheme.Colors.EditorLineNumberForeground))
 	bounds.Width -= float32(width)
 	numbers.TextAlignment, numbers.WrapWidth = scene.TextAlignRight, float32(bounds.Width)-23-foldIconSize
 	lineHeight := numbers.LineHeight
@@ -449,7 +450,7 @@ func (editor *pencodeEditor) syncGutter(world *module.Content, surface ecs.Entit
 	numberTransform := world.Mut[scene.UITransform](editor.numbers)
 	numberTransform.Translation.Y.Value = originY + firstRow.Y
 	if width != 0 {
-		editor.git.paint.sync(world, model, valueText, stack, bounds.Width, float32(width), originY+firstRow.Y, firstRow.Y, layoutChanged)
+		editor.git.paint.sync(world, model, valueText, stack, bounds.Width, float32(width), bounds.Height, originY+firstRow.Y, firstRow.Y, layoutChanged)
 	}
 	editor.paintFoldIcons(world, model, valueText, bounds, originY, lineHeight, stack)
 }
@@ -522,6 +523,7 @@ func (editor *pencodeEditor) dispose(world *module.Content) {
 	editor.debugPaint.dispose(world)
 	editor.diagnostics.dispose(world)
 	editor.findPaint.dispose(world)
+	world.Despawn(editor.bracketBackground.entity)
 	world.Despawn(editor.navigationPaint.background)
 	world.Despawn(editor.numbers)
 	world.Despawn(editor.gutter)

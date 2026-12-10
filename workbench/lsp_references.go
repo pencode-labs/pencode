@@ -86,7 +86,7 @@ func (panel *pencodeLanguagePanel) appendReferenceLocation(location lsp.Location
 		fileName := filepath.Base(name)
 		panel.referenceGroups = append(panel.referenceGroups, pencodeReferenceGroup{
 			header: pencodeLanguageRow{
-				label: fileName, fileName: fileName, path: filepath.ToSlash(filepath.Dir(name)),
+				label: fileName, fileName: fileName, detail: filepath.ToSlash(filepath.Dir(name)),
 				kind: "reference-file", group: index,
 			},
 		})
@@ -94,6 +94,7 @@ func (panel *pencodeLanguagePanel) appendReferenceLocation(location lsp.Location
 	group := &panel.referenceGroups[index]
 	group.rows = append(group.rows, pencodeLanguageRow{
 		location: &location, kind: "reference",
+		count: strconv.Itoa(location.Range.Start.Line+1) + ":" + strconv.Itoa(location.Range.Start.Character+1),
 	})
 }
 

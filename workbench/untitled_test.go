@@ -96,7 +96,7 @@ func TestUntitledSaveOnCloseAndCollision(t *testing.T) {
 	resourceTestWrite(t, p, "taken.txt", "")
 	m.closing.savePath = "taken.txt"
 	m.resolveClose(true)
-	if err := awaitFileIO(t, m); err == nil || !m.namingUntitled() || !draft.Dirty {
+	if err := awaitFileIO(t, m); err == nil || m.closing.action != pencodeCloseTab || !draft.Dirty {
 		t.Fatalf("failed save lost draft: %v", err)
 	}
 	if data, err := os.ReadFile(filepath.Join(p.Path, "taken.txt")); err != nil || len(data) != 0 {

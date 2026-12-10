@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/url"
@@ -67,11 +68,15 @@ func (a *workspaceModel) writeSourceRepository(r sourceRepository, kind sourceJo
 	})
 }
 
+func (s *pencodeSourceControl) dismissNotice() {
+	s.Notice, s.noticeFiles, s.noticeRoot = "", nil, ""
+	s.FocusedModal, s.FocusedTab = "", ""
+}
+
 func (a *workspaceModel) sourceAction(id string) {
 	s := a.sourceState()
 	if id == "sc-notice-close" {
-		s.Notice = ""
-		s.FocusedModal, s.FocusedTab = "", ""
+		s.dismissNotice()
 		a.sourceChanged()
 		return
 	}
@@ -83,6 +88,19 @@ func (a *workspaceModel) sourceAction(id string) {
 		return
 	}
 	if s.Notice != "" {
+		if ref, ok := strings.CutPrefix(id, "sc-notice-file:"); ok && s.Notice == a.tr(sourceUnresolvedMessage) {
+			index, err := strconv.Atoi(ref)
+			if err == nil && index >= 0 && index < len(s.noticeFiles) {
+				name, root := s.noticeFiles[index], s.noticeRoot
+				s.dismissNotice()
+				if root == s.Snapshot.Repository.Root {
+					a.openSourceDiffPath(path.Join(root, name))
+				} else {
+					a.sourceAction("sc-diff:" + url.PathEscape(path.Join(root, name)))
+				}
+				a.sourceChanged()
+			}
+		}
 		return
 	}
 	if s.Prompt != "" && id != "sc-prompt-confirm" {
@@ -545,13 +563,34 @@ func (a *workspaceModel) sourceAction(id string) {
 		if tab := s.activeTab(); tab != nil && tab.Kind == "merge" {
 			s.Prompt, s.PromptHash = strings.TrimPrefix(id, "sc-accept:"), tab.Key
 		}
-	case strings.HasPrefix(id, "sc-resolve:"):
-		parts := strings.Split(strings.TrimPrefix(id, "sc-resolve:"), ":")
-		if len(parts) == 2 {
-			index, err := strconv.Atoi(parts[0])
-			if tab := s.activeTab(); err == nil && tab != nil && tab.Kind == "merge" {
-				tab.editResult(resolveSourceConflict(tab.Result, index, parts[1]))
+	case id == "sc-conflict-prev" || id == "sc-conflict-next":
+		if tab := s.activeTab(); tab != nil && tab.Kind == "merge" {
+			m := tab.mergeSelection()
+			if count := len(m.conflicts); count > 0 {
+				step := 1
+				if id == "sc-conflict-prev" {
+					step = -1
+				}
+				m.index, m.reveal = (m.index+step+count)%count, true
 			}
+		}
+	case strings.HasPrefix(id, "sc-merge-take:"):
+		side, position, ok := strings.Cut(strings.TrimPrefix(id, "sc-merge-take:"), ":")
+		offset, err := strconv.Atoi(position)
+		tab := s.activeTab()
+		if !ok || err != nil || tab == nil || tab.Kind != "merge" || tab.merge == nil || tab.merge.value != tab.Result {
+			return
+		}
+		index, found := slices.BinarySearchFunc(tab.merge.conflicts, offset, func(c sourceConflict, offset int) int {
+			return cmp.Compare(c.Start, offset)
+		})
+		if found {
+			tab.merge.index = index
+			tab.resolveConflict(side)
+		}
+	case strings.HasPrefix(id, "sc-resolve:"):
+		if tab := s.activeTab(); tab != nil && tab.Kind == "merge" {
+			tab.resolveConflict(strings.TrimPrefix(id, "sc-resolve:"))
 		}
 	case strings.HasPrefix(id, "sc-op:"):
 		op := strings.TrimPrefix(id, "sc-op:")
@@ -1151,6 +1190,10 @@ func openSourceIconButton(b *sourceVNodeView, id, label string, disabled bool, c
 func (a *workspaceModel) useSourceSide(side, name string) {
 	s := a.sourceState()
 	if side != "local" && side != "incoming" || s.busy() {
+		return
+	}
+	if strings.HasSuffix(name, "/") {
+		a.useSourceFolderSide(side, name)
 		return
 	}
 	index := slices.IndexFunc(s.Snapshot.Groups[0], func(f sourceFile) bool { return f.Path == name })

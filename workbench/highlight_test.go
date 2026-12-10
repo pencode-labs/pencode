@@ -228,7 +228,7 @@ func TestPencodeThemeSelectionAndEditorColors(t *testing.T) {
 		t.Fatalf("plain editor text did not adopt the light theme: %+v", text.Color)
 	}
 	numbers, _ := content.Get[scene.Text2D](model.editor.numbers)
-	if numbers.Color != pencodeSyntaxColor(model.syntaxTheme.Color("editorLineNumber.foreground")) {
+	if numbers.Color != pencodeSyntaxColor(*model.syntaxTheme.Colors.EditorLineNumberForeground) {
 		t.Fatal("gutter did not adopt the theme")
 	}
 	selector, ok := content.HTMLControl(model.surface, "theme-select")

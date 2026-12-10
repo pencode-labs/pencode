@@ -3,6 +3,9 @@ package workbench
 import (
 	"errors"
 	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -63,8 +66,8 @@ func TestSourceControlStageAllMergeChanges(t *testing.T) {
 	}
 
 	stage("sc-stage-merge-all")
-	if want := sourceUnresolvedMessage + "\n\n" + second + "\n" + third; s.Notice != want {
-		t.Fatalf("notice = %q, want %q", s.Notice, want)
+	if s.Notice != sourceUnresolvedMessage || !slices.Equal(s.noticeFiles, []string{second, third}) {
+		t.Fatalf("blocked staging notice: %q, files: %q", s.Notice, s.noticeFiles)
 	}
 	if len(s.Snapshot.Groups[0]) != 3 || len(s.Snapshot.Groups[1]) != 0 {
 		t.Fatalf("blocked batch changed the index: %+v", s.Snapshot.Groups)
@@ -224,6 +227,11 @@ func TestSourceControlMergeContextMenu(t *testing.T) {
 			if !s.MenuOpen || s.MenuPath != name {
 				t.Fatal("merge menu did not open")
 			}
+			menu := editorContextBounds(t, m, "sc-context-menu")
+			viewport := editorContextBounds(t, m, "pencode-root")
+			if menu.Width > 160 || menu.X+menu.Width > viewport.X+viewport.Width || menu.Y+menu.Height > viewport.Y+viewport.Height {
+				t.Fatalf("merge menu should fit its labels inside the viewport: menu=%+v viewport=%+v", menu, viewport)
+			}
 			editorContextClick(t, app, m, state, "sc-use:"+side)
 			sourceWait(t, app, m)
 			want := "current\n"
@@ -247,6 +255,93 @@ func TestSourceControlMergeContextMenu(t *testing.T) {
 			sourceWait(t, app, m)
 			if s.CommitMessage != "" || len(strings.Fields(sourceTestGit(t, r, "show", "-s", "--format=%P", "HEAD"))) != 2 {
 				t.Fatal("resolved merge was not committed")
+			}
+		})
+	}
+}
+
+func TestSourceControlMergeFolderContextMenu(t *testing.T) {
+	const folder = "resources"
+	const nested = folder + "/nested/a, b.txt"
+	const removed = folder + "/removed.txt"
+	const outside = "resources-other/conflict.txt"
+	const untracked = folder + "/untracked.txt"
+	for _, side := range []string{"local", "incoming"} {
+		t.Run(side, func(t *testing.T) {
+			r, name := sourceTestConflict(t, nested, removed, outside)
+			sourceTestGit(t, r, "switch", "incoming")
+			sourceTestGit(t, r, "rm", "--", removed)
+			sourceTestWrite(t, r, nested, "incoming\x00binary")
+			sourceTestGit(t, r, "commit", "-am", "binary and deletion")
+			sourceTestGit(t, r, "switch", "main")
+			if _, err := r.command("merge", "incoming"); err == nil {
+				t.Fatal("expected conflicts")
+			}
+			sourceTestWrite(t, r, untracked, "untracked\n")
+			t.Setenv("ONIX_PENCODE_PROFILE_PROJECT", r.Root)
+			t.Setenv("ONIX_PENCODE_PROFILE_FILE", name)
+			app, m, _, state := languageInteractionFixture(t)
+			editorContextClick(t, app, m, state, "status-source-control")
+			sourceWait(t, app, m)
+			s := m.sourceState()
+			editorContextClick(t, app, m, state, "sc-open:merge:"+url.PathEscape(name))
+			sourceWait(t, app, m)
+			tab := s.activeTab()
+			if tab == nil || tab.Path != name {
+				t.Fatalf("expected merge tab for %s", name)
+			}
+			folderID := "sc-folder:merge:" + folder
+			editorContextClick(t, app, m, state, folderID)
+			choose := func() {
+				t.Helper()
+				bounds := editorContextBounds(t, m, folderID)
+				zoom := float64(m.settings.Zoom) / 100
+				x, y := float64(bounds.X+10)*zoom, float64(bounds.Y+10-s.changesPosition)*zoom
+				state.Enqueue(input.Event{Kind: input.EventMouseMove, X: x, Y: y})
+				state.Enqueue(input.Event{Kind: input.EventMouseDown, Button: input.MouseRight, X: x, Y: y})
+				state.Enqueue(input.Event{Kind: input.EventMouseUp, Button: input.MouseRight, X: x, Y: y})
+				languageInteractionStep(t, app)
+				if !s.MenuOpen || s.MenuPath != folder+"/" || !s.Collapsed["merge:"+folder] {
+					t.Fatal("merge menu did not open on the collapsed folder")
+				}
+				editorContextClick(t, app, m, state, "sc-use:"+side)
+			}
+			tab.editResult("unsaved resolution\n")
+			choose()
+			if s.Done != nil || !strings.Contains(s.Notice, name) || len(s.Snapshot.Groups[0]) != 4 {
+				t.Fatalf("unsaved edit was not protected: notice=%q conflicts=%v", s.Notice, s.Snapshot.Groups[0])
+			}
+			editorContextClick(t, app, m, state, "sc-notice-close")
+			tab.editResult(tab.Saved)
+			choose()
+			sourceWait(t, app, m)
+			if len(s.Snapshot.Groups[0]) != 1 || s.Snapshot.Groups[0][0].Path != outside || len(s.Tabs) != 0 {
+				t.Fatalf("conflicts=%v tabs=%v", s.Snapshot.Groups[0], s.Tabs)
+			}
+			want, binary := "current\n", "current\n"
+			if side == "incoming" {
+				want, binary = "incoming\n", "incoming\x00binary"
+			}
+			for path, expected := range map[string]string{name: want, nested: binary, untracked: "untracked\n"} {
+				if data, err := os.ReadFile(filepath.Join(r.Root, path)); err != nil || string(data) != expected {
+					t.Fatalf("%s: data=%q err=%v, want %q", path, data, err, expected)
+				}
+				if path != untracked && sourceTestGit(t, r, "show", ":"+path) != strings.TrimSpace(expected) {
+					t.Fatalf("%s: unexpected staged content", path)
+				}
+			}
+			if got := sourceTestGit(t, r, "ls-files", "--", untracked); got != "" {
+				t.Fatalf("untracked file was staged: %s", got)
+			}
+			if side == "incoming" {
+				if _, err := os.Stat(filepath.Join(r.Root, removed)); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("working tree deletion: %v", err)
+				}
+				if got := sourceTestGit(t, r, "ls-files", "--", removed); got != "" {
+					t.Fatalf("deleted file still indexed: %s", got)
+				}
+			} else if got := sourceTestGit(t, r, "show", ":"+removed); got != "current" {
+				t.Fatalf("current file index contents: %q", got)
 			}
 		})
 	}

@@ -41,7 +41,7 @@ func TestDockerDisabledActionIconFollowsTheme(t *testing.T) {
 			t.Fatal("disabled action icon is missing")
 		}
 		source, _ := icon.Attribute("src")
-		want := "icons/debug-start.svg?foreground=" + m.workbenchTheme.theme.Color("descriptionForeground").Hex()[1:]
+		want := "icons/debug-start.svg?foreground=" + m.workbenchTheme.theme.Colors.DescriptionForeground.Hex()[1:]
 		if source != want {
 			t.Fatalf("disabled action icon in %s: got %s, want %s", theme, source, want)
 		}
@@ -60,7 +60,7 @@ func TestExtensionFillPanelScrollsLogsBelowFixedHeader(t *testing.T) {
 	}
 	process := &extensions.ActionSession{}
 	key := "web"
-	show := func(lines int) {
+	publish := func(lines int) {
 		t.Helper()
 		app.World.InsertResource(scene.ViewportSize{Width: float32(width), Height: float32(height), ScaleFactor: 1})
 		if err := m.applyExtensionUI("docker", process, peb.UI{ID: "logs", Title: "Docker 日志 · " + key, Kind: peb.Panel, View: &peb.EditorView{
@@ -70,6 +70,10 @@ func TestExtensionFillPanelScrollsLogsBelowFixedHeader(t *testing.T) {
 			t.Fatal(err)
 		}
 		markPencodeRootDirtyByModel(w, m)
+	}
+	show := func(lines int) {
+		t.Helper()
+		publish(lines)
 		for range 3 {
 			languageInteractionStep(t, app)
 		}
@@ -142,10 +146,32 @@ func TestExtensionFillPanelScrollsLogsBelowFixedHeader(t *testing.T) {
 		t.Fatalf("log must open at the end: %v", area.ScrollY)
 	}
 	header := editorContextBounds(t, m, "pencode-extension-docker-header")
+	scrollY := area.ScrollY
+	show(110)
+	area = terminal()
+	if area.ScrollY <= scrollY {
+		t.Fatal("log stopped following new output at the tail")
+	}
+	control := surface.terminals[0].paint.control
+	visual := surface.terminals[0].paint.visual
 	area.RestoreScroll(0, 100)
-	show(120)
-	if terminal().ScrollY != 100 || editorContextBounds(t, m, "pencode-extension-docker-header") != header {
-		t.Fatalf("new log moved reading position: %v", terminal().ScrollY)
+	field := w.Mut[engineui.TextField](control)
+	field.Anchor, field.Caret = 4, 12
+	publish(120)
+	for frame := range 3 {
+		languageInteractionStep(t, app)
+		if paint := surface.terminals[0].paint; paint.control != control || paint.visual != visual {
+			t.Fatalf("refresh replaced the native log control or its text on frame %d", frame)
+		}
+		if text := w.Ref[scene.Text2D](visual); text == nil || strings.Count(text.Text().String(), "application output") != 120 {
+			t.Fatalf("refreshed log text missing on frame %d", frame)
+		}
+		if field := w.Ref[engineui.TextField](control); field.Anchor != 4 || field.Caret != 12 || terminal().ScrollY != 100 {
+			t.Fatalf("refresh moved the selection or scroll position on frame %d", frame)
+		}
+	}
+	if editorContextBounds(t, m, "pencode-extension-docker-header") != header {
+		t.Fatal("new log moved the header")
 	}
 	old := surface.terminals[0].paint
 	key = "worker"
@@ -166,7 +192,7 @@ func TestExtensionFillPanelScrollsLogsBelowFixedHeader(t *testing.T) {
 			languageInteractionStep(t, app)
 		}
 		bar, ok := w.HTMLScrollStyle(m.surface, logID)
-		want := pencodeSyntaxColor(m.workbenchTheme.theme.Color("scrollbarSlider.background"))
+		want := pencodeSyntaxColor(*m.workbenchTheme.theme.Colors.ScrollbarSliderBackground)
 		if !ok || !bar.HasThumbColor || bar.ThumbColor != want || !bar.HasTrackColor || bar.TrackColor.A != 0 || terminal().BarSize != bar.BarSize {
 			t.Fatalf("log scrollbar does not follow %s: %+v", theme, bar)
 		}

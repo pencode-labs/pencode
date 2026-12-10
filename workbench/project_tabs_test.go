@@ -78,10 +78,13 @@ func TestProjectTitlebarSwitchAndClosePreserveEdits(t *testing.T) {
 	}
 	assertTree(second)
 	editorContextClick(t, app, m, state, "project-tab-close:"+second.Path)
-	editorContextClick(t, app, m, state, "close-discard")
+	editorContextClick(t, app, m, state, "close-confirm")
 	languageInteractionStep(t, app)
 	if len(m.projects) != 1 || m.activeProjectState() != first || m.activeContent() != "first unsaved\n" {
 		t.Fatal("closing the active project failed to select the remaining project")
+	}
+	if data, err := os.ReadFile(filepath.Join(secondRoot, "other.txt")); err != nil || string(data) != "second" {
+		t.Fatalf("discard changed the saved file: %q, %v", data, err)
 	}
 	assertTree(first)
 	// The titlebar plus lists saved hosts before opening the directory picker.

@@ -1,0 +1,3495 @@
+{
+  "languages": {
+    "bat": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".bat",
+        ".cmd"
+      ]
+    },
+    "c": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".c",
+        ".i"
+      ],
+      "indentationRules": {
+        "decreaseIndentPattern": {
+          "pattern": "^\\s*[\\}\\]\\)].*$"
+        },
+        "increaseIndentPattern": {
+          "pattern": "^.*(\\{[^}]*|\\([^)]*|\\[[^\\]]*)$"
+        }
+      },
+      "onEnterRules": [
+        {
+          "action": {
+            "indent": "outdent"
+          },
+          "beforeText": "^\\s+([^{i\\s]|i(?!f\\b))",
+          "previousLineText": "^\\s*(((else ?)?if|for|while)\\s*\\(.*\\)\\s*|else\\s*)$"
+        },
+        {
+          "action": {
+            "appendText": "// ",
+            "indent": "none"
+          },
+          "afterText": {
+            "pattern": "^(?!\\s*$).+"
+          },
+          "beforeText": {
+            "pattern": "//.*"
+          }
+        }
+      ]
+    },
+    "chatagent": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".agent.md",
+        ".chatmode.md"
+      ]
+    },
+    "clojure": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".clj",
+        ".cljs",
+        ".cljc",
+        ".cljx",
+        ".clojure",
+        ".edn"
+      ]
+    },
+    "coffeescript": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".coffee",
+        ".cson",
+        ".iced"
+      ]
+    },
+    "cpp": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".cpp",
+        ".cppm",
+        ".cc",
+        ".ccm",
+        ".cxx",
+        ".cxxm",
+        ".c++",
+        ".c++m",
+        ".hpp",
+        ".hh",
+        ".hxx",
+        ".h++",
+        ".h",
+        ".ii",
+        ".ino",
+        ".inl",
+        ".ipp",
+        ".ixx",
+        ".tpp",
+        ".txx",
+        ".hpp.in",
+        ".h.in"
+      ],
+      "indentationRules": {
+        "decreaseIndentPattern": {
+          "pattern": "^\\s*[\\}\\]\\)].*$"
+        },
+        "increaseIndentPattern": {
+          "pattern": "^.*(\\{[^}]*|\\([^)]*|\\[[^\\]]*)$"
+        }
+      },
+      "onEnterRules": [
+        {
+          "action": {
+            "indent": "outdent"
+          },
+          "beforeText": "^\\s+([^{i\\s]|i(?!f\\b))",
+          "previousLineText": "^\\s*(((else ?)?if|for|while)\\s*\\(.*\\)\\s*|else\\s*)$"
+        },
+        {
+          "action": {
+            "appendText": "// ",
+            "indent": "none"
+          },
+          "afterText": {
+            "pattern": "^(?!\\s*$).+"
+          },
+          "beforeText": {
+            "pattern": "//.*"
+          }
+        }
+      ]
+    },
+    "cpp_embedded_latex": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ]
+    },
+    "csharp": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".cs",
+        ".csx",
+        ".cake"
+      ],
+      "onEnterRules": [
+        {
+          "action": {
+            "appendText": "// ",
+            "indent": "none"
+          },
+          "afterText": {
+            "pattern": "^(?!\\s*$).+"
+          },
+          "beforeText": {
+            "pattern": "[^/]//[^/].*"
+          }
+        },
+        {
+          "action": {
+            "appendText": "/// ",
+            "indent": "none"
+          },
+          "beforeText": {
+            "pattern": "^\\s*///"
+          }
+        }
+      ]
+    },
+    "css": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".css"
+      ],
+      "indentationRules": {
+        "decreaseIndentPattern": "^\\s*\\}",
+        "increaseIndentPattern": "(^.*\\{[^}]*$)"
+      }
+    },
+    "cuda-cpp": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".cu",
+        ".cuh"
+      ],
+      "indentationRules": {
+        "decreaseIndentPattern": {
+          "pattern": "^\\s*[\\}\\]\\)].*$"
+        },
+        "increaseIndentPattern": {
+          "pattern": "^.*(\\{[^}]*|\\([^)]*|\\[[^\\]]*)$"
+        }
+      },
+      "onEnterRules": [
+        {
+          "action": {
+            "indent": "outdent"
+          },
+          "beforeText": "^\\s+([^{i\\s]|i(?!f\\b))",
+          "previousLineText": "^\\s*(((else ?)?if|for|while)\\s*\\(.*\\)\\s*|else\\s*)$"
+        },
+        {
+          "action": {
+            "appendText": "// ",
+            "indent": "none"
+          },
+          "afterText": {
+            "pattern": "^(?!\\s*$).+"
+          },
+          "beforeText": {
+            "pattern": "//.*"
+          }
+        }
+      ]
+    },
+    "dart": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".dart"
+      ]
+    },
+    "diff": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".diff",
+        ".patch",
+        ".rej"
+      ]
+    },
+    "dockercompose": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "indentationRules": {
+        "decreaseIndentPattern": "^\\s+\\}$",
+        "increaseIndentPattern": "^\\s*.*(:|-) ?(&amp;\\w+)?(\\{[^}\"']*|\\([^)\"']*)?$"
+      }
+    },
+    "dockerfile": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".dockerfile",
+        ".containerfile"
+      ],
+      "filenames": [
+        "Dockerfile",
+        "Containerfile"
+      ],
+      "indentationRules": {
+        "decreaseIndentPattern": "^\\s+\\}$",
+        "increaseIndentPattern": "^\\s*.*(:|-) ?(&amp;\\w+)?(\\{[^}\"']*|\\([^)\"']*)?$"
+      }
+    },
+    "dotenv": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".env"
+      ],
+      "filenames": [
+        ".env",
+        ".flaskenv",
+        "user-dirs.dirs"
+      ]
+    },
+    "fsharp": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".fs",
+        ".fsi",
+        ".fsx",
+        ".fsscript"
+      ]
+    },
+    "git-commit": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "filenames": [
+        "COMMIT_EDITMSG",
+        "MERGE_MSG"
+      ]
+    },
+    "git-rebase": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "filenames": [
+        "git-rebase-todo"
+      ]
+    },
+    "go": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".go"
+      ],
+      "indentationRules": {
+        "decreaseIndentPattern": "^\\s*(\\bcase\\b.*:|\\bdefault\\b:|}[)}]*[),]?|\\)[,]?)$",
+        "increaseIndentPattern": "^.*(\\bcase\\b.*:|\\bdefault\\b:|(\\b(func|if|else|switch|select|for|struct)\\b.*)?{[^}\"'`]*|\\([^)\"'`]*)$"
+      },
+      "onEnterRules": [
+        {
+          "action": {
+            "appendText": "// ",
+            "indent": "none"
+          },
+          "afterText": {
+            "pattern": "^(?!\\s*$).+"
+          },
+          "beforeText": {
+            "pattern": "//.*"
+          }
+        }
+      ]
+    },
+    "groovy": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".groovy",
+        ".gvy",
+        ".gradle",
+        ".jenkinsfile",
+        ".nf"
+      ],
+      "filenames": [
+        "Jenkinsfile"
+      ],
+      "onEnterRules": [
+        {
+          "action": {
+            "appendText": "// ",
+            "indent": "none"
+          },
+          "afterText": {
+            "pattern": "^(?!\\s*$).+"
+          },
+          "beforeText": {
+            "pattern": "//.*"
+          }
+        }
+      ]
+    },
+    "handlebars": {
+      "brackets": [
+        [
+          "<!--",
+          "-->"
+        ],
+        [
+          "<",
+          ">"
+        ],
+        [
+          "{{",
+          "}}"
+        ],
+        [
+          "{{{",
+          "}}}"
+        ],
+        [
+          "{",
+          "}"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".handlebars",
+        ".hbs",
+        ".hjs"
+      ],
+      "onEnterRules": [
+        {
+          "action": {
+            "indent": "indentOutdent"
+          },
+          "afterText": {
+            "flags": "i",
+            "pattern": "^<\\/([_:\\w][_:\\w-.\\d]*)\\s*>"
+          },
+          "beforeText": {
+            "flags": "i",
+            "pattern": "<(?!(?:area|base|br|col|embed|hr|img|input|keygen|link|menuitem|meta|param|source|track|wbr))([_:\\w][_:\\w-.\\d]*)([^/>]*(?!\\/)>)[^<]*$"
+          }
+        },
+        {
+          "action": {
+            "indent": "indent"
+          },
+          "beforeText": {
+            "flags": "i",
+            "pattern": "<(?!(?:area|base|br|col|embed|hr|img|input|keygen|link|menuitem|meta|param|source|track|wbr))(\\w[\\w\\d]*)([^/>]*(?!\\/)>)[^<]*$"
+          }
+        }
+      ]
+    },
+    "hlsl": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".hlsl",
+        ".hlsli",
+        ".fx",
+        ".fxh",
+        ".vsh",
+        ".psh",
+        ".cginc",
+        ".compute"
+      ]
+    },
+    "html": {
+      "brackets": [
+        [
+          "<!--",
+          "-->"
+        ],
+        [
+          "{",
+          "}"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".html",
+        ".htm",
+        ".shtml",
+        ".xhtml",
+        ".xht",
+        ".mdoc",
+        ".jsp",
+        ".asp",
+        ".aspx",
+        ".jshtm",
+        ".volt",
+        ".ejs",
+        ".rhtml"
+      ],
+      "indentationRules": {
+        "decreaseIndentPattern": "^\\s*(<\\/(?!html)[-_\\.A-Za-z0-9]+\\b[^>]*>|-->|\\})",
+        "increaseIndentPattern": "<(?!\\?|(?:area|base|br|col|frame|hr|html|img|input|keygen|link|menuitem|meta|param|source|track|wbr)\\b|[^>]*\\/>)([-_\\.A-Za-z0-9]+)(?=\\s|>)\\b[^>]*>(?!.*<\\/\\1>)|<!--(?!.*-->)|\\{[^}\"']*$"
+      },
+      "onEnterRules": [
+        {
+          "action": {
+            "indent": "indentOutdent"
+          },
+          "afterText": {
+            "flags": "i",
+            "pattern": "^<\\/([_:\\w][_:\\w-.\\d]*)\\s*>"
+          },
+          "beforeText": {
+            "flags": "i",
+            "pattern": "<(?!(?:area|base|br|col|embed|hr|img|input|keygen|link|menuitem|meta|param|source|track|wbr))([_:\\w][_:\\w-.\\d]*)(?:(?:[^'\"/>]|\"[^\"]*\"|'[^']*')*?(?!\\/)>)[^<]*$"
+          }
+        },
+        {
+          "action": {
+            "indent": "indent"
+          },
+          "beforeText": {
+            "flags": "i",
+            "pattern": "<(?!(?:area|base|br|col|embed|hr|img|input|keygen|link|menuitem|meta|param|source|track|wbr))([_:\\w][_:\\w-.\\d]*)(?:(?:[^'\"/>]|\"[^\"]*\"|'[^']*')*?(?!\\/)>)[^<]*$"
+          }
+        }
+      ]
+    },
+    "ini": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".ini"
+      ]
+    },
+    "instructions": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".instructions.md",
+        "copilot-instructions.md"
+      ]
+    },
+    "jade": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".pug",
+        ".jade"
+      ]
+    },
+    "java": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".java",
+        ".jav"
+      ],
+      "onEnterRules": [
+        {
+          "action": {
+            "appendText": " * ",
+            "indent": "indentOutdent"
+          },
+          "afterText": {
+            "pattern": "^\\s*\\*/$"
+          },
+          "beforeText": {
+            "pattern": "^\\s*/\\*\\*(?!/)([^\\*]|\\*(?!/))*$"
+          }
+        },
+        {
+          "action": {
+            "appendText": " * ",
+            "indent": "none"
+          },
+          "beforeText": {
+            "pattern": "^\\s*/\\*\\*(?!/)([^\\*]|\\*(?!/))*$"
+          }
+        },
+        {
+          "action": {
+            "appendText": "* ",
+            "indent": "none"
+          },
+          "beforeText": {
+            "pattern": "^(\\t|[ ])*[ ]\\*([ ]([^\\*]|\\*(?!/))*)?$"
+          },
+          "previousLineText": {
+            "pattern": "(?=^(\\s*(/\\*\\*|\\*)).*)(?=(?!(\\s*\\*/)))"
+          }
+        },
+        {
+          "action": {
+            "indent": "none",
+            "removeText": 1
+          },
+          "beforeText": {
+            "pattern": "^(\\t|[ ])*[ ]\\*/\\s*$"
+          }
+        },
+        {
+          "action": {
+            "indent": "none",
+            "removeText": 1
+          },
+          "beforeText": {
+            "pattern": "^(\\t|[ ])*[ ]\\*[^/]*\\*/\\s*$"
+          }
+        },
+        {
+          "action": {
+            "indent": "indent"
+          },
+          "afterText": {
+            "pattern": "^(?!\\s*(\\bcase\\b|\\bdefault\\b))"
+          },
+          "beforeText": {
+            "pattern": "^\\s*(\\bcase\\s.+:|\\bdefault:)$"
+          }
+        },
+        {
+          "action": {
+            "appendText": "// ",
+            "indent": "none"
+          },
+          "afterText": {
+            "pattern": "^(?!\\s*$).+"
+          },
+          "beforeText": {
+            "pattern": "//.*"
+          }
+        }
+      ]
+    },
+    "javascript": {
+      "brackets": [
+        [
+          "${",
+          "}"
+        ],
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".js",
+        ".es6",
+        ".mjs",
+        ".cjs",
+        ".pac"
+      ],
+      "filenames": [
+        "jakefile"
+      ],
+      "indentationRules": {
+        "decreaseIndentPattern": {
+          "pattern": "^\\s*[\\}\\]\\)].*$"
+        },
+        "increaseIndentPattern": {
+          "pattern": "^.*(\\{[^}]*|\\([^)]*|\\[[^\\]]*)$"
+        },
+        "indentNextLinePattern": {
+          "pattern": "^((.*=>\\s*)|((.*[^\\w]+|\\s*)((if|while|for)\\s*\\(.*\\)\\s*|else\\s*)))$"
+        },
+        "unIndentedLinePattern": {
+          "pattern": "^(\\t|[ ])*[ ]\\*[^/]*\\*/\\s*$|^(\\t|[ ])*[ ]\\*/\\s*$|^(\\t|[ ])*[ ]\\*([ ]([^\\*]|\\*(?!/))*)?$"
+        }
+      },
+      "onEnterRules": [
+        {
+          "action": {
+            "appendText": " * ",
+            "indent": "indentOutdent"
+          },
+          "afterText": {
+            "pattern": "^\\s*\\*/$"
+          },
+          "beforeText": {
+            "pattern": "^\\s*/\\*\\*(?!/)([^\\*]|\\*(?!/))*$"
+          }
+        },
+        {
+          "action": {
+            "appendText": " * ",
+            "indent": "none"
+          },
+          "beforeText": {
+            "pattern": "^\\s*/\\*\\*(?!/)([^\\*]|\\*(?!/))*$"
+          }
+        },
+        {
+          "action": {
+            "appendText": "* ",
+            "indent": "none"
+          },
+          "beforeText": {
+            "pattern": "^(\\t|[ ])*[ ]\\*([ ]([^\\*]|\\*(?!/))*)?$"
+          },
+          "previousLineText": {
+            "pattern": "(?=^(\\s*(/\\*\\*|\\*)).*)(?=(?!(\\s*\\*/)))"
+          }
+        },
+        {
+          "action": {
+            "indent": "none",
+            "removeText": 1
+          },
+          "beforeText": {
+            "pattern": "^(\\t|[ ])*[ ]\\*/\\s*$"
+          }
+        },
+        {
+          "action": {
+            "indent": "none",
+            "removeText": 1
+          },
+          "beforeText": {
+            "pattern": "^(\\t|[ ])*[ ]\\*[^/]*\\*/\\s*$"
+          }
+        },
+        {
+          "action": {
+            "indent": "indent"
+          },
+          "afterText": {
+            "pattern": "^(?!\\s*(\\bcase\\b|\\bdefault\\b))"
+          },
+          "beforeText": {
+            "pattern": "^\\s*(\\bcase\\s.+:|\\bdefault:)$"
+          }
+        },
+        {
+          "action": {
+            "indent": "outdent"
+          },
+          "beforeText": "^\\s+([^{i\\s]|i(?!f\\b))",
+          "previousLineText": "^\\s*(((else ?)?if|for|while)\\s*\\(.*\\)\\s*|else\\s*)$"
+        },
+        {
+          "action": {
+            "appendText": "\t",
+            "indent": "indentOutdent"
+          },
+          "afterText": "^\\s*\\).*$",
+          "beforeText": "^.*\\([^\\)]*$"
+        },
+        {
+          "action": {
+            "appendText": "\t",
+            "indent": "indentOutdent"
+          },
+          "afterText": "^\\s*\\}.*$",
+          "beforeText": "^.*\\{[^\\}]*$"
+        },
+        {
+          "action": {
+            "appendText": "\t",
+            "indent": "indentOutdent"
+          },
+          "afterText": "^\\s*\\].*$",
+          "beforeText": "^.*\\[[^\\]]*$"
+        },
+        {
+          "action": {
+            "appendText": "// ",
+            "indent": "none"
+          },
+          "afterText": "^(?!\\s*$).+",
+          "beforeText": "(?<!\\\\|\\w:)//\\s*\\S"
+        }
+      ]
+    },
+    "javascriptreact": {
+      "brackets": [
+        [
+          "${",
+          "}"
+        ],
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".jsx"
+      ],
+      "indentationRules": {
+        "decreaseIndentPattern": {
+          "pattern": "^\\s*[\\}\\]\\)].*$"
+        },
+        "increaseIndentPattern": {
+          "pattern": "^.*(\\{[^}]*|\\([^)]*|\\[[^\\]]*)$"
+        },
+        "indentNextLinePattern": {
+          "pattern": "^((.*=>\\s*)|((.*[^\\w]+|\\s*)((if|while|for)\\s*\\(.*\\)\\s*|else\\s*)))$"
+        },
+        "unIndentedLinePattern": {
+          "pattern": "^(\\t|[ ])*[ ]\\*[^/]*\\*/\\s*$|^(\\t|[ ])*[ ]\\*/\\s*$|^(\\t|[ ])*[ ]\\*([ ]([^\\*]|\\*(?!/))*)?$"
+        }
+      },
+      "onEnterRules": [
+        {
+          "action": {
+            "appendText": " * ",
+            "indent": "indentOutdent"
+          },
+          "afterText": {
+            "pattern": "^\\s*\\*/$"
+          },
+          "beforeText": {
+            "pattern": "^\\s*/\\*\\*(?!/)([^\\*]|\\*(?!/))*$"
+          }
+        },
+        {
+          "action": {
+            "appendText": " * ",
+            "indent": "none"
+          },
+          "beforeText": {
+            "pattern": "^\\s*/\\*\\*(?!/)([^\\*]|\\*(?!/))*$"
+          }
+        },
+        {
+          "action": {
+            "appendText": "* ",
+            "indent": "none"
+          },
+          "beforeText": {
+            "pattern": "^(\\t|[ ])*[ ]\\*([ ]([^\\*]|\\*(?!/))*)?$"
+          },
+          "previousLineText": {
+            "pattern": "(?=^(\\s*(/\\*\\*|\\*)).*)(?=(?!(\\s*\\*/)))"
+          }
+        },
+        {
+          "action": {
+            "indent": "none",
+            "removeText": 1
+          },
+          "beforeText": {
+            "pattern": "^(\\t|[ ])*[ ]\\*/\\s*$"
+          }
+        },
+        {
+          "action": {
+            "indent": "none",
+            "removeText": 1
+          },
+          "beforeText": {
+            "pattern": "^(\\t|[ ])*[ ]\\*[^/]*\\*/\\s*$"
+          }
+        },
+        {
+          "action": {
+            "indent": "indent"
+          },
+          "afterText": {
+            "pattern": "^(?!\\s*(\\bcase\\b|\\bdefault\\b))"
+          },
+          "beforeText": {
+            "pattern": "^\\s*(\\bcase\\s.+:|\\bdefault:)$"
+          }
+        },
+        {
+          "action": {
+            "indent": "outdent"
+          },
+          "beforeText": "^\\s+([^{i\\s]|i(?!f\\b))",
+          "previousLineText": "^\\s*(((else ?)?if|for|while)\\s*\\(.*\\)\\s*|else\\s*)$"
+        },
+        {
+          "action": {
+            "appendText": "\t",
+            "indent": "indentOutdent"
+          },
+          "afterText": "^\\s*\\).*$",
+          "beforeText": "^.*\\([^\\)]*$"
+        },
+        {
+          "action": {
+            "appendText": "\t",
+            "indent": "indentOutdent"
+          },
+          "afterText": "^\\s*\\}.*$",
+          "beforeText": "^.*\\{[^\\}]*$"
+        },
+        {
+          "action": {
+            "appendText": "\t",
+            "indent": "indentOutdent"
+          },
+          "afterText": "^\\s*\\].*$",
+          "beforeText": "^.*\\[[^\\]]*$"
+        },
+        {
+          "action": {
+            "appendText": "// ",
+            "indent": "none"
+          },
+          "afterText": "^(?!\\s*$).+",
+          "beforeText": "(?<!\\\\|\\w:)//\\s*\\S"
+        }
+      ]
+    },
+    "json": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ]
+      ],
+      "extensions": [
+        ".json",
+        ".bowerrc",
+        ".jscsrc",
+        ".webmanifest",
+        ".js.map",
+        ".css.map",
+        ".ts.map",
+        ".har",
+        ".jslintrc",
+        ".jsonld",
+        ".geojson",
+        ".ipynb",
+        ".vuerc"
+      ],
+      "filenames": [
+        "composer.lock",
+        ".watchmanconfig"
+      ],
+      "indentationRules": {
+        "decreaseIndentPattern": "^\\s*[}\\]],?\\s*$",
+        "increaseIndentPattern": "({+(?=((\\\\.|[^\"\\\\])*\"(\\\\.|[^\"\\\\])*\")*[^\"}]*)$)|(\\[+(?=((\\\\.|[^\"\\\\])*\"(\\\\.|[^\"\\\\])*\")*[^\"\\]]*)$)"
+      },
+      "onEnterRules": [
+        {
+          "action": {
+            "appendText": "// ",
+            "indent": "none"
+          },
+          "afterText": {
+            "pattern": "^(?!\\s*$).+"
+          },
+          "beforeText": {
+            "pattern": "//.*"
+          }
+        }
+      ]
+    },
+    "jsonc": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ]
+      ],
+      "extensions": [
+        ".jsonc",
+        ".eslintrc",
+        ".eslintrc.json",
+        ".jsfmtrc",
+        ".jshintrc",
+        ".swcrc",
+        ".hintrc",
+        ".babelrc",
+        ".toolset.jsonc"
+      ],
+      "filenames": [
+        "babel.config.json",
+        "bun.lock",
+        ".babelrc.json",
+        ".ember-cli",
+        "typedoc.json"
+      ],
+      "indentationRules": {
+        "decreaseIndentPattern": "^\\s*[}\\]],?\\s*$",
+        "increaseIndentPattern": "({+(?=((\\\\.|[^\"\\\\])*\"(\\\\.|[^\"\\\\])*\")*[^\"}]*)$)|(\\[+(?=((\\\\.|[^\"\\\\])*\"(\\\\.|[^\"\\\\])*\")*[^\"\\]]*)$)"
+      },
+      "onEnterRules": [
+        {
+          "action": {
+            "appendText": "// ",
+            "indent": "none"
+          },
+          "afterText": {
+            "pattern": "^(?!\\s*$).+"
+          },
+          "beforeText": {
+            "pattern": "//.*"
+          }
+        }
+      ]
+    },
+    "jsonl": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ]
+      ],
+      "extensions": [
+        ".jsonl",
+        ".ndjson"
+      ],
+      "filenames": [],
+      "indentationRules": {
+        "decreaseIndentPattern": "^\\s*[}\\]],?\\s*$",
+        "increaseIndentPattern": "({+(?=((\\\\.|[^\"\\\\])*\"(\\\\.|[^\"\\\\])*\")*[^\"}]*)$)|(\\[+(?=((\\\\.|[^\"\\\\])*\"(\\\\.|[^\"\\\\])*\")*[^\"\\]]*)$)"
+      },
+      "onEnterRules": [
+        {
+          "action": {
+            "appendText": "// ",
+            "indent": "none"
+          },
+          "afterText": {
+            "pattern": "^(?!\\s*$).+"
+          },
+          "beforeText": {
+            "pattern": "//.*"
+          }
+        }
+      ]
+    },
+    "jsx-tags": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ],
+        [
+          "<",
+          ">"
+        ]
+      ],
+      "onEnterRules": [
+        {
+          "action": {
+            "indent": "indentOutdent"
+          },
+          "afterText": {
+            "flags": "i",
+            "pattern": "^<\\/([_:\\w][_:\\w-.\\d]*)\\s*>$"
+          },
+          "beforeText": {
+            "flags": "i",
+            "pattern": "<(?!(?:area|base|br|col|embed|hr|img|input|keygen|link|menuitem|meta|param|source|track|wbr))([_:\\w][_:\\w\\-.\\d]*)([^/>]*(?!/)>)[^<]*$"
+          }
+        },
+        {
+          "action": {
+            "indent": "indent"
+          },
+          "beforeText": {
+            "flags": "i",
+            "pattern": "<(?!(?:area|base|br|col|embed|hr|img|input|keygen|link|menuitem|meta|param|source|track|wbr))([_:\\w][_:\\w\\-.\\d]*)([^/>]*(?!/)>)[^<]*$"
+          }
+        },
+        {
+          "action": {
+            "indent": "indentOutdent"
+          },
+          "afterText": {
+            "flags": "i",
+            "pattern": "^<\\/([_:\\w][_:\\w-.\\d]*)\\s*>$"
+          },
+          "beforeText": {
+            "pattern": "^>$"
+          }
+        },
+        {
+          "action": {
+            "indent": "indent"
+          },
+          "beforeText": {
+            "pattern": "^>$"
+          }
+        }
+      ]
+    },
+    "julia": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".jl"
+      ],
+      "indentationRules": {
+        "decreaseIndentPattern": "^\\s*(end|else|elseif|catch|finally)\\b.*$",
+        "increaseIndentPattern": "^(\\s*|.*=\\s*|.*@\\w*\\s*)[\\w\\s]*(?:[\"'`][^\"'`]*[\"'`])*[\\w\\s]*\\b(if|while|for|function|macro|(mutable\\s+)?struct|abstract\\s+type|primitive\\s+type|let|quote|try|begin|.*\\)\\s*do|else|elseif|catch|finally)\\b(?!(?:.*\\bend\\b[^\\]]*)|(?:[^\\[]*\\].*)$).*$"
+      }
+    },
+    "latex": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ],
+        [
+          "[",
+          ")"
+        ],
+        [
+          "(",
+          "]"
+        ],
+        [
+          "\\left(",
+          "\\right)"
+        ],
+        [
+          "\\left(",
+          "\\right."
+        ],
+        [
+          "\\left.",
+          "\\right)"
+        ],
+        [
+          "\\left[",
+          "\\right]"
+        ],
+        [
+          "\\left[",
+          "\\right."
+        ],
+        [
+          "\\left.",
+          "\\right]"
+        ],
+        [
+          "\\left\\{",
+          "\\right\\}"
+        ],
+        [
+          "\\left\\{",
+          "\\right."
+        ],
+        [
+          "\\left.",
+          "\\right\\}"
+        ],
+        [
+          "\\left<",
+          "\\right>"
+        ],
+        [
+          "\\bigl(",
+          "\\bigr)"
+        ],
+        [
+          "\\bigl[",
+          "\\bigr]"
+        ],
+        [
+          "\\bigl\\{",
+          "\\bigr\\}"
+        ],
+        [
+          "\\Bigl(",
+          "\\Bigr)"
+        ],
+        [
+          "\\Bigl[",
+          "\\Bigr]"
+        ],
+        [
+          "\\Bigl\\{",
+          "\\Bigr\\}"
+        ],
+        [
+          "\\biggl(",
+          "\\biggr)"
+        ],
+        [
+          "\\biggl[",
+          "\\biggr]"
+        ],
+        [
+          "\\biggl\\{",
+          "\\biggr\\}"
+        ],
+        [
+          "\\Biggl(",
+          "\\Biggr)"
+        ],
+        [
+          "\\Biggl[",
+          "\\Biggr]"
+        ],
+        [
+          "\\Biggl\\{",
+          "\\Biggr\\}"
+        ],
+        [
+          "\\langle",
+          "\\rangle"
+        ],
+        [
+          "\\lvert",
+          "\\rvert"
+        ],
+        [
+          "\\lVert",
+          "\\rVert"
+        ],
+        [
+          "\\left|",
+          "\\right|"
+        ],
+        [
+          "\\left\\vert",
+          "\\right\\vert"
+        ],
+        [
+          "\\left\\|",
+          "\\right\\|"
+        ],
+        [
+          "\\left\\Vert",
+          "\\right\\Vert"
+        ],
+        [
+          "\\left\\langle",
+          "\\right\\rangle"
+        ],
+        [
+          "\\left\\lvert",
+          "\\right\\rvert"
+        ],
+        [
+          "\\left\\lVert",
+          "\\right\\rVert"
+        ],
+        [
+          "\\bigl\\langle",
+          "\\bigr\\rangle"
+        ],
+        [
+          "\\bigl|",
+          "\\bigr|"
+        ],
+        [
+          "\\bigl\\vert",
+          "\\bigr\\vert"
+        ],
+        [
+          "\\bigl\\lvert",
+          "\\bigr\\rvert"
+        ],
+        [
+          "\\bigl\\|",
+          "\\bigr\\|"
+        ],
+        [
+          "\\bigl\\lVert",
+          "\\bigr\\rVert"
+        ],
+        [
+          "\\bigl\\Vert",
+          "\\bigr\\Vert"
+        ],
+        [
+          "\\Bigl\\langle",
+          "\\Bigr\\rangle"
+        ],
+        [
+          "\\Bigl|",
+          "\\Bigr|"
+        ],
+        [
+          "\\Bigl\\lvert",
+          "\\Bigr\\rvert"
+        ],
+        [
+          "\\Bigl\\vert",
+          "\\Bigr\\vert"
+        ],
+        [
+          "\\Bigl\\|",
+          "\\Bigr\\|"
+        ],
+        [
+          "\\Bigl\\lVert",
+          "\\Bigr\\rVert"
+        ],
+        [
+          "\\Bigl\\Vert",
+          "\\Bigr\\Vert"
+        ],
+        [
+          "\\biggl\\langle",
+          "\\biggr\\rangle"
+        ],
+        [
+          "\\biggl|",
+          "\\biggr|"
+        ],
+        [
+          "\\biggl\\lvert",
+          "\\biggr\\rvert"
+        ],
+        [
+          "\\biggl\\vert",
+          "\\biggr\\vert"
+        ],
+        [
+          "\\biggl\\|",
+          "\\biggr\\|"
+        ],
+        [
+          "\\biggl\\lVert",
+          "\\biggr\\rVert"
+        ],
+        [
+          "\\biggl\\Vert",
+          "\\biggr\\Vert"
+        ],
+        [
+          "\\Biggl\\langle",
+          "\\Biggr\\rangle"
+        ],
+        [
+          "\\Biggl|",
+          "\\Biggr|"
+        ],
+        [
+          "\\Biggl\\lvert",
+          "\\Biggr\\rvert"
+        ],
+        [
+          "\\Biggl\\vert",
+          "\\Biggr\\vert"
+        ],
+        [
+          "\\Biggl\\|",
+          "\\Biggr\\|"
+        ],
+        [
+          "\\Biggl\\lVert",
+          "\\Biggr\\rVert"
+        ],
+        [
+          "\\Biggl\\Vert",
+          "\\Biggr\\Vert"
+        ]
+      ],
+      "extensions": [
+        ".tex",
+        ".ltx",
+        ".ctx"
+      ],
+      "indentationRules": {
+        "decreaseIndentPattern": "^\\s*\\\\end{(?!document)",
+        "increaseIndentPattern": "\\\\begin{(?!document)([^}]*)}(?!.*\\\\end{\\1})"
+      }
+    },
+    "less": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".less"
+      ],
+      "indentationRules": {
+        "decreaseIndentPattern": "^\\s*\\}",
+        "increaseIndentPattern": "(^.*\\{[^}]*$)"
+      },
+      "onEnterRules": [
+        {
+          "action": {
+            "appendText": "// ",
+            "indent": "none"
+          },
+          "afterText": {
+            "pattern": "^(?!\\s*$).+"
+          },
+          "beforeText": {
+            "pattern": "//.*"
+          }
+        }
+      ]
+    },
+    "lua": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".lua"
+      ],
+      "indentationRules": {
+        "decreaseIndentPattern": "^\\s*((\\b(elseif|else|end|until)\\b)|(\\})|(\\)))",
+        "increaseIndentPattern": "^((?!(\\-\\-)).)*((\\b(else|function|then|do|repeat)\\b((?!\\b(end|until)\\b).)*)|(\\{\\s*))$"
+      }
+    },
+    "makefile": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".mak",
+        ".mk"
+      ],
+      "filenames": [
+        "Makefile",
+        "makefile",
+        "GNUmakefile",
+        "OCamlMakefile"
+      ]
+    },
+    "markdown": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".md",
+        ".mkd",
+        ".mkdn",
+        ".mdwn",
+        ".mdown",
+        ".markdown",
+        ".markdn",
+        ".mdtxt",
+        ".mdtext",
+        ".litcoffee",
+        ".ron",
+        ".ronn",
+        ".workbook"
+      ]
+    },
+    "markdown_latex_combined": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ],
+        [
+          "[",
+          ")"
+        ],
+        [
+          "(",
+          "]"
+        ],
+        [
+          "\\left(",
+          "\\right)"
+        ],
+        [
+          "\\left(",
+          "\\right."
+        ],
+        [
+          "\\left.",
+          "\\right)"
+        ],
+        [
+          "\\left[",
+          "\\right]"
+        ],
+        [
+          "\\left[",
+          "\\right."
+        ],
+        [
+          "\\left.",
+          "\\right]"
+        ],
+        [
+          "\\left\\{",
+          "\\right\\}"
+        ],
+        [
+          "\\left\\{",
+          "\\right."
+        ],
+        [
+          "\\left.",
+          "\\right\\}"
+        ],
+        [
+          "\\left<",
+          "\\right>"
+        ],
+        [
+          "\\bigl(",
+          "\\bigr)"
+        ],
+        [
+          "\\bigl[",
+          "\\bigr]"
+        ],
+        [
+          "\\bigl\\{",
+          "\\bigr\\}"
+        ],
+        [
+          "\\Bigl(",
+          "\\Bigr)"
+        ],
+        [
+          "\\Bigl[",
+          "\\Bigr]"
+        ],
+        [
+          "\\Bigl\\{",
+          "\\Bigr\\}"
+        ],
+        [
+          "\\biggl(",
+          "\\biggr)"
+        ],
+        [
+          "\\biggl[",
+          "\\biggr]"
+        ],
+        [
+          "\\biggl\\{",
+          "\\biggr\\}"
+        ],
+        [
+          "\\Biggl(",
+          "\\Biggr)"
+        ],
+        [
+          "\\Biggl[",
+          "\\Biggr]"
+        ],
+        [
+          "\\Biggl\\{",
+          "\\Biggr\\}"
+        ],
+        [
+          "\\langle",
+          "\\rangle"
+        ],
+        [
+          "\\lvert",
+          "\\rvert"
+        ],
+        [
+          "\\lVert",
+          "\\rVert"
+        ],
+        [
+          "\\left|",
+          "\\right|"
+        ],
+        [
+          "\\left\\vert",
+          "\\right\\vert"
+        ],
+        [
+          "\\left\\|",
+          "\\right\\|"
+        ],
+        [
+          "\\left\\Vert",
+          "\\right\\Vert"
+        ],
+        [
+          "\\left\\langle",
+          "\\right\\rangle"
+        ],
+        [
+          "\\left\\lvert",
+          "\\right\\rvert"
+        ],
+        [
+          "\\left\\lVert",
+          "\\right\\rVert"
+        ],
+        [
+          "\\bigl\\langle",
+          "\\bigr\\rangle"
+        ],
+        [
+          "\\bigl|",
+          "\\bigr|"
+        ],
+        [
+          "\\bigl\\vert",
+          "\\bigr\\vert"
+        ],
+        [
+          "\\bigl\\lvert",
+          "\\bigr\\rvert"
+        ],
+        [
+          "\\bigl\\|",
+          "\\bigr\\|"
+        ],
+        [
+          "\\bigl\\lVert",
+          "\\bigr\\rVert"
+        ],
+        [
+          "\\bigl\\Vert",
+          "\\bigr\\Vert"
+        ],
+        [
+          "\\Bigl\\langle",
+          "\\Bigr\\rangle"
+        ],
+        [
+          "\\Bigl|",
+          "\\Bigr|"
+        ],
+        [
+          "\\Bigl\\lvert",
+          "\\Bigr\\rvert"
+        ],
+        [
+          "\\Bigl\\vert",
+          "\\Bigr\\vert"
+        ],
+        [
+          "\\Bigl\\|",
+          "\\Bigr\\|"
+        ],
+        [
+          "\\Bigl\\lVert",
+          "\\Bigr\\rVert"
+        ],
+        [
+          "\\Bigl\\Vert",
+          "\\Bigr\\Vert"
+        ],
+        [
+          "\\biggl\\langle",
+          "\\biggr\\rangle"
+        ],
+        [
+          "\\biggl|",
+          "\\biggr|"
+        ],
+        [
+          "\\biggl\\lvert",
+          "\\biggr\\rvert"
+        ],
+        [
+          "\\biggl\\vert",
+          "\\biggr\\vert"
+        ],
+        [
+          "\\biggl\\|",
+          "\\biggr\\|"
+        ],
+        [
+          "\\biggl\\lVert",
+          "\\biggr\\rVert"
+        ],
+        [
+          "\\biggl\\Vert",
+          "\\biggr\\Vert"
+        ],
+        [
+          "\\Biggl\\langle",
+          "\\Biggr\\rangle"
+        ],
+        [
+          "\\Biggl|",
+          "\\Biggr|"
+        ],
+        [
+          "\\Biggl\\lvert",
+          "\\Biggr\\rvert"
+        ],
+        [
+          "\\Biggl\\vert",
+          "\\Biggr\\vert"
+        ],
+        [
+          "\\Biggl\\|",
+          "\\Biggr\\|"
+        ],
+        [
+          "\\Biggl\\lVert",
+          "\\Biggr\\rVert"
+        ],
+        [
+          "\\Biggl\\Vert",
+          "\\Biggr\\Vert"
+        ]
+      ],
+      "indentationRules": {
+        "decreaseIndentPattern": "^\\s*\\\\end{(?!document)",
+        "increaseIndentPattern": "\\\\begin{(?!document)([^}]*)}(?!.*\\\\end{\\1})"
+      }
+    },
+    "objective-c": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".m"
+      ],
+      "onEnterRules": [
+        {
+          "action": {
+            "appendText": "// ",
+            "indent": "none"
+          },
+          "afterText": {
+            "pattern": "^(?!\\s*$).+"
+          },
+          "beforeText": {
+            "pattern": "//.*"
+          }
+        }
+      ]
+    },
+    "objective-cpp": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".mm"
+      ],
+      "onEnterRules": [
+        {
+          "action": {
+            "appendText": "// ",
+            "indent": "none"
+          },
+          "afterText": {
+            "pattern": "^(?!\\s*$).+"
+          },
+          "beforeText": {
+            "pattern": "//.*"
+          }
+        }
+      ]
+    },
+    "perl": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".pl",
+        ".pm",
+        ".pod",
+        ".t",
+        ".PL",
+        ".psgi"
+      ]
+    },
+    "php": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".php",
+        ".php4",
+        ".php5",
+        ".phtml",
+        ".ctp"
+      ],
+      "indentationRules": {
+        "decreaseIndentPattern": "^(.*\\*\\/)?\\s*(\\b(else:)|\\bend(if|for(each)?|while|switch);)",
+        "increaseIndentPattern": "((else\\s?)?if|else|for(each)?|while|switch|case).*:\\s*((/[/*].*|)?$|\\?>)",
+        "indentNextLinePattern": "^\\s*(((if|else ?if|while|for|foreach)\\s*\\(.*\\)\\s*)|else\\s*)$",
+        "unIndentedLinePattern": "^(\\t|[ ])*[ ]\\*[^/]*\\*/\\s*$|^(\\t|[ ])*[ ]\\*/\\s*$|^(\\t|[ ])*\\*([ ]([^\\*]|\\*(?!/))*)?$"
+      },
+      "onEnterRules": [
+        {
+          "action": {
+            "appendText": " * ",
+            "indent": "indentOutdent"
+          },
+          "afterText": "^\\s*\\*\\/$",
+          "beforeText": "^\\s*\\/\\*\\*(?!\\/)([^\\*]|\\*(?!\\/))*$"
+        },
+        {
+          "action": {
+            "appendText": " * ",
+            "indent": "none"
+          },
+          "beforeText": "^\\s*\\/\\*\\*(?!\\/)([^\\*]|\\*(?!\\/))*$"
+        },
+        {
+          "action": {
+            "appendText": "* ",
+            "indent": "none"
+          },
+          "beforeText": "^(\\t|(\\ \\ ))*\\ \\*(\\ ([^\\*]|\\*(?!\\/))*)?$"
+        },
+        {
+          "action": {
+            "indent": "none",
+            "removeText": 1
+          },
+          "beforeText": "^(\\t|(\\ \\ ))*\\ \\*\\/\\s*$"
+        },
+        {
+          "action": {
+            "indent": "none",
+            "removeText": 1
+          },
+          "beforeText": "^(\\t|(\\ \\ ))*\\ \\*[^/]*\\*\\/\\s*$"
+        },
+        {
+          "action": {
+            "indent": "outdent"
+          },
+          "beforeText": "^\\s+([^{i\\s]|i(?!f\\b))",
+          "previousLineText": "^\\s*(((else ?)?if|for(each)?|while)\\s*\\(.*\\)\\s*|else\\s*)$"
+        },
+        {
+          "action": {
+            "appendText": "// ",
+            "indent": "none"
+          },
+          "afterText": {
+            "pattern": "^(?!\\s*$).+"
+          },
+          "beforeText": {
+            "pattern": "//.*"
+          }
+        }
+      ]
+    },
+    "powershell": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".ps1",
+        ".psm1",
+        ".psd1",
+        ".pssc",
+        ".psrc"
+      ]
+    },
+    "prompt": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".prompt.md"
+      ]
+    },
+    "properties": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".conf",
+        ".properties",
+        ".cfg",
+        ".directory",
+        ".gitattributes",
+        ".gitconfig",
+        ".gitmodules",
+        ".editorconfig",
+        ".repo"
+      ],
+      "filenames": [
+        "gitconfig"
+      ]
+    },
+    "python": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".py",
+        ".rpy",
+        ".pyw",
+        ".cpy",
+        ".gyp",
+        ".gypi",
+        ".pyi",
+        ".ipy",
+        ".pyt"
+      ],
+      "filenames": [
+        "SConstruct",
+        "SConscript"
+      ],
+      "onEnterRules": [
+        {
+          "action": {
+            "indent": "indent"
+          },
+          "beforeText": "^\\s*(?:def|class|for|if|elif|else|while|try|with|finally|except|async).*?:\\s*$"
+        }
+      ]
+    },
+    "r": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".R",
+        ".Rhistory",
+        ".Rprofile",
+        ".rt"
+      ]
+    },
+    "raku": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".raku",
+        ".rakumod",
+        ".rakutest",
+        ".rakudoc",
+        ".nqp",
+        ".p6",
+        ".pl6",
+        ".pm6"
+      ]
+    },
+    "razor": {
+      "brackets": [
+        [
+          "<!--",
+          "-->"
+        ],
+        [
+          "{",
+          "}"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".cshtml",
+        ".razor"
+      ]
+    },
+    "restructuredtext": {
+      "brackets": [
+        [
+          "(",
+          ")"
+        ],
+        [
+          "<",
+          ">"
+        ],
+        [
+          "[",
+          "]"
+        ]
+      ],
+      "extensions": [
+        ".rst"
+      ],
+      "onEnterRules": [
+        {
+          "action": {
+            "indent": "indent"
+          },
+          "beforeText": "^\\s*\\.\\. *$|(?<!:)::(\\s|$)"
+        }
+      ]
+    },
+    "ruby": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".rb",
+        ".rbx",
+        ".rjs",
+        ".gemspec",
+        ".rake",
+        ".ru",
+        ".erb",
+        ".podspec",
+        ".rbi"
+      ],
+      "filenames": [
+        "rakefile",
+        "gemfile",
+        "guardfile",
+        "podfile",
+        "capfile",
+        "cheffile",
+        "hobofile",
+        "vagrantfile",
+        "appraisals",
+        "rantfile",
+        "berksfile",
+        "berksfile.lock",
+        "thorfile",
+        "puppetfile",
+        "dangerfile",
+        "brewfile",
+        "fastfile",
+        "appfile",
+        "deliverfile",
+        "matchfile",
+        "scanfile",
+        "snapfile",
+        "gymfile"
+      ],
+      "indentationRules": {
+        "decreaseIndentPattern": "^\\s*([}\\]]([,)]?\\s*(#|$)|\\.[a-zA-Z_]\\w*\\b)|(end|rescue|ensure|else|elsif)\\b|(in|when)\\s)",
+        "increaseIndentPattern": "^\\s*((begin|class|(private|protected)\\s+def|def|else|elsif|ensure|for|if|module|rescue|unless|until|when|in|while|case)|([^#]*\\sdo\\b)|([^#]*=\\s*(case|if|unless)))\\b([^#\\{;]|(\"|'|/).*\\4)*(#.*)?$"
+      }
+    },
+    "rust": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".rs"
+      ],
+      "indentationRules": {
+        "decreaseIndentPattern": "^\\s*(\\s*\\/[*].*[*]\\/\\s*)*[})]",
+        "increaseIndentPattern": "^.*\\{[^}\"']*$|^.*\\([^\\)\"']*$"
+      },
+      "onEnterRules": [
+        {
+          "action": {
+            "appendText": "// ",
+            "indent": "none"
+          },
+          "afterText": {
+            "pattern": "^(?!\\s*$).+"
+          },
+          "beforeText": {
+            "pattern": "//.*"
+          }
+        }
+      ]
+    },
+    "scss": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".scss"
+      ],
+      "indentationRules": {
+        "decreaseIndentPattern": "^\\s*\\}",
+        "increaseIndentPattern": "(^.*\\{[^}]*$)"
+      },
+      "onEnterRules": [
+        {
+          "action": {
+            "appendText": "/// ",
+            "indent": "none"
+          },
+          "beforeText": "^[\\s]*///.*$"
+        }
+      ]
+    },
+    "shaderlab": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".shader"
+      ]
+    },
+    "shellscript": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".sh",
+        ".bash",
+        ".bashrc",
+        ".bash_aliases",
+        ".bash_profile",
+        ".bash_login",
+        ".ebuild",
+        ".eclass",
+        ".profile",
+        ".bash_logout",
+        ".xprofile",
+        ".xsession",
+        ".xsessionrc",
+        ".Xsession",
+        ".zsh",
+        ".zshrc",
+        ".zprofile",
+        ".zlogin",
+        ".zlogout",
+        ".zshenv",
+        ".zsh-theme",
+        ".fish",
+        ".ksh",
+        ".csh",
+        ".cshrc",
+        ".tcshrc",
+        ".yashrc",
+        ".yash_profile"
+      ],
+      "filenames": [
+        "APKBUILD",
+        "PKGBUILD",
+        ".envrc",
+        ".hushlogin",
+        "zshrc",
+        "zshenv",
+        "zlogin",
+        "zprofile",
+        "zlogout",
+        "bashrc_Apple_Terminal",
+        "zshrc_Apple_Terminal"
+      ]
+    },
+    "skill": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "filenames": [
+        "SKILL.md"
+      ]
+    },
+    "snippets": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ]
+      ],
+      "extensions": [
+        ".code-snippets"
+      ],
+      "indentationRules": {
+        "decreaseIndentPattern": "^\\s*[}\\]],?\\s*$",
+        "increaseIndentPattern": "({+(?=((\\\\.|[^\"\\\\])*\"(\\\\.|[^\"\\\\])*\")*[^\"}]*)$)|(\\[+(?=((\\\\.|[^\"\\\\])*\"(\\\\.|[^\"\\\\])*\")*[^\"\\]]*)$)"
+      },
+      "onEnterRules": [
+        {
+          "action": {
+            "appendText": "// ",
+            "indent": "none"
+          },
+          "afterText": {
+            "pattern": "^(?!\\s*$).+"
+          },
+          "beforeText": {
+            "pattern": "//.*"
+          }
+        }
+      ]
+    },
+    "sql": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".sql",
+        ".dsql"
+      ]
+    },
+    "swift": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".swift"
+      ],
+      "onEnterRules": [
+        {
+          "action": {
+            "appendText": "// ",
+            "indent": "none"
+          },
+          "afterText": {
+            "pattern": "^(?!\\s*$).+"
+          },
+          "beforeText": {
+            "pattern": "//.*"
+          }
+        }
+      ]
+    },
+    "tex": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ],
+        [
+          "[",
+          ")"
+        ],
+        [
+          "(",
+          "]"
+        ],
+        [
+          "\\left(",
+          "\\right)"
+        ],
+        [
+          "\\left(",
+          "\\right."
+        ],
+        [
+          "\\left.",
+          "\\right)"
+        ],
+        [
+          "\\left[",
+          "\\right]"
+        ],
+        [
+          "\\left[",
+          "\\right."
+        ],
+        [
+          "\\left.",
+          "\\right]"
+        ],
+        [
+          "\\left\\{",
+          "\\right\\}"
+        ],
+        [
+          "\\left\\{",
+          "\\right."
+        ],
+        [
+          "\\left.",
+          "\\right\\}"
+        ],
+        [
+          "\\left<",
+          "\\right>"
+        ],
+        [
+          "\\bigl(",
+          "\\bigr)"
+        ],
+        [
+          "\\bigl[",
+          "\\bigr]"
+        ],
+        [
+          "\\bigl\\{",
+          "\\bigr\\}"
+        ],
+        [
+          "\\Bigl(",
+          "\\Bigr)"
+        ],
+        [
+          "\\Bigl[",
+          "\\Bigr]"
+        ],
+        [
+          "\\Bigl\\{",
+          "\\Bigr\\}"
+        ],
+        [
+          "\\biggl(",
+          "\\biggr)"
+        ],
+        [
+          "\\biggl[",
+          "\\biggr]"
+        ],
+        [
+          "\\biggl\\{",
+          "\\biggr\\}"
+        ],
+        [
+          "\\Biggl(",
+          "\\Biggr)"
+        ],
+        [
+          "\\Biggl[",
+          "\\Biggr]"
+        ],
+        [
+          "\\Biggl\\{",
+          "\\Biggr\\}"
+        ],
+        [
+          "\\langle",
+          "\\rangle"
+        ],
+        [
+          "\\lvert",
+          "\\rvert"
+        ],
+        [
+          "\\lVert",
+          "\\rVert"
+        ],
+        [
+          "\\left|",
+          "\\right|"
+        ],
+        [
+          "\\left\\vert",
+          "\\right\\vert"
+        ],
+        [
+          "\\left\\|",
+          "\\right\\|"
+        ],
+        [
+          "\\left\\Vert",
+          "\\right\\Vert"
+        ],
+        [
+          "\\left\\langle",
+          "\\right\\rangle"
+        ],
+        [
+          "\\left\\lvert",
+          "\\right\\rvert"
+        ],
+        [
+          "\\left\\lVert",
+          "\\right\\rVert"
+        ],
+        [
+          "\\bigl\\langle",
+          "\\bigr\\rangle"
+        ],
+        [
+          "\\bigl|",
+          "\\bigr|"
+        ],
+        [
+          "\\bigl\\vert",
+          "\\bigr\\vert"
+        ],
+        [
+          "\\bigl\\lvert",
+          "\\bigr\\rvert"
+        ],
+        [
+          "\\bigl\\|",
+          "\\bigr\\|"
+        ],
+        [
+          "\\bigl\\lVert",
+          "\\bigr\\rVert"
+        ],
+        [
+          "\\bigl\\Vert",
+          "\\bigr\\Vert"
+        ],
+        [
+          "\\Bigl\\langle",
+          "\\Bigr\\rangle"
+        ],
+        [
+          "\\Bigl|",
+          "\\Bigr|"
+        ],
+        [
+          "\\Bigl\\lvert",
+          "\\Bigr\\rvert"
+        ],
+        [
+          "\\Bigl\\vert",
+          "\\Bigr\\vert"
+        ],
+        [
+          "\\Bigl\\|",
+          "\\Bigr\\|"
+        ],
+        [
+          "\\Bigl\\lVert",
+          "\\Bigr\\rVert"
+        ],
+        [
+          "\\Bigl\\Vert",
+          "\\Bigr\\Vert"
+        ],
+        [
+          "\\biggl\\langle",
+          "\\biggr\\rangle"
+        ],
+        [
+          "\\biggl|",
+          "\\biggr|"
+        ],
+        [
+          "\\biggl\\lvert",
+          "\\biggr\\rvert"
+        ],
+        [
+          "\\biggl\\vert",
+          "\\biggr\\vert"
+        ],
+        [
+          "\\biggl\\|",
+          "\\biggr\\|"
+        ],
+        [
+          "\\biggl\\lVert",
+          "\\biggr\\rVert"
+        ],
+        [
+          "\\biggl\\Vert",
+          "\\biggr\\Vert"
+        ],
+        [
+          "\\Biggl\\langle",
+          "\\Biggr\\rangle"
+        ],
+        [
+          "\\Biggl|",
+          "\\Biggr|"
+        ],
+        [
+          "\\Biggl\\lvert",
+          "\\Biggr\\rvert"
+        ],
+        [
+          "\\Biggl\\vert",
+          "\\Biggr\\vert"
+        ],
+        [
+          "\\Biggl\\|",
+          "\\Biggr\\|"
+        ],
+        [
+          "\\Biggl\\lVert",
+          "\\Biggr\\rVert"
+        ],
+        [
+          "\\Biggl\\Vert",
+          "\\Biggr\\Vert"
+        ]
+      ],
+      "extensions": [
+        ".sty",
+        ".cls",
+        ".bbx",
+        ".cbx"
+      ],
+      "indentationRules": {
+        "decreaseIndentPattern": "^\\s*\\\\end{(?!document)",
+        "increaseIndentPattern": "\\\\begin{(?!document)([^}]*)}(?!.*\\\\end{\\1})"
+      }
+    },
+    "typescript": {
+      "brackets": [
+        [
+          "${",
+          "}"
+        ],
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".ts",
+        ".cts",
+        ".mts"
+      ],
+      "indentationRules": {
+        "decreaseIndentPattern": {
+          "pattern": "^\\s*[\\}\\]\\)].*$"
+        },
+        "increaseIndentPattern": {
+          "pattern": "^.*(\\{[^}]*|\\([^)]*|\\[[^\\]]*)$"
+        },
+        "indentNextLinePattern": {
+          "pattern": "^((.*=>\\s*)|((.*[^\\w]+|\\s*)((if|while|for)\\s*\\(.*\\)\\s*|else\\s*)))$"
+        },
+        "unIndentedLinePattern": {
+          "pattern": "^(\\t|[ ])*[ ]\\*[^/]*\\*/\\s*$|^(\\t|[ ])*[ ]\\*/\\s*$|^(\\t|[ ])*\\*([ ]([^\\*]|\\*(?!/))*)?$"
+        }
+      },
+      "onEnterRules": [
+        {
+          "action": {
+            "appendText": " * ",
+            "indent": "indentOutdent"
+          },
+          "afterText": {
+            "pattern": "^\\s*\\*/$"
+          },
+          "beforeText": {
+            "pattern": "^\\s*/\\*\\*(?!/)([^\\*]|\\*(?!/))*$"
+          }
+        },
+        {
+          "action": {
+            "appendText": " * ",
+            "indent": "none"
+          },
+          "beforeText": {
+            "pattern": "^\\s*/\\*\\*(?!/)([^\\*]|\\*(?!/))*$"
+          }
+        },
+        {
+          "action": {
+            "appendText": "* ",
+            "indent": "none"
+          },
+          "beforeText": {
+            "pattern": "^(\\t|[ ])*\\*([ ]([^\\*]|\\*(?!/))*)?$"
+          },
+          "previousLineText": {
+            "pattern": "(?=^(\\s*(/\\*\\*|\\*)).*)(?=(?!(\\s*\\*/)))"
+          }
+        },
+        {
+          "action": {
+            "indent": "none",
+            "removeText": 1
+          },
+          "beforeText": {
+            "pattern": "^(\\t|[ ])*[ ]\\*/\\s*$"
+          }
+        },
+        {
+          "action": {
+            "indent": "none",
+            "removeText": 1
+          },
+          "beforeText": {
+            "pattern": "^(\\t|[ ])*[ ]\\*[^/]*\\*/\\s*$"
+          }
+        },
+        {
+          "action": {
+            "indent": "indent"
+          },
+          "afterText": {
+            "pattern": "^(?!\\s*(\\bcase\\b|\\bdefault\\b))"
+          },
+          "beforeText": {
+            "pattern": "^\\s*(\\bcase\\s.+:|\\bdefault:)$"
+          }
+        },
+        {
+          "action": {
+            "indent": "outdent"
+          },
+          "beforeText": "^\\s+([^{i\\s]|i(?!f\\b))",
+          "previousLineText": "^\\s*(((else ?)?if|for|while)\\s*\\(.*\\)\\s*|else\\s*)$"
+        },
+        {
+          "action": {
+            "appendText": "\t",
+            "indent": "indentOutdent"
+          },
+          "afterText": "^\\s*\\).*$",
+          "beforeText": "^.*\\([^\\)]*$"
+        },
+        {
+          "action": {
+            "appendText": "\t",
+            "indent": "indentOutdent"
+          },
+          "afterText": "^\\s*\\}.*$",
+          "beforeText": "^.*\\{[^\\}]*$"
+        },
+        {
+          "action": {
+            "appendText": "\t",
+            "indent": "indentOutdent"
+          },
+          "afterText": "^\\s*\\].*$",
+          "beforeText": "^.*\\[[^\\]]*$"
+        },
+        {
+          "action": {
+            "appendText": "// ",
+            "indent": "none"
+          },
+          "afterText": "^(?!\\s*$).+",
+          "beforeText": "(?<!\\\\|\\w:)//\\s*\\S"
+        }
+      ]
+    },
+    "typescriptreact": {
+      "brackets": [
+        [
+          "${",
+          "}"
+        ],
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".tsx"
+      ],
+      "indentationRules": {
+        "decreaseIndentPattern": {
+          "pattern": "^\\s*[\\}\\]\\)].*$"
+        },
+        "increaseIndentPattern": {
+          "pattern": "^.*(\\{[^}]*|\\([^)]*|\\[[^\\]]*)$"
+        },
+        "indentNextLinePattern": {
+          "pattern": "^((.*=>\\s*)|((.*[^\\w]+|\\s*)((if|while|for)\\s*\\(.*\\)\\s*|else\\s*)))$"
+        },
+        "unIndentedLinePattern": {
+          "pattern": "^(\\t|[ ])*[ ]\\*[^/]*\\*/\\s*$|^(\\t|[ ])*[ ]\\*/\\s*$|^(\\t|[ ])*\\*([ ]([^\\*]|\\*(?!/))*)?$"
+        }
+      },
+      "onEnterRules": [
+        {
+          "action": {
+            "appendText": " * ",
+            "indent": "indentOutdent"
+          },
+          "afterText": {
+            "pattern": "^\\s*\\*/$"
+          },
+          "beforeText": {
+            "pattern": "^\\s*/\\*\\*(?!/)([^\\*]|\\*(?!/))*$"
+          }
+        },
+        {
+          "action": {
+            "appendText": " * ",
+            "indent": "none"
+          },
+          "beforeText": {
+            "pattern": "^\\s*/\\*\\*(?!/)([^\\*]|\\*(?!/))*$"
+          }
+        },
+        {
+          "action": {
+            "appendText": "* ",
+            "indent": "none"
+          },
+          "beforeText": {
+            "pattern": "^(\\t|[ ])*\\*([ ]([^\\*]|\\*(?!/))*)?$"
+          },
+          "previousLineText": {
+            "pattern": "(?=^(\\s*(/\\*\\*|\\*)).*)(?=(?!(\\s*\\*/)))"
+          }
+        },
+        {
+          "action": {
+            "indent": "none",
+            "removeText": 1
+          },
+          "beforeText": {
+            "pattern": "^(\\t|[ ])*[ ]\\*/\\s*$"
+          }
+        },
+        {
+          "action": {
+            "indent": "none",
+            "removeText": 1
+          },
+          "beforeText": {
+            "pattern": "^(\\t|[ ])*[ ]\\*[^/]*\\*/\\s*$"
+          }
+        },
+        {
+          "action": {
+            "indent": "indent"
+          },
+          "afterText": {
+            "pattern": "^(?!\\s*(\\bcase\\b|\\bdefault\\b))"
+          },
+          "beforeText": {
+            "pattern": "^\\s*(\\bcase\\s.+:|\\bdefault:)$"
+          }
+        },
+        {
+          "action": {
+            "indent": "outdent"
+          },
+          "beforeText": "^\\s+([^{i\\s]|i(?!f\\b))",
+          "previousLineText": "^\\s*(((else ?)?if|for|while)\\s*\\(.*\\)\\s*|else\\s*)$"
+        },
+        {
+          "action": {
+            "appendText": "\t",
+            "indent": "indentOutdent"
+          },
+          "afterText": "^\\s*\\).*$",
+          "beforeText": "^.*\\([^\\)]*$"
+        },
+        {
+          "action": {
+            "appendText": "\t",
+            "indent": "indentOutdent"
+          },
+          "afterText": "^\\s*\\}.*$",
+          "beforeText": "^.*\\{[^\\}]*$"
+        },
+        {
+          "action": {
+            "appendText": "\t",
+            "indent": "indentOutdent"
+          },
+          "afterText": "^\\s*\\].*$",
+          "beforeText": "^.*\\[[^\\]]*$"
+        },
+        {
+          "action": {
+            "appendText": "// ",
+            "indent": "none"
+          },
+          "afterText": "^(?!\\s*$).+",
+          "beforeText": "(?<!\\\\|\\w:)//\\s*\\S"
+        }
+      ]
+    },
+    "vb": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".vb",
+        ".brs",
+        ".vbs",
+        ".bas",
+        ".vba"
+      ],
+      "indentationRules": {
+        "decreaseIndentPattern": {
+          "flags": "i",
+          "pattern": "^\\s*((End\\s+(If|Sub|Function|Class|Module|Enum|Structure|Interface|Namespace|With|Select|Try|While|For|Property|Get|Set|SyncLock|Using|AddHandler|RaiseEvent|RemoveHandler|Event|Operator))|Else|ElseIf|Case|Catch|Finally|Loop|Next|Wend|Until)\\b"
+        },
+        "increaseIndentPattern": {
+          "flags": "i",
+          "pattern": "^\\s*((If|ElseIf)\\b.*\\bThen\\s*(('|REM).*)?|(Else|While|For|Do|Select\\s+Case|Case|Sub|Function|Class|Module|Enum|Structure|Interface|Namespace|With|Try|Catch|Finally|SyncLock|Using|Property|Get|Set|AddHandler|RaiseEvent|RemoveHandler|Event|Operator)\\b(?!.*\\bEnd\\s+(If|Sub|Function|Class|Module|Enum|Structure|Interface|Namespace|With|Select|Try|While|For|Property|Get|Set|SyncLock|Using|AddHandler|RaiseEvent|RemoveHandler|Event|Operator)\\b).*(('|REM).*)?)$"
+        }
+      },
+      "onEnterRules": [
+        {
+          "action": {
+            "indent": "none"
+          },
+          "beforeText": {
+            "flags": "i",
+            "pattern": "^\\s*((End\\s+(If|Sub|Function|Class|Module|Enum|Structure|Interface|Namespace|With|Select|Try|While|For|Property|Get|Set|SyncLock|Using|AddHandler|RaiseEvent|RemoveHandler|Event|Operator))|Loop|Next|Wend|Until)\\b.*$"
+          }
+        },
+        {
+          "action": {
+            "indent": "none"
+          },
+          "beforeText": "^\\s*$",
+          "previousLineText": {
+            "flags": "i",
+            "pattern": "^\\s*((End\\s+(If|Sub|Function|Class|Module|Enum|Structure|Interface|Namespace|With|Select|Try|While|For|Property|Get|Set|SyncLock|Using|AddHandler|RaiseEvent|RemoveHandler|Event|Operator))|Loop|Next|Wend|Until)\\b.*$"
+          }
+        }
+      ]
+    },
+    "xml": {
+      "brackets": [
+        [
+          "<!--",
+          "-->"
+        ],
+        [
+          "<",
+          ">"
+        ],
+        [
+          "{",
+          "}"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".xml",
+        ".xsd",
+        ".ascx",
+        ".atom",
+        ".axml",
+        ".axaml",
+        ".bpmn",
+        ".cpt",
+        ".csl",
+        ".csproj",
+        ".csproj.user",
+        ".dita",
+        ".ditamap",
+        ".dtd",
+        ".ent",
+        ".mod",
+        ".dtml",
+        ".fsproj",
+        ".fxml",
+        ".iml",
+        ".isml",
+        ".jmx",
+        ".launch",
+        ".menu",
+        ".mxml",
+        ".nuspec",
+        ".opml",
+        ".owl",
+        ".proj",
+        ".props",
+        ".pt",
+        ".publishsettings",
+        ".pubxml",
+        ".pubxml.user",
+        ".rbxlx",
+        ".rbxmx",
+        ".rdf",
+        ".rng",
+        ".rss",
+        ".shproj",
+        ".slnx",
+        ".storyboard",
+        ".svg",
+        ".targets",
+        ".tld",
+        ".tmx",
+        ".vbproj",
+        ".vbproj.user",
+        ".vcxproj",
+        ".vcxproj.filters",
+        ".wsdl",
+        ".wxi",
+        ".wxl",
+        ".wxs",
+        ".xaml",
+        ".xbl",
+        ".xib",
+        ".xlf",
+        ".xliff",
+        ".xpdl",
+        ".xul",
+        ".xoml"
+      ]
+    },
+    "xsl": {
+      "brackets": [
+        [
+          "<!--",
+          "-->"
+        ],
+        [
+          "<",
+          ">"
+        ],
+        [
+          "{",
+          "}"
+        ],
+        [
+          "(",
+          ")"
+        ],
+        [
+          "[",
+          "]"
+        ]
+      ],
+      "extensions": [
+        ".xsl",
+        ".xslt"
+      ]
+    },
+    "yaml": {
+      "brackets": [
+        [
+          "{",
+          "}"
+        ],
+        [
+          "[",
+          "]"
+        ],
+        [
+          "(",
+          ")"
+        ]
+      ],
+      "extensions": [
+        ".yaml",
+        ".yml",
+        ".eyaml",
+        ".eyml",
+        ".cff",
+        ".yaml-tmlanguage",
+        ".yaml-tmpreferences",
+        ".yaml-tmtheme",
+        ".winget"
+      ],
+      "indentationRules": {
+        "decreaseIndentPattern": "^\\s+\\}$",
+        "increaseIndentPattern": "^\\s*.*(:|-) ?(&amp;\\w+)?(\\{[^}\"']*|\\([^)\"']*)?$"
+      }
+    }
+  },
+  "license": "MIT License\n\nCopyright (c) 2015 - present Microsoft Corporation\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
+  "source": "https://github.com/microsoft/vscode/tree/1.122.0/extensions"
+}

@@ -2,6 +2,8 @@ package workbench
 
 import (
 	"fmt"
+	"path"
+	"path/filepath"
 	"slices"
 	"time"
 	"unicode/utf8"
@@ -182,7 +184,8 @@ type pencodeCloseRequest struct {
 	project          *pencodeProject
 	lifecyclePending map[*extensions.ActionSession]bool
 	savePath         string
-	message          string
+	directory        string
+	progress         string
 	path             string
 	error            string
 	targets          []pencodeCloseTarget
@@ -289,17 +292,20 @@ func (model *workspaceModel) requestWindowClose() bool {
 func (model *workspaceModel) showCloseTarget() {
 	request := &model.closing
 	target := request.targets[request.index]
-	name := target.file.Path
-	if target.project != nil {
-		name = target.project.Name + "/" + name
+	location := target.file.Path
+	if target.project != nil && !filepath.IsAbs(location) && !path.IsAbs(location) {
+		location = path.Join(target.project.Name, location)
 	}
-	request.message = model.tr("是否保存对 “") + name + model.tr("” 的更改？")
-	if target.file.untitled() {
+	request.directory = path.Dir(location)
+	if request.directory == "." {
+		request.directory = ""
+	}
+	if model.namingUntitled() {
 		request.savePath = target.file.Name + ".txt"
-		request.message = fmt.Sprintf(model.tr("保存位置：%s"), target.project.Path)
-		if request.action != pencodeSaveUntitled {
-			request.message = model.tr("是否保存对 “") + target.file.Name + model.tr("” 的更改？") + "\n" + request.message
-		}
+		request.directory = fmt.Sprintf(model.tr("保存位置：%s"), target.project.Path)
+	}
+	if len(request.targets) > 1 {
+		request.progress = fmt.Sprintf("%d / %d", request.index+1, len(request.targets))
 	}
 	request.error = ""
 	request.needsFocus = true
@@ -424,10 +430,8 @@ func (model *workspaceModel) handleCloseDialogEvent(world *module.Content, ref, 
 		model.closing.savePath = value
 		model.closing.error = ""
 		return
-	case "close-save":
-		model.resolveClose(true)
-	case "close-discard":
-		model.resolveClose(false)
+	case "close-confirm":
+		model.resolveClose(model.namingUntitled())
 	case "close-cancel":
 		model.clearCloseRequest()
 	default:
@@ -437,44 +441,48 @@ func (model *workspaceModel) handleCloseDialogEvent(world *module.Content, ref, 
 }
 
 func (model *workspaceModel) renderCloseDialog(view *htmlui.View) {
-	view.Event("close-save", htmlui.EventClick)
-	view.Event("close-discard", htmlui.EventClick)
-	view.Event("close-cancel", htmlui.EventClick)
-	setPanelVisible(view, "close-dialog", len(model.closing.targets) != 0)
-	if model.closing.action == pencodeCloseNone {
+	request := &model.closing
+	setPanelVisible(view, "close-dialog", len(request.targets) != 0)
+	if request.action == pencodeCloseNone {
 		view.RemoveAttr("content", "disabled")
 	} else {
 		view.Attr("content", "disabled", "")
 	}
-	for _, id := range [...]string{"close-save", "close-discard"} {
-		if model.closing.saveID != 0 {
-			view.Attr(id, "disabled", "")
-		} else {
-			view.RemoveAttr(id, "disabled")
-		}
+	if len(request.targets) == 0 {
+		return
 	}
+
+	file := request.targets[request.index].file
+	name := path.Base(file.Path)
+	icon := model.fileIcons.source(name, false)
+	if icon == "" {
+		icon = "icons/file-text.svg"
+	}
+	view.Attr("close-file-icon", "src", model.themedIcon(icon, "icon.foreground"))
+	view.Text("close-file-name", name)
+	view.Text("close-directory", request.directory)
+	setPanelVisible(view, "close-directory", request.directory != "")
+	view.Text("close-progress", request.progress)
+	setPanelVisible(view, "close-progress", request.progress != "")
+
 	naming := model.namingUntitled()
-	setPanelVisible(view, "save-as-path", naming)
+	title, confirm := "未保存的更改", "不保存"
+	setPanelVisible(view, "close-naming", naming)
 	if naming {
 		view.Event("save-as-path", htmlui.EventInput)
-		view.Attr("save-as-path", "value", model.closing.savePath)
-		view.Attr("save-as-path", "aria-label", model.tr("文件路径"))
+		view.Attr("save-as-path", "value", request.savePath)
+		title, confirm = "另存为", "保存"
 	}
-	if model.closing.action == pencodeSaveUntitled {
-		view.Text("close-title", model.tr("另存为"))
-		view.Text("close-save", model.tr("保存"))
-		view.Attr("close-discard", "hidden", "")
+	view.Text("close-title", model.tr(title))
+	view.Text("close-confirm", model.tr(confirm))
+	view.Text("close-error", request.error)
+	setPanelVisible(view, "close-error", request.error != "")
+	view.Event("close-cancel", htmlui.EventClick)
+	view.Event("close-confirm", htmlui.EventClick)
+	if request.saveID != 0 {
+		view.Attr("close-confirm", "disabled", "")
 	} else {
-		view.Text("close-title", model.tr("未保存的更改"))
-		view.Text("close-save", model.tr("保存"))
-		view.RemoveAttr("close-discard", "hidden")
-	}
-	view.Text("close-message", model.closing.message)
-	view.Text("close-error", model.closing.error)
-	if model.closing.error == "" {
-		view.Attr("close-error", "hidden", "")
-	} else {
-		view.RemoveAttr("close-error", "hidden")
+		view.RemoveAttr("close-confirm", "disabled")
 	}
 }
 
@@ -493,7 +501,7 @@ func (model *workspaceModel) focusCloseDialog(world *module.Content, surface ecs
 	}
 	for entity, access := range world.Query[htmlui.Focusable]() {
 		focusable := access.Get()
-		if focusable.Owner == surface && focusable.ID == "close-save" && world.Focus(entity) {
+		if focusable.Owner == surface && focusable.ID == "close-cancel" && world.Focus(entity) {
 			model.closing.needsFocus = false
 			return
 		}

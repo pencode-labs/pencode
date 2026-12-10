@@ -335,15 +335,29 @@
     <button id="connection-menu-delete" data-ref="connection-menu-delete" class="danger" type="button" role="menuitem" tabindex="-1">删除</button>
   </div>
   <div data-ref="close-dialog" class="pencode-close-overlay" hidden>
-    <section class="pencode-close-dialog" role="alertdialog" aria-modal="true" aria-labelledby="close-title" aria-describedby="close-message">
-      <h2 id="close-title" data-ref="close-title">未保存的更改</h2>
-      <p id="close-message" data-ref="close-message" class="pencode-close-message"></p>
-      <p data-ref="close-error" class="pencode-close-error" role="alert" hidden></p>
-      <div class="pencode-close-actions">
-        <button id="close-save" data-ref="close-save" class="pencode-close-save" type="button">保存</button>
-        <button id="close-discard" data-ref="close-discard" type="button">不保存</button>
-        <button id="close-cancel" data-ref="close-cancel" type="button">取消</button>
+    <section class="pencode-close-dialog pencode-save-dialog" role="alertdialog" aria-modal="true" aria-labelledby="close-title" aria-describedby="close-file-name close-directory">
+      <header class="pencode-save-heading">
+        <h2 id="close-title" data-ref="close-title"></h2>
+        <span data-ref="close-progress" class="pencode-save-progress" hidden></span>
+      </header>
+      <div class="pencode-save-body">
+        <div class="pencode-save-file">
+          <img data-ref="close-file-icon" src="icons/file-text.svg" alt="">
+          <div class="pencode-save-file-details">
+            <strong id="close-file-name" data-ref="close-file-name"></strong>
+            <span id="close-directory" data-ref="close-directory"></span>
+          </div>
+        </div>
+        <div data-ref="close-naming" class="pencode-save-naming" hidden>
+          <label for="save-as-path">文件路径</label>
+          <input id="save-as-path" data-ref="save-as-path" class="pencode-port-input" type="text" aria-label="文件路径" autocomplete="off" spellcheck="false">
+        </div>
+        <p data-ref="close-error" class="pencode-close-error" role="alert" hidden></p>
       </div>
+      <footer class="pencode-close-actions">
+        <button id="close-cancel" data-ref="close-cancel" type="button">取消</button>
+        <button id="close-confirm" data-ref="close-confirm" class="pencode-close-save" type="button"></button>
+      </footer>
     </section>
   </div>
   <div id="pencode-tooltip" data-ref="tooltip" class="pencode-tooltip" role="tooltip" hidden></div>

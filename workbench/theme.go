@@ -9,24 +9,25 @@ import (
 	"github.com/onix-engine/onix/scene"
 	"github.com/onix-engine/onix/syntax"
 	engineui "github.com/onix-engine/onix/ui"
+	"github.com/pencode-labs/pencode/internal/vscodetheme"
 )
 
 type pencodeTheme struct {
-	selectStyle      engineui.HTMLSelectStyle
-	theme            *syntax.Theme
-	variables        map[string]string
-	icons            map[pencodeIconKey]string
-	label            string
-	css              string
-	id               string
-	editorStyle      engineui.StyleOverride[engineui.TextFieldStyle]
-	diagnosticColors [len(pencodeProblemSeverities)]graphics.ColorRGBA
-	findColors       [3]graphics.ColorRGBA
-	border, guide    graphics.ColorRGBA
-	bracket          graphics.ColorRGBA
-	link             graphics.ColorRGBA
-	gitAnnotation    [sourceGraphColorCount + 1]graphics.ColorRGBA
-	unusedOpacity    float32
+	selectStyle       engineui.HTMLSelectStyle
+	theme             *syntax.Theme
+	variables         map[string]string
+	icons             map[pencodeIconKey]string
+	label             string
+	css               string
+	id                string
+	editorStyle       engineui.StyleOverride[engineui.TextFieldStyle]
+	diagnosticColors  [len(pencodeProblemSeverities)]graphics.ColorRGBA
+	findColors        [3]graphics.ColorRGBA
+	border, guide     graphics.ColorRGBA
+	bracket, link     graphics.ColorRGBA
+	bracketBackground graphics.ColorRGBA
+	gitAnnotation     [sourceGraphColorCount + 1]graphics.ColorRGBA
+	unusedOpacity     float32
 }
 
 type pencodeIconKey struct{ source, foreground string }
@@ -81,6 +82,17 @@ var pencodeThemeIcons = [...]struct{ ref, source, foreground string }{
 	{"debug-stop-icon", "icons/debug-stop.svg", "debugIcon.stopForeground"},
 }
 
+// Unspecified editor decorations inherit the theme's default token foreground.
+func themeForeground(theme *syntax.Theme, color *syntax.Color) syntax.Color {
+	if color != nil {
+		return *color
+	}
+	if theme.BaseForeground != nil {
+		return *theme.BaseForeground
+	}
+	return theme.EditorForeground()
+}
+
 // Missing component colors inherit their parent surface before using the
 // built-in light/dark palette. Explicit transparent colors remain transparent.
 var pencodeColorParents = map[string]string{
@@ -131,16 +143,22 @@ func preparePencodeTheme(id string, theme *syntax.Theme, source string) (pencode
 	}
 	color := func(key string) (syntax.Color, error) {
 		for parent := key; parent != ""; parent = pencodeColorParents[parent] {
-			if value, ok := theme.LookupColor(parent); ok {
+			if value, ok := vscodetheme.LookupColor(&theme.Colors, parent); ok {
 				return value, nil
 			}
 		}
 		switch key {
-		case "editor.background", "editor.foreground", "editorGutter.background", "editorCursor.foreground":
-			return theme.Color(key), nil
+		case "editor.background":
+			return theme.EditorBackground(), nil
+		case "editorGutter.background":
+			return theme.EditorGutterBackground(), nil
+		case "editor.foreground":
+			return theme.EditorForeground(), nil
+		case "editorCursor.foreground":
+			return themeForeground(theme, theme.Colors.EditorCursorForeground), nil
 		}
 		for parent := key; parent != ""; parent = pencodeColorParents[parent] {
-			if value, ok := defaults.LookupColor(parent); ok {
+			if value, ok := vscodetheme.LookupColor(&defaults.Colors, parent); ok {
 				return value, nil
 			}
 		}
@@ -240,19 +258,21 @@ func preparePencodeTheme(id string, theme *syntax.Theme, source string) (pencode
 		if !closed {
 			return pencodeTheme{}, fmt.Errorf("unclosed workbench theme color")
 		}
-		value, err := color(strings.ReplaceAll(name, "-", "."))
-		if err != nil {
-			return pencodeTheme{}, err
-		}
-		css.WriteString(value.Hex())
-		if _, ok := resolvedVariables[name]; !ok {
-			resolvedVariables[name] = value.Hex()
+		hex, ok := resolvedVariables[name]
+		if !ok {
+			value, err := color(strings.ReplaceAll(name, "-", "."))
+			if err != nil {
+				return pencodeTheme{}, err
+			}
+			hex = value.Hex()
+			resolvedVariables[name] = hex
 			variables.WriteString("--vscode-")
 			variables.WriteString(name)
 			variables.WriteByte(':')
-			variables.WriteString(value.Hex())
+			variables.WriteString(hex)
 			variables.WriteByte(';')
 		}
+		css.WriteString(hex)
 		source = after
 	}
 	// Extension previews share the editor's TextMate palette, including colors
@@ -361,20 +381,25 @@ func preparePencodeTheme(id string, theme *syntax.Theme, source string) (pencode
 	if theme.Type == "light" {
 		result.unusedOpacity = 119.0 / 255 // #0007
 	}
-	if value, ok := theme.LookupColor("editorUnnecessaryCode.opacity"); ok {
+	if value, ok := theme.Colors.CustomColor("editorUnnecessaryCode.opacity"); ok {
 		result.unusedOpacity = float32(value.A) / 255
 	}
 	result.bracket = result.link
-	if value, ok := theme.LookupColor("editorBracketHighlight.foreground1"); ok {
+	if value, ok := theme.Colors.CustomColor("editorBracketHighlight.foreground1"); ok {
 		result.bracket = pencodeSyntaxColor(value)
+	}
+	result.bracketBackground = result.bracket
+	result.bracketBackground.A *= .25
+	if value, ok := theme.Colors.CustomColor("editorBracketMatch.background"); ok {
+		result.bracketBackground = pencodeSyntaxColor(value)
 	}
 	selection, err := color("editor.selectionBackground")
 	if err != nil {
 		return pencodeTheme{}, err
 	}
 	result.editorStyle.Value = engineui.TextFieldStyle{
-		Body:      engineui.NewStateStyle(engineui.ColorSurface(pencodeSyntaxColor(theme.Color("editor.background")))),
-		Caret:     engineui.ColorSurface(pencodeSyntaxColor(theme.Color("editorCursor.foreground"))),
+		Body:      engineui.NewStateStyle(engineui.ColorSurface(pencodeSyntaxColor(theme.EditorBackground()))),
+		Caret:     engineui.ColorSurface(pencodeSyntaxColor(themeForeground(theme, theme.Colors.EditorCursorForeground))),
 		Selection: engineui.ColorSurface(pencodeSyntaxColor(selection)),
 	}
 	activeBackground, err := color("list.activeSelectionBackground")

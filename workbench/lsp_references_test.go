@@ -59,7 +59,7 @@ func TestLanguageReferencesGroupInterleavedFiles(t *testing.T) {
 		if group.expanded {
 			t.Fatalf("group %d is expanded by default", i)
 		}
-		if group.header.label != want.name || group.header.fileName != want.name || group.header.path != want.path || group.header.count != want.count {
+		if group.header.label != want.name || group.header.fileName != want.name || group.header.detail != want.path || group.header.count != want.count {
 			t.Fatalf("group %d: %+v", i, group.header)
 		}
 	}
@@ -161,13 +161,13 @@ func TestLanguageReferenceGroupControlsAndNavigation(t *testing.T) {
 	}
 	step()
 	header, _ := world.HTMLNode(model.surface, "lsp-panel-header")
-	if _, visible := header.Bounds(); visible {
-		t.Fatal("references retained the empty header and close button")
+	if _, visible := header.Bounds(); !visible || panel.referenceSummary != fmt.Sprintf(model.tr("%d 个结果，%d 个文件"), 2, 1) {
+		t.Fatal("missing reference header or totals", panel.referenceSummary)
 	}
 	if panel.referenceGroups[0].rows[0].label != "var symbol = 1" || panel.referenceGroups[0].rows[1].label != "var other = symbol" {
 		t.Fatal("reference previews did not use unsaved editor content")
 	}
-	for _, ref := range []string{"lsp-row-0-icon", "lsp-row-0-label", "lsp-row-0-path", "lsp-row-0-count", "lsp-row-0-toggle"} {
+	for _, ref := range []string{"lsp-row-0-icon", "lsp-row-0-label", "lsp-row-0-count", "lsp-row-0-toggle"} {
 		if strings.Contains(controlTag(ref), " hidden") {
 			t.Fatal("hidden grouped file control", ref)
 		}
@@ -189,6 +189,9 @@ func TestLanguageReferenceGroupControlsAndNavigation(t *testing.T) {
 		t.Fatal("expansion was not rendered")
 	}
 	markup, _ = node.Serialize()
+	if !strings.Contains(markup, ">2:5</span>") || !strings.Contains(markup, ">3:13</span>") {
+		t.Fatal("missing one-based reference positions")
+	}
 	if strings.Count(markup, ">symbol</mark>") != 2 {
 		t.Fatalf("reference ranges were not highlighted: %s", markup)
 	}
@@ -230,7 +233,7 @@ func TestLanguageReferenceGroupControlsAndNavigation(t *testing.T) {
 	model.chooseLanguageRow(world, 0)
 	step()
 	checkHighlights(2)
-	for _, ref := range []string{"lsp-row-1-icon", "lsp-row-1-path", "lsp-row-1-count", "lsp-row-1-toggle"} {
+	for _, ref := range []string{"lsp-row-1-icon", "lsp-row-1-path", "lsp-row-1-toggle"} {
 		if !strings.Contains(controlTag(ref), " hidden") {
 			t.Fatal("reference location repeats file metadata", ref)
 		}
@@ -319,7 +322,8 @@ func TestLanguageReferencePopupTracksActualHeight(t *testing.T) {
 	}
 	step()
 	panel := &model.languages.panel
-	_, anchorY := model.editorPopupPoint(world, offset)
+	caret := model.editorPopupCaret(world, model.activeFile().snapshot(), offset)
+	anchorY := caret.Y + caret.Height
 	if anchorY+280 <= viewport.Height || anchorY+80 >= viewport.Height {
 		t.Fatalf("fixture does not distinguish actual and estimated height: anchor=%g viewport=%g", anchorY, viewport.Height)
 	}

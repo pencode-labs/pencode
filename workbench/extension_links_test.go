@@ -78,7 +78,7 @@ func TestExtensionLinkIconsRenderOnce(t *testing.T) {
 		for _, name := range []string{"globe", "code", "folder", "file-text"} {
 			source := "icons/" + name + ".svg"
 			colored := m.themedIcon(source, "textLink.foreground")
-			if want := source + "?foreground=" + m.workbenchTheme.theme.Color("textLink.foreground").Hex()[1:]; colored != want {
+			if want := source + "?foreground=" + m.workbenchTheme.theme.Colors.TextLinkForeground.Hex()[1:]; colored != want {
 				t.Fatalf("%s: %s color = %s, want %s", theme, name, colored, want)
 			}
 			texture, ok := provider.ResolveHTMLImage(colored, 0, 0)

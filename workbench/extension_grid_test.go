@@ -166,7 +166,7 @@ func TestOfficeVirtualGridScrollSearchAndCopy(t *testing.T) {
 	checkRow(3, 2)
 	blank, _ := w.HTMLNode(m.surface, cellID(3, 2))
 	bounds, _ := blank.Bounds()
-	background := pencodeSyntaxColor(m.syntaxTheme.Color("list.activeSelectionBackground"))
+	background := pencodeSyntaxColor(*m.syntaxTheme.Colors.ListActiveSelectionBackground)
 	painted := false
 	for _, values := range w.Query2[scene.Sprite2D, scene.UIGlobalTransform]() {
 		sprite, matrix := values.A.Ref(), &values.B.Ref().Matrix

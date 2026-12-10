@@ -219,13 +219,6 @@ func (s *Session) syncLayout(state *input.State, caretVisible bool) (scrollChang
 	}
 	model.syncFileDragPreview(model.fontResources)
 	model.syncProjectTabPreview(model.fontResources, state.Pointer())
-	// HTML/native reconciliation may replace text spans after FrameUpdate.
-	// Publish paint against the final field value, including asynchronous results.
-	if field, ok := model.fontResources.Get[engineui.TextField](model.editor.control); ok {
-		if value := model.fontResources.Mut[scene.Text2D](model.editor.text); value != nil {
-			model.editor.syncHighlight(value, field, model)
-		}
-	}
 	if doc := model.customDocuments[model.activeFile()]; doc != nil {
 		scrollChanged = doc.draft.restoreFocused(model.fontResources) || scrollChanged
 	}
@@ -247,6 +240,16 @@ func (s *Session) syncLayout(state *input.State, caretVisible bool) (scrollChang
 	model.constrainFileContext(model.fontResources)
 	scrollChanged = model.focusLanguageControls(model.fontResources, state) || scrollChanged
 	model.restoreEditorFocus(model.fontResources, state)
+	// HTML/native reconciliation may replace text spans after FrameUpdate.
+	// Publish paint against the final field value and focus state.
+	var editorText *scene.Text2D
+	if field, ok := model.fontResources.Get[engineui.TextField](model.editor.control); ok {
+		editorText = model.fontResources.Mut[scene.Text2D](model.editor.text)
+		if editorText != nil {
+			model.editor.syncHighlight(editorText, field, model)
+		}
+	}
+	model.editor.syncBracketBackground(model.fontResources, model, editorText)
 	model.editor.syncCaretStatus(model.fontResources, model.surface, model)
 	model.editor.syncGutter(model.fontResources, model.surface, model)
 	model.editor.syncWidthGuide(model.fontResources, model.settings.EditorWidth, model.workbenchTheme.guide)

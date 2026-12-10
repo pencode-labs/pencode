@@ -12,6 +12,7 @@ import (
 	htmlui "github.com/onix-engine/onix/ui/html"
 	"github.com/pencode-labs/pencode/configuration"
 	"github.com/pencode-labs/pencode/internal/localstate"
+	"github.com/pencode-labs/pencode/internal/vscodetheme"
 )
 
 func pencodeSyntaxColor(color syntax.Color) graphics.ColorRGBA {
@@ -59,7 +60,7 @@ func (model *workspaceModel) loadSyntaxResources(snapshot configuration.Snapshot
 	}
 	slices.Sort(names)
 	for _, id := range names {
-		theme, err := syntax.LoadTheme(snapshot, id)
+		theme, err := vscodetheme.Load(snapshot, id)
 		if err != nil {
 			model.settingsFeedback = fmt.Sprintf(model.tr("加载主题 %s 失败：%v"), id, err)
 			continue
@@ -71,7 +72,7 @@ func (model *workspaceModel) loadSyntaxResources(snapshot configuration.Snapshot
 		model.themes = append(model.themes, prepared)
 	}
 	if data, ok := snapshot.Files["highlights.json"]; ok {
-		definitions, err := syntax.ParseDefinitions(data)
+		definitions, err := vscodetheme.ParseDefinitions(data)
 		if err != nil {
 			model.settingsFeedback = fmt.Sprintf(model.tr("加载高亮定义失败：%v"), err)
 		} else {

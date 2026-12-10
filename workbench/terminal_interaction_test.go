@@ -325,21 +325,18 @@ func TestPencodeTerminalScrollSelection(t *testing.T) {
 				t.Fatal("terminal body can cover the ANSI background")
 			}
 			textStack, _ := world.Get[scene.UIStackIndex](terminalView.text)
-			highlighted := false
-			for entity, access := range world.Query2[engineui.Relation[engineui.SurfaceStyle], engineui.Indexed[engineui.SelectionPart]]() {
-				if access.A.Get().Owner != terminalView.control {
-					continue
-				}
-				if size, ok := world.Get[scene.Size2D](entity); ok && size.Width > 0 && size.Height > 0 {
-					stack, _ := world.Get[scene.UIStackIndex](entity)
-					if stack <= backgroundStack || stack >= textStack {
-						t.Fatal("selection must paint above the ANSI background and below the text")
-					}
-					highlighted = true
-				}
+			selection, ok := world.FindPart[engineui.SelectionPart, engineui.SurfaceStyle](terminalView.control)
+			if !ok {
+				t.Fatal("terminal selection part is missing")
 			}
-			if !highlighted {
+			rects, _ := world.Get[scene.UIVisualRects2D](selection)
+			visibility, _ := world.Get[scene.Visibility](selection)
+			if !visibility.Visible || len(rects) == 0 || rects[0].Width <= 0 || rects[0].Height <= 0 {
 				t.Fatal("no visible selection highlight")
+			}
+			stack, _ := world.Get[scene.UIStackIndex](selection)
+			if stack <= backgroundStack || stack >= textStack {
+				t.Fatal("selection must paint above the ANSI background and below the text")
 			}
 			// Dragging beyond the edge scrolls even while the pointer is stationary.
 			state.Enqueue(input.Event{Kind: input.EventMouseMove, X: x, Y: float64(bounds.Y-10) * scale})
@@ -379,13 +376,8 @@ func TestPencodeTerminalScrollSelection(t *testing.T) {
 			if field.Anchor != 0 || field.Caret != 0 {
 				t.Fatalf("off-screen selection painted unrelated text: %+v", field)
 			}
-			for entity, access := range world.Query2[engineui.Relation[engineui.SurfaceStyle], engineui.Indexed[engineui.SelectionPart]]() {
-				if access.A.Get().Owner != model.terminalView.control {
-					continue
-				}
-				if size, ok := world.Get[scene.Size2D](entity); ok && size.Width > 0 && size.Height > 0 {
-					t.Fatalf("off-screen selection still painted: %+v", size)
-				}
+			if rects, _ := world.Get[scene.UIVisualRects2D](selection); len(rects) != 0 {
+				t.Fatalf("off-screen selection still painted: %+v", rects)
 			}
 			local, _ := world.Resource[*input.State]()
 			if n := testing.AllocsPerRun(50, func() {

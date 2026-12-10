@@ -101,7 +101,7 @@ func TestIgnoredTreeAndTabNamesRenderWithThemeColor(t *testing.T) {
 		languageInteractionStep(t, app)
 		want := ignoredColor
 		if !ignored {
-			want = pencodeSyntaxColor(m.syntaxTheme.Color("sideBar.foreground"))
+			want = pencodeSyntaxColor(*m.syntaxTheme.Colors.SideBarForeground)
 		}
 		found := 0
 		for _, access := range m.fontResources.Query[scene.Text2D]() {

@@ -161,7 +161,7 @@ func (m *workspaceModel) terminalColors() (graphics.ColorRGBA, graphics.ColorRGB
 	if m.workbenchTheme == nil {
 		return graphics.White, graphics.Black
 	}
-	return pencodeSyntaxColor(m.syntaxTheme.Color("editor.foreground")), pencodeSyntaxColor(m.syntaxTheme.Color("editor.background"))
+	return pencodeSyntaxColor(m.syntaxTheme.EditorForeground()), pencodeSyntaxColor(m.syntaxTheme.EditorBackground())
 }
 
 func (v *terminalPaint) reset() {
@@ -391,8 +391,8 @@ func (m *workspaceModel) bindTerminal(world *module.Content, caretVisible bool) 
 			if x, y, _, h, ok := scene.TextCaretRect2D(text, text.Value, v.caret); ok {
 				color, ink := text.Color, graphics.Black
 				if m.workbenchTheme != nil {
-					color = pencodeSyntaxColor(m.syntaxTheme.Color("editorCursor.foreground"))
-					ink = pencodeSyntaxColor(m.syntaxTheme.Color("editor.background"))
+					color = pencodeSyntaxColor(themeForeground(m.syntaxTheme, m.syntaxTheme.Colors.EditorCursorForeground))
+					ink = pencodeSyntaxColor(m.syntaxTheme.EditorBackground())
 				}
 				span.Color = ink
 				caretTransform := scene.UITransformFromXY(transform.Translation.X.Value+x, transform.Translation.Y.Value+y)

@@ -16,7 +16,7 @@ import (
 
 	"github.com/onix-engine/onix/module"
 	htmlui "github.com/onix-engine/onix/ui/html"
-	"github.com/pencode-labs/pencode/internal/updater"
+	"github.com/pencode-labs/pencode/internal/updater/download"
 )
 
 func TestUpdateDownloadReportsBeforeCompletion(t *testing.T) {
@@ -43,7 +43,7 @@ func TestUpdateDownloadReportsBeforeCompletion(t *testing.T) {
 			}))
 			defer server.Close()
 			root := t.TempDir()
-			u := &pencodeUpdates{root: root, executable: filepath.Join(root, "pencode"), release: updater.Release{
+			u := &pencodeUpdates{root: root, executable: filepath.Join(root, "pencode"), release: download.Release{
 				Name: name, URL: server.URL + "/package", Checksums: server.URL + "/checksums",
 			}}
 			wakes := make(chan struct{}, 1)
@@ -126,7 +126,7 @@ func TestUpdateResultsAndRetry(t *testing.T) {
 		t.Fatalf("%+v", u)
 	}
 	u.results = make(chan pencodeUpdateResult, 1)
-	u.results <- pencodeUpdateResult{release: updater.Release{Tag: "v1.1.0", URL: "download"}}
+	u.results <- pencodeUpdateResult{release: download.Release{Tag: "v1.1.0", URL: "download"}}
 	if !m.pollUpdates() || u.release.Tag != "v1.1.0" || u.stage != "" {
 		t.Fatalf("%+v", u)
 	}
@@ -211,7 +211,7 @@ func TestUpdateSettingsControls(t *testing.T) {
 	assertAction("检查更新", false)
 	complete(pencodeUpdateResult{})
 	assertAction("检查更新", false)
-	complete(pencodeUpdateResult{release: updater.Release{Tag: "v1.1.0", URL: "download"}})
+	complete(pencodeUpdateResult{release: download.Release{Tag: "v1.1.0", URL: "download"}})
 	assertAction("下载更新", false)
 	u.busy = true
 	assertAction("正在下载…", true)
@@ -252,7 +252,7 @@ func TestUpdateSettingsControls(t *testing.T) {
 	m.clearCloseRequest()
 	assertAction("立即安装", false)
 	u.stage, u.root = "", ""
-	u.release = updater.Release{}
+	u.release = download.Release{}
 	assertAction("检查更新", false)
 	editorContextClick(t, app, m, state, "update-action")
 	if u.busy || u.results != nil {

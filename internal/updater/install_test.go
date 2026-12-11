@@ -8,7 +8,7 @@ import (
 func TestNativeInstallerCommands(t *testing.T) {
 	for _, platform := range []string{"windows", "darwin", "linux"} {
 		t.Run(platform, func(t *testing.T) {
-			installer, root := "/tmp/installer with spaces"+installerExtension(platform), "/custom/install directory"
+			installer, root := "/tmp/installer with spaces"+InstallerExtension(platform), "/custom/install directory"
 			command, err := installerCommand(platform, installer, root)
 			if err != nil {
 				t.Fatal(err)

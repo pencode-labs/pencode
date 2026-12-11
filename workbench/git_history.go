@@ -152,6 +152,11 @@ func (g *gitFileHistory) accept(q *gitHistoryQuery, result *gitHistoryResult) {
 	}
 }
 
+func (h *localHistory) isGitCommitToggle(id string) bool {
+	ref, ok := strings.CutPrefix(id, gitHistoryOpenPrefix)
+	return ok && h.git != nil && (h.directory || h.scope == "") && !strings.Contains(ref, ":")
+}
+
 func (m *workspaceModel) openGitHistory(id string) {
 	s := m.sourceState()
 	h := &s.history
@@ -160,6 +165,15 @@ func (m *workspaceModel) openGitHistory(id string) {
 		return
 	}
 	hash, encoded, isFile := strings.Cut(strings.TrimPrefix(id, gitHistoryOpenPrefix), ":")
+	if id == g.selected && (h.directory || h.scope == "") {
+		g.selected, g.files = "", nil
+		if j := h.loading; j != nil && j.gitHistory.commit == hash {
+			j.cancel()
+			h.loading = nil
+		}
+		h.revision++
+		return
+	}
 	if isFile {
 		if id[:len(gitHistoryOpenPrefix)+len(hash)] != g.selected {
 			return

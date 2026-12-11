@@ -14,6 +14,7 @@ import (
 	"github.com/onix-engine/onix/editor"
 	"github.com/pencode-labs/pencode/internal/ripgrep/download"
 	"github.com/pencode-labs/pencode/internal/systemproxy"
+	"github.com/pencode-labs/pencode/internal/updater"
 	buildversion "github.com/pencode-labs/pencode/internal/version"
 )
 
@@ -80,7 +81,7 @@ func release(output, version string) error {
 	if err := buildUpdateHelper(filepath.Join(stage, "Pencode"), project); err != nil {
 		return err
 	}
-	name := fmt.Sprintf("pencode-%s-%s-%s%s", version, runtime.GOOS, runtime.GOARCH, installerExtension(runtime.GOOS))
+	name := fmt.Sprintf("pencode-%s-%s-%s%s", version, runtime.GOOS, runtime.GOARCH, updater.InstallerExtension(runtime.GOOS))
 	destination := filepath.Join(output, name)
 	built := filepath.Join(stage, name)
 	if err := buildInstaller(stage, built, project, version); err != nil {

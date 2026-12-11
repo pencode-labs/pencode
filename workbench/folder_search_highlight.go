@@ -8,24 +8,22 @@ import (
 	"github.com/pencode-labs/pencode/protocol"
 )
 
-const folderSearchPageSize = 12
-
 type folderPreviewSource struct{ path, text string }
 type folderPreviewJob struct {
-	theme        *syntax.Theme
-	definitions  *syntax.Definitions
-	rows         [folderSearchPageSize]folderPreviewSource
-	revision     uint64
-	first, count int
+	theme              *syntax.Theme
+	definitions        *syntax.Definitions
+	rows               [folderSearchWindowSize]folderPreviewSource
+	revision           uint64
+	page, first, count int
 }
 type folderPreviewResult struct {
-	rows [folderSearchPageSize][]syntax.Token
+	rows [folderSearchWindowSize][]syntax.Token
 	job  folderPreviewJob
 }
 type folderSearchHighlight struct {
 	worker  *latestWorker[folderPreviewJob, folderPreviewResult]
 	cancel  context.CancelFunc
-	rows    [folderSearchPageSize][]syntax.Token
+	rows    [folderSearchWindowSize][]syntax.Token
 	request folderPreviewJob
 	ready   bool
 }
@@ -45,12 +43,15 @@ func (m *workspaceModel) highlightFolderSearch() {
 		return
 	}
 	m.ensureSyntaxTheme()
-	first := s.index / folderSearchPageSize * folderSearchPageSize
-	job := folderPreviewJob{theme: m.syntaxTheme, definitions: m.syntaxDefinitions, revision: s.revision, first: first, count: min(folderSearchPageSize, len(s.rows)-first)}
+	first := s.first
+	job := folderPreviewJob{theme: m.syntaxTheme, definitions: m.syntaxDefinitions, revision: s.revision, page: s.page, first: first, count: min(folderSearchWindowSize, len(s.rows)-first)}
 	for i := range job.count {
 		row := s.rows[first+i]
+		if row.match < 0 {
+			continue
+		}
 		file := &s.result.Files[row.file]
-		job.rows[i] = folderPreviewSource{file.Path, file.Matches[row.match].Preview}
+		job.rows[i] = folderPreviewSource{file.Path, s.fileMatches(row.file)[row.match].Preview}
 	}
 	if job == h.request || !m.backendConnected() {
 		return
@@ -66,7 +67,7 @@ func (m *workspaceModel) highlightFolderSearch() {
 					return false
 				}
 				row := job.rows[i]
-				if document.Update(row.path, row.text) == nil {
+				if row.path != "" && document.Update(row.path, row.text) == nil {
 					result.rows[i] = append(result.rows[i], document.Tokens(job.theme, job.definitions)...)
 				}
 			}
@@ -94,7 +95,7 @@ func (m *workspaceModel) pollFolderSearchHighlight() bool {
 	changed := false
 	h.worker.poll(func(result *folderPreviewResult) {
 		job := &result.job
-		if !s.open || *job != h.request || job.revision != s.revision || job.first != s.index/folderSearchPageSize*folderSearchPageSize || job.theme != m.syntaxTheme || job.definitions != m.syntaxDefinitions {
+		if !s.open || *job != h.request || job.revision != s.revision || job.page != s.page || job.first != s.first || job.theme != m.syntaxTheme || job.definitions != m.syntaxDefinitions {
 			return
 		}
 		h.rows, result.rows = result.rows, h.rows

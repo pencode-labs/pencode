@@ -27,6 +27,7 @@ func BenchmarkSearchTextFiles(b *testing.B) {
 			var request, result protocol.Encoder
 			request.String(".")
 			request.String(test.query)
+			request.String("")
 			request.U32(test.flags)
 			request.U32(0)
 			var s services

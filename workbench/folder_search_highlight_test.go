@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -56,18 +57,17 @@ func TestFolderSearchPreviewThemesPagesAndReuse(t *testing.T) {
 	t.Cleanup(m.closeFolderSearchWorker)
 	s := &m.folderSearch
 	s.open, s.revision = true, 1
-	s.result.Files = []protocol.SearchFile{{Path: "main.go", Matches: make([]protocol.TextMatch, 13)}}
-	for i := range 13 {
-		s.result.Files[0].Matches[i].Preview = "func example() bool { return true }"
-		s.rows = append(s.rows, folderSearchRow{0, i})
+	for i := range folderSearchPageSize + 1 {
+		s.result.Files = append(s.result.Files, protocol.SearchFile{Path: strconv.Itoa(i) + ".go", Matches: []protocol.TextMatch{{Preview: "func example() bool { return true }"}}})
 	}
+	s.rebuildPage(folderSearchRow{})
 	previous := ""
 	for _, id := range []string{"monokai", "dark-plus", "light-plus"} {
 		m.syntaxTheme, _ = syntax.BuiltinTheme(id)
 		settleFolderPreview(t, &m)
 		var b sourceVNodeView
 		b.reset()
-		renderFolderSearchPreview(&b, s.result.Files[0].Matches[0], s.preview.tokens(0))
+		renderFolderSearchPreview(&b, s.result.Files[0].Matches[0], s.preview.tokens(1))
 		style := hoverTokenStyle(b.nodes(), "func")
 		if style == "" || style == previous {
 			t.Fatalf("%s did not recolor code: %q", id, style)
@@ -77,14 +77,14 @@ func TestFolderSearchPreviewThemesPagesAndReuse(t *testing.T) {
 	if n := testing.AllocsPerRun(100, m.highlightFolderSearch); n != 0 {
 		t.Fatalf("cached preview allocated %g times", n)
 	}
-	m.advanceFolderSearch(folderSearchPageSize)
+	m.changeFolderSearchPage(1)
 	settleFolderPreview(t, &m)
-	if s.preview.request.first != 12 || s.preview.request.count != 1 || len(s.preview.rows[1]) != 0 {
+	if s.preview.request.page != 1 || s.preview.request.count != 2 || len(s.preview.rows[2]) != 0 {
 		t.Fatal("last page retained earlier rows")
 	}
-	m.advanceFolderSearch(-folderSearchPageSize)
+	m.changeFolderSearchPage(-1)
 	settleFolderPreview(t, &m)
-	if s.preview.request.first != 0 {
+	if s.preview.request.page != 0 {
 		t.Fatal("preview did not follow the current page")
 	}
 }
@@ -105,22 +105,41 @@ func TestFolderSearchResultSpacingAndKeyboardReveal(t *testing.T) {
 	app, m, _, _ := languageInteractionFixture(t)
 	s := &m.folderSearch
 	s.open, s.project, s.dirty = true, m.activeProjectState(), true
-	s.result.Files = []protocol.SearchFile{{Path: "main.go", Matches: make([]protocol.TextMatch, folderSearchPageSize)}}
-	for i := range folderSearchPageSize {
-		s.result.Files[0].Matches[i] = protocol.TextMatch{Start: 4, End: 10, Preview: `var target = "value"`}
-		s.rows = append(s.rows, folderSearchRow{0, i})
+	s.result.Files = []protocol.SearchFile{
+		{Path: "src/main.go", Matches: make([]protocol.TextMatch, folderSearchPageSize-2)},
+		{Path: "tests/main.go", Matches: make([]protocol.TextMatch, 2)},
 	}
+	for _, file := range s.result.Files {
+		for j := range file.Matches {
+			file.Matches[j] = protocol.TextMatch{Line: 525 + j, Column: 5, Start: 4, End: 10, Preview: `var target = "value"`}
+		}
+	}
+	s.rebuildPage(folderSearchRow{})
 	markPencodeRootDirtyByModel(m.fontResources, m)
 	languageInteractionStep(t, app)
-	first := editorContextBounds(t, m, "folder-search-result-0")
-	second := editorContextBounds(t, m, "folder-search-result-1")
-	if first.Height < 46 || first.Height > 50 || second.Y-first.Y-first.Height < 1 {
-		t.Fatalf("result rows are compressed: first=%+v second=%+v", first, second)
+	if len(s.nodes) != len(s.result.Files) {
+		t.Fatalf("got %d file groups, want %d", len(s.nodes), len(s.result.Files))
+	}
+	for i, group := range s.nodes {
+		file := s.result.Files[i]
+		if len(group.Children) != 1+len(file.Matches) || hoverNodeText(group.Children[:1]) != file.Path {
+			t.Fatalf("expected one heading for %s and %d matches", file.Path, len(file.Matches))
+		}
+		for j, row := range group.Children[1:] {
+			if got := hoverNodeText(row.Children); got != strconv.Itoa(525+j)+":5"+file.Matches[j].Preview {
+				t.Fatalf("incorrect location or preview for %s: %q", file.Path, got)
+			}
+		}
+	}
+	first := editorContextBounds(t, m, "folder-search-result-1")
+	second := editorContextBounds(t, m, "folder-search-result-2")
+	if first.Height < 26 || first.Height > 32 || second.Y-first.Y != folderSearchRowHeight {
+		t.Fatalf("incorrect single-line match spacing: first=%+v second=%+v", first, second)
 	}
 	// Check the emitted paint, not just the matching span's CSS class.
 	computed := pencodeComputedTheme(t, *m.workbenchTheme, `<div class="pencode-folder-result active"><span class="pencode-folder-match" data-ref="match">target</span></div>`)
 	want := pencodeSyntaxColor(syntax.Color(computed["match"].BackgroundColor.Color))
-	rowControl, _ := m.fontResources.HTMLControl(m.surface, "folder-search-result-0")
+	rowControl, _ := m.fontResources.HTMLControl(m.surface, "folder-search-result-1")
 	highlight := false
 	for _, access := range app.World.Query2[scene.Sprite2D, scene.Parent]().All {
 		paint, parent := access.A.Ref(), access.B.Ref()
@@ -131,14 +150,14 @@ func TestFolderSearchResultSpacingAndKeyboardReveal(t *testing.T) {
 	if !highlight {
 		t.Fatal("matched text has no visible background layer")
 	}
-	icon := s.nodes[0].Children[0].Children[0]
+	icon := s.nodes[0].Children[0].Children[1]
 	if icon.Tag != "img" {
 		t.Fatal("result has no file icon")
 	}
 	m.fileIcons = &pencodeFileIcons{suffixes: map[string]string{".go": "icons/folder.svg"}}
 	markPencodeRootDirtyByModel(m.fontResources, m)
 	languageInteractionStep(t, app)
-	icon = s.nodes[0].Children[0].Children[0]
+	icon = s.nodes[0].Children[0].Children[1]
 	iconSource := ""
 	for _, attr := range icon.Attributes {
 		if attr.Name == "src" {
@@ -157,14 +176,14 @@ func TestFolderSearchResultSpacingAndKeyboardReveal(t *testing.T) {
 	if scroll.ScrollbarSize != 10 || scroll.ContentSize[1] <= scroll.ViewportSize[1] {
 		t.Fatal("results should scroll without shrinking rows")
 	}
-	for range 11 {
+	for range 12 {
 		m.advanceFolderSearch(1)
 	}
 	markPencodeRootDirtyByModel(m.fontResources, m)
 	for range 3 {
 		languageInteractionStep(t, app)
 	}
-	last := editorContextBounds(t, m, "folder-search-result-11")
+	last := editorContextBounds(t, m, "folder-search-result-13")
 	viewport := editorContextBounds(t, m, "folder-search-results")
 	if scroll.Position[1] >= 0 || last.Y+scroll.Position[1] < viewport.Y-1 || last.Y+last.Height+scroll.Position[1] > viewport.Y+viewport.Height+1 {
 		t.Fatalf("keyboard selection is outside the viewport: row=%+v viewport=%+v scroll=%g", last, viewport, scroll.Position[1])

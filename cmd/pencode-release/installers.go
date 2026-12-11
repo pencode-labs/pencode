@@ -11,17 +11,6 @@ import (
 	"github.com/pencode-labs/pencode/internal/updater"
 )
 
-func installerExtension(platform string) string {
-	switch platform {
-	case "windows":
-		return ".exe"
-	case "darwin":
-		return ".pkg"
-	default:
-		return ".deb"
-	}
-}
-
 func runPackaging(name string, args ...string) error {
 	command := exec.Command(name, args...)
 	command.Stdout, command.Stderr = os.Stdout, os.Stderr
@@ -97,7 +86,7 @@ func buildInstaller(stage, destination, project, version string) error {
 			return err
 		}
 		return runPackaging("productbuild", "--identifier", "dev.pencode.desktop", "--version", packageVersion,
-			"--component", bundle, "/Applications", destination)
+			"--component-compression", "auto", "--component", bundle, "/Applications", destination)
 	case "linux":
 		root := filepath.Join(stage, "deb")
 		for _, dir := range []string{"DEBIAN", "opt", "usr/bin", "usr/share/applications", "usr/share/icons/hicolor/scalable/apps"} {
@@ -130,7 +119,7 @@ func buildInstaller(stage, destination, project, version string) error {
 		if err := os.WriteFile(filepath.Join(root, "usr", "share", "icons", "hicolor", "scalable", "apps", "pencode.svg"), icon, 0o644); err != nil {
 			return err
 		}
-		return runPackaging("dpkg-deb", "--root-owner-group", "--build", root, destination)
+		return runPackaging("dpkg-deb", "--root-owner-group", "-Zxz", "-z8", "--build", root, destination)
 	}
 	return fmt.Errorf("unsupported installer platform %s", runtime.GOOS)
 }

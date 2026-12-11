@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
-	"path"
 	"runtime"
 	"strconv"
 	"strings"
@@ -13,7 +12,6 @@ import (
 
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/module"
-	"github.com/onix-engine/onix/scene"
 	engineui "github.com/onix-engine/onix/ui"
 	"github.com/onix-engine/onix/ui/html"
 	"github.com/pencode-labs/pencode/client"
@@ -30,6 +28,7 @@ type folderSearchJob struct {
 	backend                *client.Client
 	project                *pencodeProject
 	root, directory, query string
+	filter                 textsearch.FileSuffixFilter
 	snapshots              []folderSnapshot
 	revision               uint64
 	options                textsearch.Options
@@ -42,34 +41,37 @@ type folderSearchResult struct {
 type folderSearchRow struct{ file, match int }
 type folderSearchBinding struct {
 	handler html.ClickHandler
+	ref     string
 	node    html.Node
-	index   int
 }
 type pencodeFolderSearch struct {
-	cancel                                     context.CancelFunc
-	navigate                                   *openFile
-	worker                                     *latestWorker[folderSearchJob, folderSearchResult]
-	icons                                      *pencodeFileIcons
-	theme                                      *pencodeTheme
-	project                                    *pencodeProject
-	directory, query, replacement, message     string
-	pageLabel                                  string
-	nextPath                                   string
-	scope                                      folderSearchScope
-	bindings                                   [folderSearchPageSize]folderSearchBinding
-	rows                                       []folderSearchRow
-	nodes                                      []html.VNode
-	view                                       sourceVNodeView
-	result                                     protocol.SearchResult
-	preview                                    folderSearchHighlight
-	navigateStart, navigateEnd                 int
-	revision                                   uint64
-	index                                      int
-	nextOffset                                 int
-	options                                    textsearch.Options
-	open, replace, needsFocus, busy, replacing bool
-	dirty                                      bool
-	revealResult                               bool
+	cancel                                         context.CancelFunc
+	navigate                                       *openFile
+	worker                                         *latestWorker[folderSearchJob, folderSearchResult]
+	icons                                          *pencodeFileIcons
+	theme                                          *pencodeTheme
+	project                                        *pencodeProject
+	directory, query, replacement, message, detail string
+	foldExceptions                                 map[int]bool
+	details                                        folderPageDetails
+	pageLabel                                      string
+	nextPath                                       string
+	filter                                         textsearch.FileSuffixFilter
+	scope                                          folderSearchScope
+	bindings                                       [folderSearchWindowSize]folderSearchBinding
+	rows                                           []folderSearchRow
+	nodes                                          []html.VNode
+	view                                           sourceVNodeView
+	result                                         protocol.SearchResult
+	preview                                        folderSearchHighlight
+	navigateStart, navigateEnd                     int
+	revision                                       uint64
+	index, page, first, count                      int
+	nextOffset                                     int
+	options                                        textsearch.Options
+	open, replace, needsFocus, busy, replacing     bool
+	dirty                                          bool
+	revealResult, collapsedByDefault               bool
 }
 
 func (m *workspaceModel) openFolderSearch(project *pencodeProject, directory string, replace bool) {
@@ -105,14 +107,16 @@ func (m *workspaceModel) closeFolderSearch(world *module.Content) {
 		s.cancel = nil
 	}
 	s.revision++
+	s.details.reset()
 	s.busy = false
 	if world != nil && m.activeFile() != nil {
 		world.Focus(m.editor.control)
 	}
 }
 
-func folderContains(directory, name string) bool {
-	return directory == "" || directory == "." || strings.HasPrefix(name, directory+"/")
+func (j *folderSearchJob) includesBuffer(name string, file *openFile) bool {
+	rest, inside := strings.CutPrefix(name, j.directory)
+	return (j.directory == "" || inside && strings.HasPrefix(rest, "/")) && j.filter.Matches(name) && file.text()
 }
 
 func (m *workspaceModel) startFolderSearch() {
@@ -128,6 +132,10 @@ func (s *pencodeFolderSearch) start(m *workspaceModel) {
 		s.cancel = nil
 	}
 	s.revision++
+	s.details.reset()
+	clear(s.foldExceptions)
+	s.collapsedByDefault = false
+	s.page, s.first, s.count, s.detail = 0, 0, 0, ""
 	s.busy, s.index, s.message = false, 0, ""
 	s.result = protocol.SearchResult{}
 	s.rows, s.dirty = s.rows[:0], true
@@ -154,15 +162,15 @@ func (s *pencodeFolderSearch) start(m *workspaceModel) {
 			for i, snapshot := range job.snapshots {
 				documents[i] = protocol.SearchDocument{Path: snapshot.path, Content: snapshot.content}
 			}
-			r.result, r.err = job.backend.SearchText(job.ctx, job.root, job.directory, job.query, job.options, documents)
+			r.result, r.err = job.backend.SearchText(job.ctx, job.root, job.directory, job.query, job.filter.String(), job.options, documents)
 			return job.ctx.Err() != context.Canceled
 		}, func(r *folderSearchResult) { *r = folderSearchResult{} }, nil, m.backgroundWake())
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	s.cancel = cancel
-	job := folderSearchJob{ctx: ctx, backend: m.backend, project: s.project, root: s.project.Path, directory: s.directory, query: s.query, options: s.options, revision: s.revision}
+	job := folderSearchJob{ctx: ctx, backend: m.backend, project: s.project, root: s.project.Path, directory: s.directory, query: s.query, filter: s.filter, options: s.options, revision: s.revision}
 	for name, f := range s.project.Files {
-		if isTextFile(name) && folderContains(s.directory, name) {
+		if job.includesBuffer(name, f) {
 			job.snapshots = append(job.snapshots, folderSnapshot{f, name, f.content()})
 		}
 	}
@@ -175,8 +183,8 @@ func (m *workspaceModel) folderSnapshotsCurrent(job folderSearchJob) bool {
 		return false
 	}
 	count := 0
-	for name := range job.project.Files {
-		if isTextFile(name) && folderContains(job.directory, name) {
+	for name, file := range job.project.Files {
+		if job.includesBuffer(name, file) {
 			count++
 		}
 	}
@@ -211,7 +219,7 @@ func (m *workspaceModel) pollFolderSearch() bool {
 	if s.worker == nil {
 		return highlightChanged
 	}
-	changed, retry := highlightChanged, false
+	changed, retry := m.pollFolderPageDetails() || highlightChanged, false
 	s.worker.poll(func(r *folderSearchResult) {
 		if r.job.revision != s.revision {
 			return
@@ -227,35 +235,36 @@ func (m *workspaceModel) pollFolderSearch() bool {
 			s.cancel = nil
 		}
 		s.result = r.result
-		s.rows = s.rows[:0]
+		selected := folderSearchRow{}
 		for i, file := range s.result.Files {
-			for j := range file.Matches {
-				s.rows = append(s.rows, folderSearchRow{i, j})
-			}
-		}
-		count := 0
-		for _, file := range s.result.Files {
-			count += file.Count
-		}
-		s.message = fmt.Sprintf("%d 个结果，%d 个文件", count, len(s.result.Files))
-		if s.nextPath != "" {
-			for i, row := range s.rows {
-				file := s.result.Files[row.file]
-				if file.Path > s.nextPath || file.Path == s.nextPath && file.Matches[row.match].Start >= s.nextOffset {
-					s.index = i
-					break
+			s.count += file.Count
+			if s.nextPath != "" && file.Path >= s.nextPath {
+				for j, match := range file.Matches {
+					if file.Path > s.nextPath || match.Start >= s.nextOffset {
+						selected = folderSearchRow{i, j}
+						s.nextPath = ""
+						break
+					}
 				}
 			}
-			s.nextPath = ""
 		}
+		s.nextPath = ""
+		s.page = selected.file / folderSearchPageSize
+		s.rebuildPage(selected)
+		s.message = fmt.Sprintf(m.tr("%d 处匹配 · %d 个文件"), s.count, len(s.result.Files))
 		if s.result.Truncated {
-			s.message += "（显示前 2000 处，全部替换包含未展示的结果）"
+			s.detail = fmt.Sprintf(m.tr("每个文件最多预览 %d 处，全部替换覆盖所有匹配。"), protocol.TextSearchLimit)
 		}
 		if s.result.Skipped > 0 {
-			s.message += fmt.Sprintf("；跳过 %d 个无法读取、过大或非文本文件", s.result.Skipped)
+			if s.detail != "" {
+				s.detail += " "
+			}
+			s.detail += fmt.Sprintf(m.tr("已跳过 %d 个无法读取、过大或非文本文件。"), s.result.Skipped)
 		}
 		if r.err != nil {
 			s.message = r.err.Error()
+		} else {
+			m.loadFolderSearchPage()
 		}
 		s.dirty, s.revealResult = true, true
 	})
@@ -271,6 +280,7 @@ func (m *workspaceModel) closeFolderSearchWorker() {
 
 func (s *pencodeFolderSearch) closeWorker() {
 	s.preview.close()
+	s.details.reset()
 	if s.cancel != nil {
 		s.cancel()
 	}
@@ -297,8 +307,9 @@ func (m *workspaceModel) renderFolderSearch(view *html.View) {
 		view.Event(ref, html.EventBlur)
 	}
 	view.Event("folder-search-query", html.EventInput)
+	view.Event("folder-search-suffixes", html.EventInput)
 	view.Event("folder-search-replacement", html.EventInput)
-	for _, ref := range [...]string{"folder-search-toggle", "folder-search-close", "folder-search-run", "folder-search-one", "folder-search-all", "folder-search-previous", "folder-search-next", "folder-search-preserve"} {
+	for _, ref := range [...]string{"folder-search-toggle", "folder-search-close", "folder-search-run", "folder-search-one", "folder-search-all", "folder-search-previous", "folder-search-next", "folder-search-fold-all", "folder-search-preserve"} {
 		view.Event(ref, html.EventClick)
 	}
 	for _, ref := range pencodeFolderOptionRefs {
@@ -311,10 +322,22 @@ func (m *workspaceModel) renderFolderSearchBindings(view *html.View) {
 	s := &m.folderSearch
 	s.scope.render(view)
 	view.Text("folder-search-status", s.message)
+	view.Attr("folder-search-status", "title", s.detail)
 	setPanelVisible(view, "folder-search-toolbar", s.query != "" || s.scope.edited || len(s.rows) > 0)
 	setPanelVisible(view, "folder-search-results", len(s.rows) > 0)
-	setPanelVisible(view, "folder-search-pagination", len(s.rows) > folderSearchPageSize)
+	setPanelVisible(view, "folder-search-fold-all", len(s.rows) > 0)
+	if len(s.rows) > 0 {
+		label, icon := m.tr("全部收起"), "icons/list-collapse.svg"
+		if s.allFilesCollapsed() {
+			label, icon = m.tr("全部展开"), "icons/list-expand.svg"
+		}
+		view.Attr("folder-search-fold-all", "aria-label", label)
+		view.Attr("folder-search-fold-all", "title", label)
+		view.Attr("folder-search-fold-all-icon", "src", m.themedIcon(icon, "icon.foreground"))
+	}
+	setPanelVisible(view, "folder-search-pagination", len(s.result.Files) > folderSearchPageSize)
 	view.Attr("folder-search-query", "value", s.query)
+	view.Attr("folder-search-suffixes", "value", s.filter.String())
 	view.Attr("folder-search-replacement", "value", s.replacement)
 	renderReplaceToggle(view, "folder-search-toggle", s.replace)
 	renderFindToggle(view, "folder-search-preserve", s.options.PreserveCase)
@@ -325,14 +348,14 @@ func (m *workspaceModel) renderFolderSearchBindings(view *html.View) {
 	}
 	renderSearchOptions(view, pencodeFolderOptionRefs, s.options)
 	for _, ref := range [...]string{"folder-search-one", "folder-search-all"} {
-		enabled := !s.busy && !s.replacing && len(s.rows) > 0
+		enabled := !s.busy && !s.replacing && len(s.rows) > 0 && (ref == "folder-search-all" || s.rows[s.index].match >= 0)
 		if enabled {
 			view.RemoveAttr(ref, "disabled")
 		} else {
 			view.Attr(ref, "disabled", "")
 		}
 	}
-	for _, ref := range [...]string{folderSearchScopeRef, "folder-search-query", "folder-search-replacement", "folder-search-case", "folder-search-word", "folder-search-regex", "folder-search-run", "folder-search-preserve"} {
+	for _, ref := range [...]string{folderSearchScopeRef, "folder-search-fold-all", "folder-search-suffixes", "folder-search-query", "folder-search-replacement", "folder-search-case", "folder-search-word", "folder-search-regex", "folder-search-run", "folder-search-preserve"} {
 		if s.replacing {
 			view.Attr(ref, "disabled", "")
 		} else {
@@ -344,39 +367,7 @@ func (m *workspaceModel) renderFolderSearchBindings(view *html.View) {
 		s.icons, s.theme, s.dirty = m.fileIcons, m.workbenchTheme, true
 	}
 	if s.dirty {
-		b := &s.view
-		b.reset()
-		// Bound retained DOM work independently of the result budget.
-		first := s.index / folderSearchPageSize * folderSearchPageSize
-		pages := (len(s.rows) + folderSearchPageSize - 1) / folderSearchPageSize
-		if pages > 1 {
-			s.pageLabel = fmt.Sprintf("%d / %d", 1+s.index/folderSearchPageSize, pages)
-		}
-		for i := first; i < min(first+folderSearchPageSize, len(s.rows)); i++ {
-			row := s.rows[i]
-			file := s.result.Files[row.file]
-			match := file.Matches[row.match]
-			id := "folder-search-result-" + strconv.Itoa(i)
-			class := "pencode-folder-result"
-			if i == s.index {
-				class += " active"
-			}
-			b.open("button", id, "id", id, "type", "button", "class", class, "role", "option", "aria-selected", boolAttribute(i == s.index))
-			b.open("span", id+"-location", "class", "pencode-folder-location")
-			source := m.fileIcons.source(path.Base(file.Path), false)
-			if source == "" {
-				source = "icons/file-text.svg"
-			}
-			b.text("img", id+"-icon", "", "src", m.themedIcon(source, "icon.foreground"), "class", "pencode-folder-file-icon", "alt", "", "aria-hidden", "true")
-			b.text("span", id+"-path", file.Path, "class", "pencode-folder-path")
-			b.text("span", id+"-position", fmt.Sprintf("%d:%d", match.Line, match.Column), "class", "pencode-folder-position")
-			b.close()
-			b.open("span", id+"-preview", "class", "pencode-folder-preview")
-			renderFolderSearchPreview(b, match, s.preview.tokens(i-first))
-			b.close()
-			b.close()
-		}
-		s.nodes, s.dirty = b.nodes(), false
+		m.renderFolderSearchPage()
 	}
 	view.Keyed("folder-search-results", s.nodes)
 	view.Text("folder-search-page", s.pageLabel)
@@ -394,14 +385,18 @@ func (m *workspaceModel) bindFolderSearchResults(world *module.Content) {
 	for i, ref := range s.view.clicks {
 		binding := &s.bindings[i]
 		node, ok := world.HTMLNode(m.surface, ref)
-		if !ok || binding.node == node {
+		if !ok || binding.node == node && binding.ref == ref {
 			continue
 		}
-		binding.index, _ = strconv.Atoi(strings.TrimPrefix(ref, "folder-search-result-"))
+		binding.ref = ref
 		if binding.handler == nil {
 			binding.handler = func(*html.PointerEvent) {
-				m.openFolderSearchMatch(world, binding.index)
-				markPencodeRootDirtyByModel(world, m)
+				m.handleFolderSearchEvent(world, binding.ref, "", html.EventClick)
+				if s.open {
+					m.refreshRegion(world, pencodeRefreshFolderSearch)
+				} else {
+					markPencodeRootDirtyByModel(world, m)
+				}
 			}
 		}
 		binding.node = node
@@ -417,8 +412,8 @@ func (m *workspaceModel) bindFolderSearchResults(world *module.Content) {
 
 func (m *workspaceModel) focusFolderSearch(world *module.Content) {
 	s := &m.folderSearch
+	m.syncFolderSearchScroll(world)
 	m.bindFolderSearchResults(world)
-	m.revealFolderSearchResult(world)
 	if s.navigate != nil && !s.open && m.editor.file == s.navigate && m.activeFile() == s.navigate && world.Focus(m.editor.control) {
 		if field := world.Mut[engineui.TextField](m.editor.control); field != nil {
 			field.Anchor, field.Caret = s.navigateStart, s.navigateEnd
@@ -430,7 +425,7 @@ func (m *workspaceModel) focusFolderSearch(world *module.Content) {
 	if !s.open || !s.needsFocus {
 		return
 	}
-	for _, ref := range [...]string{"folder-search-query", "folder-search-replacement"} {
+	for _, ref := range [...]string{"folder-search-query", "folder-search-replacement", "folder-search-suffixes"} {
 		if entity, ok := world.HTMLControl(m.surface, ref); ok && !world.Has[engineui.TextFieldKeyHandler](entity) {
 			_ = world.Insert(entity, engineui.TextFieldKeyHandler{Handle: func(state *input.State) bool {
 				return s.open && !state.Composing() && (m.uiKey(state, input.KeyUp) || m.uiKey(state, input.KeyDown) || m.uiKey(state, input.KeyEnter) || m.uiKey(state, input.KeyEscape) || m.uiKey(state, input.KeyPageUp) || m.uiKey(state, input.KeyPageDown))
@@ -454,60 +449,27 @@ func (m *workspaceModel) focusFolderSearch(world *module.Content) {
 	}
 }
 
-func (m *workspaceModel) revealFolderSearchResult(world *module.Content) {
-	s := &m.folderSearch
-	if !s.open || !s.revealResult || len(s.rows) == 0 {
-		return
-	}
-	list, ok := world.HTMLNode(m.surface, "folder-search-results")
-	if !ok {
-		return
-	}
-	item, ok := world.HTMLNode(m.surface, "folder-search-result-"+strconv.Itoa(s.index))
-	if !ok {
-		return
-	}
-	area, ok := list.ScrollContainer()
-	if !ok {
-		return
-	}
-	if scroll := world.Mut[scene.UIScroll](area); scroll != nil {
-		bounds, _ := list.Bounds()
-		row, _ := item.Bounds()
-		top, bottom := row.Y-bounds.Y, row.Y+row.Height-bounds.Y
-		position := scroll.Position[1]
-		if top+position < 0 {
-			position = -top
-		} else if bottom+position > bounds.Height {
-			position = bounds.Height - bottom
-		}
-		scroll.Position[1] = min(0, max(-max(0, scroll.ContentSize[1]-scroll.ViewportSize[1]), position))
-		scroll.Momentum[1] = 0
-		s.revealResult = false
-	}
-}
-
-func (m *workspaceModel) advanceFolderSearch(step int) {
-	s := &m.folderSearch
-	if len(s.rows) > 0 {
-		if step == folderSearchPageSize || step == -folderSearchPageSize {
-			pages := (len(s.rows) + folderSearchPageSize - 1) / folderSearchPageSize
-			s.index = (s.index/folderSearchPageSize + step/folderSearchPageSize + pages) % pages * folderSearchPageSize
-		} else {
-			s.index = (s.index + step%len(s.rows) + len(s.rows)) % len(s.rows)
-		}
-		s.dirty, s.revealResult = true, true
-	}
-}
-
-func (m *workspaceModel) openFolderSearchMatch(world *module.Content, index int) {
+func (m *workspaceModel) activateFolderSearchRow(world *module.Content, index int) {
 	s := &m.folderSearch
 	if index < 0 || index >= len(s.rows) || s.busy || s.replacing {
 		return
 	}
 	row := s.rows[index]
+	if row.match < 0 {
+		if s.foldExceptions[row.file] {
+			delete(s.foldExceptions, row.file)
+		} else {
+			if s.foldExceptions == nil {
+				s.foldExceptions = make(map[int]bool)
+			}
+			s.foldExceptions[row.file] = true
+		}
+		s.rebuildPage(row)
+		s.revealResult = true
+		return
+	}
 	file := s.result.Files[row.file]
-	match := file.Matches[row.match]
+	match := s.fileMatches(row.file)[row.match]
 	navigation := &fileNavigation{searchMatch: &match, digest: file.Digest}
 	project := s.project
 	m.closeFolderSearch(world)
@@ -554,6 +516,10 @@ func (m *workspaceModel) handleFolderSearchEvent(world *module.Content, ref, val
 	case "folder-search-query":
 		s.query = value
 		m.startFolderSearch()
+	case "folder-search-suffixes":
+		s.filter = textsearch.ParseFileSuffixFilter(value)
+		s.nextPath = ""
+		m.startFolderSearch()
 	case "folder-search-replacement":
 		s.replacement = value
 	case "folder-search-preserve":
@@ -575,14 +541,21 @@ func (m *workspaceModel) handleFolderSearchEvent(world *module.Content, ref, val
 		m.replaceFolderSearch(false)
 	case "folder-search-all":
 		m.replaceFolderSearch(true)
+	case "folder-search-fold-all":
+		if len(s.rows) > 0 {
+			s.collapsedByDefault = !s.allFilesCollapsed()
+			clear(s.foldExceptions)
+			s.rebuildPage(s.rows[s.index])
+			s.revealResult = true
+		}
 	case "folder-search-previous":
-		m.advanceFolderSearch(-folderSearchPageSize)
+		m.changeFolderSearchPage(-1)
 	case "folder-search-next":
-		m.advanceFolderSearch(folderSearchPageSize)
+		m.changeFolderSearchPage(1)
 	default:
 		if suffix, ok := strings.CutPrefix(ref, "folder-search-result-"); ok {
 			if index, err := strconv.Atoi(suffix); err == nil {
-				m.openFolderSearchMatch(world, index)
+				m.activateFolderSearchRow(world, index)
 			}
 		}
 	}
@@ -604,6 +577,11 @@ func (m *workspaceModel) folderSearchKeys(world *module.Content, state *input.St
 	if m.folderSearch.replacing {
 		return false
 	}
+	if world != nil && m.uiKey(state, input.KeyEnter) {
+		if button, ok := world.HTMLControl(m.surface, "folder-search-fold-all"); ok && world.FocusedControl() == button {
+			return false // The focused button handles Enter through its native click event.
+		}
+	}
 	if option := m.searchOptionKey(state); option >= 0 {
 		toggleSearchOption(&m.folderSearch.options, option)
 		if option != 3 {
@@ -617,16 +595,16 @@ func (m *workspaceModel) folderSearchKeys(world *module.Content, state *input.St
 	case m.uiKey(state, input.KeyUp):
 		m.advanceFolderSearch(-1)
 	case m.uiKey(state, input.KeyPageDown):
-		m.advanceFolderSearch(folderSearchPageSize)
+		m.changeFolderSearchPage(1)
 	case m.uiKey(state, input.KeyPageUp):
-		m.advanceFolderSearch(-folderSearchPageSize)
+		m.changeFolderSearchPage(-1)
 	case s.scope.edited && m.uiKey(state, input.KeyEnter):
 		m.applyFolderSearchScope(s.scope.value)
 	case m.uiKey(state, input.KeyEnter), m.commandMatches("search-replace-all", state, runtime.GOOS):
 		if pencodeControlFocused(world, m.surface, "folder-search-replacement") {
 			m.replaceFolderSearch(m.commandMatches("search-replace-all", state, runtime.GOOS))
 		} else {
-			m.openFolderSearchMatch(world, m.folderSearch.index)
+			m.activateFolderSearchRow(world, m.folderSearch.index)
 		}
 	default:
 		return false
@@ -650,7 +628,7 @@ type folderReplacePlan struct {
 
 func (m *workspaceModel) replaceFolderSearch(all bool) {
 	s := &m.folderSearch
-	if s.busy || s.replacing || len(s.rows) == 0 || !m.projectLive(s.project) {
+	if s.busy || s.replacing || len(s.rows) == 0 || !all && s.rows[s.index].match < 0 || !m.projectLive(s.project) {
 		return
 	}
 	if m.fileIOMutating(s.project) {
@@ -681,7 +659,7 @@ func (m *workspaceModel) replaceFolderSearch(all bool) {
 	} else {
 		row := s.rows[s.index]
 		file := s.result.Files[row.file]
-		match := file.Matches[row.match]
+		match := s.fileMatches(row.file)[row.match]
 		add(file, match.Start, match.End)
 	}
 	if err := m.submitFileIO(&fileIOJob{kind: fileSearchReplace, project: s.project, root: s.project.Path, searchReplace: plan}); err != nil {

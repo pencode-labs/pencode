@@ -69,6 +69,14 @@ func (model *workspaceModel) syncTooltip(world *module.Content, now time.Time) {
 			if node, found := world.HTMLNode(model.surface, button.ID); found {
 				label = tooltipText(node)
 			}
+		} else if model.folderSearch.open && model.folderSearch.detail != "" {
+			node, ok := world.HTMLNode(model.surface, "folder-search-status")
+			if ok {
+				bounds, _ = node.Bounds()
+				if languageRectContains(bounds, p.X/zoom, p.Y/zoom) {
+					control, label = model.surface, model.folderSearch.detail
+				}
+			}
 		} else if model.editor.git != nil {
 			control, label, bounds = model.gitAnnotationTooltip(world, p.X/zoom, p.Y/zoom)
 		}

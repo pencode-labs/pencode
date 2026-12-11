@@ -101,7 +101,7 @@ jobs:
           fi
           go generate -mod=readonly ./internal/ripgrep
           set +e
-          go test -v -mod=readonly -tags=pencode_ripgrep ./cmd/pencode-release ./internal/updater ./internal/desktopopen ./internal/ripgrep/... 2>&1 | tee "$RUNNER_TEMP/packaging-tests.log"
+          go test -v -mod=readonly -tags=pencode_ripgrep ./cmd/pencode-release ./internal/updater/... ./internal/desktopopen ./internal/ripgrep/... 2>&1 | tee "$RUNNER_TEMP/packaging-tests.log"
           status=${PIPESTATUS[0]}
           set -e
           if [[ "$status" != 0 ]]; then

@@ -1,6 +1,11 @@
 package protocol
 
-import "github.com/pencode-labs/pencode/textsearch"
+import (
+	"bytes"
+	"unicode/utf8"
+
+	"github.com/pencode-labs/pencode/textsearch"
+)
 
 const TextSearchLimit = 2000
 const TextSearchFileLimit = 2 << 20
@@ -41,4 +46,34 @@ func SearchFlags(options textsearch.Options) uint32 {
 }
 func SearchOptions(flags uint32) textsearch.Options {
 	return textsearch.Options{CaseSensitive: flags&1 != 0, WholeWord: flags&2 != 0, Regex: flags&4 != 0, PreserveCase: flags&8 != 0}
+}
+
+// SetPreviews builds line locations and excerpts for ordered byte ranges.
+func (file *SearchFile) SetPreviews(content []byte, displayed []textsearch.Match) {
+	file.Matches = file.Matches[:0]
+	line, offset, lineStart := 1, 0, 0
+	for _, match := range displayed {
+		for offset < match.Start {
+			if content[offset] == '\n' {
+				line++
+				lineStart = offset + 1
+			}
+			offset++
+		}
+		end := bytes.IndexByte(content[match.Start:], '\n')
+		if end < 0 {
+			end = len(content)
+		} else {
+			end += match.Start
+		}
+		start := max(lineStart, match.Start-80)
+		for start > lineStart && !utf8.RuneStart(content[start]) {
+			start--
+		}
+		end = min(end, start+320)
+		for end < len(content) && !utf8.RuneStart(content[end]) {
+			end--
+		}
+		file.Matches = append(file.Matches, TextMatch{Start: match.Start, End: match.End, Line: line, Column: utf8.RuneCount(content[lineStart:match.Start]) + 1, PreviewStart: start, Preview: string(bytes.TrimSuffix(content[start:end], []byte("\r")))})
+	}
 }

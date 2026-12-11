@@ -21,7 +21,9 @@ import (
 )
 
 func (s *services) searchText(ctx context.Context, root string, d *protocol.Decoder, e *protocol.Encoder) error {
-	directory, query, flags, count := d.String(), d.String(), d.U32(), d.U32()
+	directory, query := d.String(), d.String()
+	filter := textsearch.ParseFileSuffixFilter(d.String())
+	flags, count := d.U32(), d.U32()
 	if directory == "" {
 		directory = "."
 	}
@@ -97,7 +99,8 @@ func (s *services) searchText(ctx context.Context, root string, d *protocol.Deco
 	}
 	args = append(args, "--glob", excludePrefix+".git", "--glob", excludePrefix+"dist", "--glob", excludePrefix+"node_modules", "--iglob", protocol.BinarySearchGlob)
 	literal, sensitive := p.DiskFilter()
-	if literal == "" {
+	// With a suffix filter, check names before reading any file contents.
+	if literal == "" || !filter.Empty() {
 		args = append(args, "--files")
 	} else {
 		args = append(args, "--files-with-matches", "--multiline")
@@ -109,7 +112,11 @@ func (s *services) searchText(ctx context.Context, root string, d *protocol.Deco
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			name := strings.TrimPrefix(string(record), "./")
+			record = bytes.TrimPrefix(record, []byte("./"))
+			if !filter.Matches(record) {
+				return nil
+			}
+			name := string(record)
 			if _, open := documents[name]; open {
 				return nil
 			}
@@ -145,7 +152,7 @@ func (s *services) searchText(ctx context.Context, root string, d *protocol.Deco
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if (directory == "." || strings.HasPrefix(name, directory+"/")) && !protocol.IsBinaryFile(name) {
+		if (directory == "." || strings.HasPrefix(name, directory+"/")) && filter.Matches(name) && !protocol.IsBinaryFile(name) {
 			if err := add(name, content); err != nil {
 				return err
 			}
@@ -180,31 +187,7 @@ func (result *searchResults) record(name string, content []byte, displayed []tex
 	}
 	digest := sha256.Sum256(content)
 	file := protocol.SearchFile{Path: name, Digest: string(digest[:]), Count: count}
-	line, offset, lineStart := 1, 0, 0
-	for _, match := range displayed {
-		for offset < match.Start {
-			if content[offset] == '\n' {
-				line++
-				lineStart = offset + 1
-			}
-			offset++
-		}
-		end := bytes.IndexByte(content[match.Start:], '\n')
-		if end < 0 {
-			end = len(content)
-		} else {
-			end += match.Start
-		}
-		start := max(lineStart, match.Start-80)
-		for start > lineStart && !utf8.RuneStart(content[start]) {
-			start--
-		}
-		end = min(end, start+320)
-		for end < len(content) && !utf8.RuneStart(content[end]) {
-			end--
-		}
-		file.Matches = append(file.Matches, protocol.TextMatch{Start: match.Start, End: match.End, Line: line, Column: utf8.RuneCount(content[lineStart:match.Start]) + 1, PreviewStart: start, Preview: string(bytes.TrimSuffix(content[start:end], []byte("\r")))})
-	}
+	file.SetPreviews(content, displayed)
 	result.shown += len(displayed)
 	result.budget += len(file.Path) + len(file.Digest) + 16
 	for _, match := range file.Matches {

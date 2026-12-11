@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestGitHistoryTreeMenuAndModeSwitch(t *testing.T) {
@@ -72,15 +73,36 @@ func TestGitHistoryTreeMenuAndModeSwitch(t *testing.T) {
 	if h.scope != folder || !h.directory || h.git == nil || len(h.git.commits) != 2 {
 		t.Fatalf("folder Git history: %+v", h)
 	}
-	editorContextClick(t, app, m, state, h.git.commits[1].id)
+	commitID := h.git.commits[1].id
+	editorContextClick(t, app, m, state, commitID)
 	waitHistory()
 	if len(h.git.files) != 1 || h.git.files[0].Path != "src/main.go" {
 		t.Fatalf("folder commit files: %+v", h.git.files)
 	}
-	editorContextClick(t, app, m, state, h.git.selected+":"+url.PathEscape(h.git.files[0].Path))
+	fileID := commitID + ":" + url.PathEscape(h.git.files[0].Path)
+	editorContextClick(t, app, m, state, commitID)
+	languageInteractionStep(t, app)
+	if _, visible := m.fontResources.HTMLNode(m.surface, fileID); visible || h.git.selected != "" || h.loading != nil {
+		t.Fatal("clicking the expanded commit did not collapse its files")
+	}
+	editorContextClick(t, app, m, state, commitID)
+	waitHistory()
+	editorContextClick(t, app, m, state, fileID)
 	sourceWait(t, app, m)
 	if tab := s.activeTab(); tab == nil || tab.Local != "" || tab.Incoming != "package before\n" {
 		t.Fatalf("folder Git comparison: %+v", tab)
+	}
+
+	otherID := h.git.commits[0].id
+	now := time.Now()
+	m.sourceClick(otherID, now)
+	loading := h.loading
+	if loading == nil {
+		t.Fatal("switching commits did not request its files")
+	}
+	m.sourceClick(otherID, now.Add(time.Millisecond))
+	if h.git.selected != "" || h.loading != nil || loading.ctx.Err() == nil {
+		t.Fatal("a rapid second click did not collapse the commit and cancel its file request")
 	}
 }
 

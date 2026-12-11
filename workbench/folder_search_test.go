@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/onix-engine/onix/input"
+	"github.com/onix-engine/onix/scene"
 	engineui "github.com/onix-engine/onix/ui"
 	"github.com/onix-engine/onix/ui/html"
 	"github.com/pencode-labs/pencode/protocol"
@@ -17,7 +19,7 @@ import (
 func settleFolderSearch(t *testing.T, m *workspaceModel) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
-	for m.folderSearch.busy {
+	for m.folderSearch.busy || m.folderSearch.details.ready != nil {
 		m.pollFolderSearch()
 		if time.Now().After(deadline) {
 			t.Fatal("folder search timed out")
@@ -39,7 +41,7 @@ func TestFolderSearchReplaceBuffersDiskAndConflicts(t *testing.T) {
 	m.folderSearch.query, m.folderSearch.replacement = "old", "new"
 	m.startFolderSearch()
 	settleFolderSearch(t, m)
-	if len(m.folderSearch.rows) != 4 {
+	if m.folderSearch.count != 4 {
 		t.Fatalf("rows=%v, message=%s", m.folderSearch.rows, m.folderSearch.message)
 	}
 	m.replaceFolderSearch(false)
@@ -47,7 +49,7 @@ func TestFolderSearchReplaceBuffersDiskAndConflicts(t *testing.T) {
 		t.Fatal(err)
 	}
 	settleFolderSearch(t, m)
-	if len(m.folderSearch.rows) != 3 {
+	if m.folderSearch.count != 3 {
 		t.Fatal("single replace changed wrong number of matches", m.folderSearch.message)
 	}
 	m.replaceFolderSearch(true)
@@ -55,7 +57,7 @@ func TestFolderSearchReplaceBuffersDiskAndConflicts(t *testing.T) {
 		t.Fatal(err)
 	}
 	settleFolderSearch(t, m)
-	if len(m.folderSearch.rows) != 0 || p.Files["src/open.txt"].content() != "unsaved new new" {
+	if m.folderSearch.count != 0 || p.Files["src/open.txt"].content() != "unsaved new new" {
 		t.Fatal("replace all failed")
 	}
 	read := func(name string) string {
@@ -112,8 +114,8 @@ func TestFolderReplaceReturnsToInitiatingProject(t *testing.T) {
 	}
 	m.activateProject(owner)
 	settleFolderSearch(t, m)
-	if m.folderSearch.replacing || len(m.folderSearch.rows) != 0 || !strings.Contains(owner.Status, "1") {
-		t.Fatalf("replacement did not update the initiating search: %q, %d matches", owner.Status, len(m.folderSearch.rows))
+	if m.folderSearch.replacing || m.folderSearch.count != 0 || !strings.Contains(owner.Status, "1") {
+		t.Fatalf("replacement did not update the initiating search: %q, %d matches", owner.Status, m.folderSearch.count)
 	}
 }
 
@@ -154,7 +156,7 @@ func TestFolderSearchUpdatesKeepProjectTreeStable(t *testing.T) {
 		step()
 		time.Sleep(time.Millisecond)
 	}
-	if len(m.folderSearch.rows) != 2 {
+	if m.folderSearch.count != 2 {
 		t.Fatal(m.folderSearch.message)
 	}
 	if _, ok := world.HTMLNode(m.surface, "folder-search-result-1"); !ok {
@@ -167,7 +169,7 @@ func TestFolderSearchDirectoryInput(t *testing.T) {
 	project, world := m.activeProjectState(), m.fontResources
 	resourceTestWrite(t, project, "src/alpha/a.txt", "needle")
 	resourceTestWrite(t, project, "src/archive/b.txt", "needle")
-	resourceTestWrite(t, project, "src/apple.txt", "needle")
+	resourceTestWrite(t, project, "src/apple.MD", "needle")
 	m.startProjectScan(project, treeScanDisk)
 	step := func() { languageInteractionStep(t, app) }
 	waitPencodeProjectScan(t, project, step)
@@ -177,7 +179,7 @@ func TestFolderSearchDirectoryInput(t *testing.T) {
 	markPencodeRootDirtyByModel(world, m)
 	step()
 	settleFolderSearch(t, m)
-	if len(m.folderSearch.rows) != 3 {
+	if m.folderSearch.count != 3 {
 		t.Fatal(m.folderSearch.message)
 	}
 	entity, ok := world.HTMLControl(m.surface, folderSearchScopeRef)
@@ -213,8 +215,8 @@ func TestFolderSearchDirectoryInput(t *testing.T) {
 	}
 	typeDirectory("SRC/A")
 	s := &m.folderSearch
-	if s.scope.count != 2 || s.scope.matches[0] != "src/alpha" || s.scope.matches[1] != "src/archive" || len(s.rows) != 0 {
-		t.Fatalf("pending scope produced suggestions %q and %d search rows", s.scope.matches[:s.scope.count], len(s.rows))
+	if s.scope.count != 2 || s.scope.matches[0] != "src/alpha" || s.scope.matches[1] != "src/archive" || s.count != 0 {
+		t.Fatalf("pending scope produced suggestions %q and %d search rows", s.scope.matches[:s.scope.count], s.count)
 	}
 	key(input.KeyTab)
 	expectSearch("src/alpha", "src/alpha/a.txt")
@@ -240,20 +242,36 @@ func TestFolderSearchDirectoryInput(t *testing.T) {
 
 	typeDirectory("../")
 	key(input.KeyEnter)
-	if !s.scope.edited || s.directory != "src/archive" || len(s.rows) != 0 {
+	if !s.scope.edited || s.directory != "src/archive" || s.count != 0 {
 		t.Fatal("an invalid path changed the scope or left results actionable")
 	}
 	key(input.KeyEscape)
 	settleFolderSearch(t, m)
-	if !s.open || s.scope.value != "src/archive" || len(s.rows) != 1 {
+	if !s.open || s.scope.value != "src/archive" || s.count != 1 {
 		t.Fatal("Escape did not restore the last confirmed directory")
 	}
 
 	typeDirectory(".")
 	editorContextClick(t, app, m, state, "folder-search-run")
 	settleFolderSearch(t, m)
-	if s.directory != "" || s.scope.value != "." || len(s.rows) != 3 {
+	if s.directory != "" || s.scope.value != "." || s.count != 3 {
 		t.Fatal("the search button did not apply the project root", s.directory, s.message)
+	}
+
+	editorContextClick(t, app, m, state, "folder-search-suffixes")
+	state.Enqueue(input.Event{Kind: input.EventTextInput, Text: ".md"})
+	step()
+	settleFolderSearch(t, m)
+	if s.count != 1 || s.result.Files[0].Path != "src/apple.MD" {
+		t.Fatal("typing a suffix did not narrow the search", s.result.Files)
+	}
+	control, _ := world.HTMLControl(m.surface, "folder-search-suffixes")
+	field := world.Mut[engineui.TextField](control)
+	field.Anchor, field.Caret = 0, len(field.Value)
+	key(input.KeyBackspace)
+	settleFolderSearch(t, m)
+	if s.count != 3 || !s.filter.Empty() {
+		t.Fatal("clearing the suffix did not restore all matches", s.message)
 	}
 }
 
@@ -277,7 +295,7 @@ func TestFolderSearchPopupFromContextAndNavigation(t *testing.T) {
 	settleFolderSearch(t, m)
 	markPencodeRootDirtyByModel(world, m)
 	languageInteractionStep(t, app)
-	if len(m.folderSearch.rows) != 2 {
+	if m.folderSearch.count != 2 {
 		t.Fatal(m.folderSearch.message)
 	}
 	if panel := editorContextBounds(t, m, "folder-search-panel"); panel.Y != emptyPanel.Y || panel.X != emptyPanel.X || panel.Width != 720 || emptyPanel.Height >= 200 || panel.Height <= emptyPanel.Height {
@@ -300,7 +318,7 @@ func TestFolderSearchPopupFromContextAndNavigation(t *testing.T) {
 			t.Fatalf("popup or input rows misplaced at %d%%: panel=%+v root=%+v query=%+v replace=%+v", zoom, panel, root, query, replace)
 		}
 	}
-	editorContextClick(t, app, m, state, "folder-search-result-1")
+	editorContextClick(t, app, m, state, "folder-search-result-2")
 	for range 3 {
 		languageInteractionStep(t, app)
 	}
@@ -313,38 +331,65 @@ func TestFolderSearchPopupFromContextAndNavigation(t *testing.T) {
 func TestFolderSearchClickOpensFileAtMatch(t *testing.T) {
 	for _, test := range []struct {
 		name  string
-		index int
-		y     float32
+		match int
+		next  bool
+		x     float32
 	}{
-		{name: "path", y: 10},
-		{name: "preview", y: 34},
-		{name: "next page", index: folderSearchPageSize, y: 34},
+		{name: "line number", x: 52},
+		{name: "preview", match: 1, x: 120},
+		{name: "next page", next: true, x: 120},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			app, m, _, state := languageInteractionFixture(t)
 			p, world := m.activeProjectState(), m.fontResources
-			const name = "src/target.txt"
+			name := "src/00.txt"
+			for i := 1; i <= folderSearchPageSize; i++ {
+				resourceTestWrite(t, p, fmt.Sprintf("src/%02d.txt", i), "中🙂 target")
+			}
 			resourceTestWrite(t, p, name, strings.Repeat("中🙂 target\n", folderSearchPageSize+1))
 			m.openFolderSearch(p, "src", false)
 			m.folderSearch.query = "target"
 			m.startFolderSearch()
 			settleFolderSearch(t, m)
-			if len(m.folderSearch.rows) != folderSearchPageSize+1 {
+			if m.folderSearch.count != 2*folderSearchPageSize+1 || m.folderSearch.pageCount() != 2 {
 				t.Fatal(m.folderSearch.message)
 			}
-			if test.index >= folderSearchPageSize {
+			if test.next {
+				markPencodeRootDirtyByModel(world, m)
+				languageInteractionStep(t, app)
+				editorContextClick(t, app, m, state, "folder-search-result-0")
+				if !m.folderSearch.fileCollapsed(0) || m.folderSearch.rows[m.folderSearch.index].match >= 0 {
+					t.Fatal("clicking the file header did not fold the group")
+				}
+				name = fmt.Sprintf("src/%02d.txt", folderSearchPageSize)
 				// Bind the first page before replacing its nodes and handlers.
 				markPencodeRootDirtyByModel(world, m)
 				languageInteractionStep(t, app)
 				editorContextClick(t, app, m, state, "folder-search-next")
+				if m.folderSearch.page != 1 || len(m.folderSearch.rows) != 2 {
+					t.Fatal("the last page should contain one file and its match")
+				}
+				editorContextClick(t, app, m, state, "folder-search-previous")
+				if !m.folderSearch.fileCollapsed(0) || m.folderSearch.rows[1].file != 1 {
+					t.Fatal("turning pages lost the folded file")
+				}
+				editorContextClick(t, app, m, state, "folder-search-result-0")
+				if m.folderSearch.fileCollapsed(0) || m.folderSearch.rows[1] != (folderSearchRow{0, 0}) {
+					t.Fatal("clicking the header again did not restore its matches")
+				}
+				editorContextClick(t, app, m, state, "folder-search-next")
 			}
 			markPencodeRootDirtyByModel(world, m)
 			languageInteractionStep(t, app)
+			groups := m.folderSearch.nodes
+			if len(groups) == 0 || hoverNodeText(groups[0].Children[:1]) != name {
+				t.Fatal("page did not show a single heading for its matches")
+			}
 			if n := testing.AllocsPerRun(100, func() { m.bindFolderSearchResults(world) }); n != 0 {
 				t.Fatalf("unchanged result bindings allocated %g times", n)
 			}
-			r := editorContextBounds(t, m, "folder-search-result-"+strconv.Itoa(test.index))
-			x, y := float64(r.X+120), float64(r.Y+test.y)
+			r := editorContextBounds(t, m, "folder-search-result-"+strconv.Itoa(test.match+1))
+			x, y := float64(r.X+test.x), float64(r.Y+r.Height/2)
 			state.Enqueue(input.Event{Kind: input.EventMouseDown, Button: input.MouseLeft, X: x, Y: y})
 			state.Enqueue(input.Event{Kind: input.EventMouseUp, Button: input.MouseLeft, X: x, Y: y})
 			languageInteractionStep(t, app)
@@ -356,7 +401,7 @@ func TestFolderSearchClickOpensFileAtMatch(t *testing.T) {
 				languageInteractionStep(t, app)
 			}
 			field, _ := world.Get[engineui.TextField](m.editor.control)
-			start := 3 + test.index*10
+			start := 3 + test.match*10
 			if m.folderSearch.open || m.activeFile().Path != name || field.Anchor != start || field.Caret != start+6 || !field.Focused {
 				t.Fatalf("click did not open/select the match: open=%v path=%q anchor=%d caret=%d focused=%v", m.folderSearch.open, m.activeFile().Path, field.Anchor, field.Caret, field.Focused)
 			}
@@ -370,11 +415,16 @@ func TestFolderSearchReplaceAllIncludesUndisplayedResults(t *testing.T) {
 	value := strings.Repeat("old ", protocol.TextSearchLimit+7)
 	resourceTestWrite(t, p, "many.txt", value)
 	resourceTestWrite(t, p, "z.txt", "old")
+	resourceTestWrite(t, p, "excluded.md", "old")
+	resourceTestWrite(t, p, "open.md", "old")
+	openProjectFile(p, "open.md")
+	m.syncActiveProjectFields()
+	m.updateActiveContent("unsaved old")
 	m.openFolderSearch(p, "", true)
 	m.folderSearch.query, m.folderSearch.replacement = "old", "new"
-	m.startFolderSearch()
+	m.handleFolderSearchEvent(nil, "folder-search-suffixes", "txt", html.EventInput)
 	settleFolderSearch(t, m)
-	if !m.folderSearch.result.Truncated || len(m.folderSearch.rows) != protocol.TextSearchLimit || len(m.folderSearch.result.Files) != 2 {
+	if !m.folderSearch.result.Truncated || m.folderSearch.count != protocol.TextSearchLimit+8 || len(m.folderSearch.result.Files) != 2 {
 		t.Fatal("display cap lost matching files", m.folderSearch.message)
 	}
 	m.replaceFolderSearch(true)
@@ -386,6 +436,9 @@ func TestFolderSearchReplaceAllIncludesUndisplayedResults(t *testing.T) {
 		if err != nil || strings.Contains(string(data), "old") || !strings.Contains(string(data), "new") {
 			t.Fatal("replace all missed undisplayed matches", name, err)
 		}
+	}
+	if data, err := os.ReadFile(filepath.Join(p.Path, "excluded.md")); err != nil || string(data) != "old" || p.Files["open.md"].content() != "unsaved old" {
+		t.Fatal("replace all changed a file outside the suffix filter", err)
 	}
 }
 
@@ -403,13 +456,13 @@ func TestFolderSearchRejectsOutdatedBufferSnapshots(t *testing.T) {
 	m.updateActiveContent("new unsaved")
 	unblock()
 	settleFolderSearch(t, m)
-	if len(m.folderSearch.rows) != 0 {
+	if m.folderSearch.count != 0 {
 		t.Fatal("stale search results were accepted")
 	}
 	m.folderSearch.query = "new"
 	m.startFolderSearch()
 	settleFolderSearch(t, m)
-	if len(m.folderSearch.rows) != 1 {
+	if m.folderSearch.count != 1 {
 		t.Fatal("search did not retry using current buffer", m.folderSearch.message)
 	}
 }
@@ -452,11 +505,130 @@ func TestFolderSearchNavigationActivatesItsProject(t *testing.T) {
 	if m.activeProjectState() != first {
 		t.Fatal("search switched project before navigation")
 	}
-	m.openFolderSearchMatch(nil, 0)
+	m.activateFolderSearchRow(nil, m.folderSearch.index)
 	if err := awaitFileIO(t, m); err != nil {
 		t.Fatal(err)
 	}
 	if m.activeProjectState() != other || m.activeFile() == nil || m.activeFile().Path != "target.txt" || m.activeFile().editorView.anchor != 3 || m.activeFile().editorView.caret != 9 {
 		t.Fatal("navigation did not activate the target project/document")
+	}
+}
+
+func TestFolderSearchDenseFilePage(t *testing.T) {
+	app, m, _, _ := languageInteractionFixture(t)
+	p, s := m.activeProjectState(), &m.folderSearch
+	content := strings.Repeat("needle\n", 200)
+	for i := range folderSearchPageSize + 1 {
+		resourceTestWrite(t, p, fmt.Sprintf("dense/%02d.txt", i), content)
+	}
+	m.openFolderSearch(p, "dense", false)
+	m.handleFolderSearchEvent(nil, "folder-search-query", "needle", html.EventInput)
+	settleFolderSearch(t, m)
+	if !s.result.Truncated || s.count != 2600 || s.pageCount() != 2 || len(s.rows) != 201*folderSearchPageSize {
+		t.Fatalf("incomplete dense file page: %s (%d rows)", s.message, len(s.rows))
+	}
+	if strings.Contains(s.message, "2000") || s.detail == "" {
+		t.Fatal("preview details should be outside the summary", s.message, s.detail)
+	}
+	world := m.fontResources
+	markPencodeRootDirtyByModel(world, m)
+	languageInteractionStep(t, app)
+	list, _ := world.HTMLNode(m.surface, "folder-search-results")
+	area, ok := list.ScrollContainer()
+	if !ok {
+		t.Fatal("missing result viewport")
+	}
+	scroll := world.Mut[scene.UIScroll](area)
+	if scroll.ContentSize[1] < float32(len(s.rows)*folderSearchRowHeight) || len(s.view.clicks) > folderSearchWindowSize {
+		t.Fatal("dense page did not bound its rendered rows", scroll.ContentSize[1], len(s.view.clicks))
+	}
+	scroll.Position[1] = -150 * folderSearchRowHeight
+	for range 3 {
+		languageInteractionStep(t, app)
+	}
+	if s.first == 0 {
+		t.Fatal("scrolling did not move the preview window")
+	}
+	if _, ok := world.HTMLNode(m.surface, "folder-search-result-150"); !ok {
+		t.Fatal("scrolled match was not rendered")
+	}
+	m.changeFolderSearchPage(1)
+	settleFolderSearch(t, m)
+	if len(s.rows) != 201 || s.rows[200] != (folderSearchRow{12, 199}) || s.fileMatches(12)[199].Line != 200 {
+		t.Fatal("last page lost preview locations after truncation")
+	}
+}
+
+func TestFolderSearchToolbar(t *testing.T) {
+	app, m, _, state := languageInteractionFixture(t)
+	world, s := m.fontResources, &m.folderSearch
+	s.open, s.project, s.message = true, m.activeProjectState(), "406309 处匹配 · 833 个文件"
+	for i := range folderSearchPageSize + 1 {
+		s.result.Files = append(s.result.Files, protocol.SearchFile{Path: fmt.Sprintf("%d.go", i), Matches: []protocol.TextMatch{{Preview: "match", Line: 1, Column: 1}}})
+	}
+	s.rebuildPage(folderSearchRow{})
+	markPencodeRootDirtyByModel(world, m)
+	for _, zoom := range []int{70, 150, 100} {
+		m.setZoom(world, zoom)
+		for range 2 {
+			languageInteractionStep(t, app)
+		}
+		stat := editorContextBounds(t, m, "folder-search-status")
+		button := editorContextBounds(t, m, "folder-search-fold-all")
+		if stat.Height < 18 || stat.X+stat.Width > button.X {
+			t.Fatalf("toolbar at %d%%: status=%+v button=%+v", zoom, stat, button)
+		}
+		found := false
+		for entity, text := range world.Query[scene.Text2D]() {
+			if v := text.Ref().Text().String(); v == "" || !strings.Contains(s.message, v) || len(v) < 3 {
+				continue
+			}
+			found = true
+			transform := world.Ref[scene.UIGlobalTransform](entity)
+			clip, clipped := transform.ClipRect()
+			y := transform.Matrix[13]
+			height := text.Ref().LineHeight * transform.Matrix[5]
+			if clipped && (y < clip.Y-1 || y+height > clip.Y+clip.Height+1) {
+				t.Fatalf("summary line clipped at %d%%: y=%g height=%g clip=%+v", zoom, y, height, clip)
+			}
+		}
+		if !found {
+			t.Fatal("missing search summary text")
+		}
+	}
+	checkAction := func(label, icon string) {
+		t.Helper()
+		button, _ := world.HTMLNode(m.surface, "folder-search-fold-all")
+		image, _ := world.HTMLNode(m.surface, "folder-search-fold-all-icon")
+		title, _ := button.Attribute("title")
+		accessible, _ := button.Attribute("aria-label")
+		src, _ := image.Attribute("src")
+		if title != m.tr(label) || accessible != title || src != m.themedIcon(icon, "icon.foreground") {
+			t.Fatalf("toolbar action: title=%q accessible=%q icon=%q", title, accessible, src)
+		}
+	}
+	checkAction("全部收起", "icons/list-collapse.svg")
+	editorContextClick(t, app, m, state, "folder-search-fold-all")
+	checkAction("全部展开", "icons/list-expand.svg")
+	if len(s.rows) != folderSearchPageSize || s.rows[s.index].match != -1 {
+		t.Fatal("collapse all left visible matches")
+	}
+	editorContextClick(t, app, m, state, "folder-search-next")
+	if len(s.rows) != 1 {
+		t.Fatal("collapse all missed the next page")
+	}
+	editorContextClick(t, app, m, state, "folder-search-result-0")
+	checkAction("全部收起", "icons/list-collapse.svg")
+	editorContextClick(t, app, m, state, "folder-search-fold-all")
+	checkAction("全部展开", "icons/list-expand.svg")
+	button, _ := world.HTMLControl(m.surface, "folder-search-fold-all")
+	world.Focus(button)
+	state.Enqueue(input.Event{Kind: input.EventKeyDown, Key: input.KeyEnter})
+	state.Enqueue(input.Event{Kind: input.EventKeyUp, Key: input.KeyEnter})
+	languageInteractionStep(t, app)
+	checkAction("全部收起", "icons/list-collapse.svg")
+	editorContextClick(t, app, m, state, "folder-search-previous")
+	if len(s.rows) != 2*folderSearchPageSize || !s.open {
+		t.Fatal("expand all missed the first page")
 	}
 }

@@ -106,7 +106,7 @@ func RunHelper(manifest string) error {
 func install(stage string, p installPlan) error {
 	if !filepath.IsAbs(p.Root) || !strings.HasPrefix(filepath.Base(stage), ".pencode-update-") ||
 		!filepath.IsLocal(p.Installer) || filepath.Base(p.Installer) != p.Installer ||
-		!strings.HasSuffix(p.Installer, installerExtension(runtime.GOOS)) {
+		!strings.HasSuffix(p.Installer, InstallerExtension(runtime.GOOS)) {
 		return errors.New("invalid update installation path")
 	}
 	root, _, err := Installation(p.Executable)

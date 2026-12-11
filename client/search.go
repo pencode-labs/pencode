@@ -2,14 +2,16 @@ package client
 
 import (
 	"context"
+
 	"github.com/pencode-labs/pencode/protocol"
 	"github.com/pencode-labs/pencode/textsearch"
 )
 
-func (c *Client) SearchText(ctx context.Context, root, directory, query string, options textsearch.Options, documents []protocol.SearchDocument) (protocol.SearchResult, error) {
+func (c *Client) SearchText(ctx context.Context, root, directory, query, suffixes string, options textsearch.Options, documents []protocol.SearchDocument) (protocol.SearchResult, error) {
 	e := service(protocol.TextSearch, root)
 	e.String(directory)
 	e.String(query)
+	e.String(suffixes)
 	e.U32(protocol.SearchFlags(options))
 	e.U32(uint32(len(documents)))
 	for _, doc := range documents {

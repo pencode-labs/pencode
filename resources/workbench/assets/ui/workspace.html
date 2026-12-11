@@ -662,9 +662,12 @@
             <button id="folder-search-dir-5" data-ref="folder-search-dir-5" type="button" role="option" tabindex="-1" hidden></button>
           </div>
         </div>
+        <label class="pencode-folder-label" for="folder-search-suffixes">文件后缀</label>
+        <input id="folder-search-suffixes" data-ref="folder-search-suffixes" type="text" aria-label="文件后缀" placeholder=".json, .md" autocomplete="off" spellcheck="false">
       </div>
       <div data-ref="folder-search-toolbar" class="pencode-folder-toolbar" hidden>
-        <span data-ref="folder-search-status" role="status" class="pencode-folder-status"></span>
+        <span id="folder-search-status" data-ref="folder-search-status" role="status" class="pencode-folder-status"></span>
+        <button id="folder-search-fold-all" data-ref="folder-search-fold-all" class="pencode-icon-button" type="button" aria-controls="folder-search-results" hidden><img id="folder-search-fold-all-icon" data-ref="folder-search-fold-all-icon" src="icons/list-collapse.svg" alt=""></button>
         <div data-ref="folder-search-pagination" class="pencode-folder-pagination" hidden>
           <button id="folder-search-previous" data-ref="folder-search-previous" class="pencode-icon-button pencode-folder-previous" type="button" title="上一页 (PageUp)" aria-label="上一页结果"><img data-ref="folder-search-previous-icon" src="icons/chevron-right.svg" alt=""></button>
           <span data-ref="folder-search-page" class="pencode-find-count"></span>

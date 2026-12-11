@@ -1,5 +1,5 @@
-// Package updater downloads verified native installers into a temporary directory.
-package updater
+// Package download finds releases and stages verified native installers.
+package download
 
 import (
 	"context"
@@ -17,11 +17,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pencode-labs/pencode/internal/updater"
 	"golang.org/x/mod/semver"
 	"golang.org/x/net/html"
 )
 
-const VersionFile = "pencode-version"
 const releasesPath = "/pencode-labs/pencode/releases"
 
 type httpStatus int
@@ -42,26 +42,6 @@ type Client struct {
 
 func NewClient() Client {
 	return Client{HTTP: &http.Client{Timeout: 15 * time.Minute}, GitHub: "https://github.com"}
-}
-
-func Installation(executable string) (root, version string, err error) {
-	executable, err = filepath.EvalSymlinks(executable)
-	if err != nil {
-		return "", "", err
-	}
-	dir := filepath.Dir(executable)
-	versionPath := VersionFile
-	if runtime.GOOS == "darwin" {
-		versionPath = filepath.Join("Resources", VersionFile)
-	}
-	for range 5 {
-		data, readErr := os.ReadFile(filepath.Join(dir, versionPath))
-		if readErr == nil {
-			return dir, strings.TrimSpace(string(data)), nil
-		}
-		dir = filepath.Dir(dir)
-	}
-	return "", "dev", errors.New("当前不是支持自动更新的发行包，请先安装新版发行包")
 }
 
 func (c Client) get(ctx context.Context, address string) (*http.Response, error) {
@@ -189,7 +169,7 @@ func (c Client) releaseTags(ctx context.Context, page int) (tags []string, next 
 }
 
 func (c Client) release(ctx context.Context, tag string) (Release, error) {
-	r := Release{Tag: tag, Name: "pencode-" + tag + "-" + runtime.GOOS + "-" + runtime.GOARCH + installerExtension(runtime.GOOS)}
+	r := Release{Tag: tag, Name: "pencode-" + tag + "-" + runtime.GOOS + "-" + runtime.GOARCH + updater.InstallerExtension(runtime.GOOS)}
 	escapedTag := url.PathEscape(tag)
 	prefix := releasesPath + "/download/" + tag + "/"
 	download := c.GitHub + releasesPath + "/download/" + escapedTag + "/"
@@ -231,17 +211,6 @@ func (c Client) release(ctx context.Context, tag string) (Release, error) {
 	return r, nil
 }
 
-func installerExtension(platform string) string {
-	switch platform {
-	case "windows":
-		return ".exe"
-	case "darwin":
-		return ".pkg"
-	default:
-		return ".deb"
-	}
-}
-
 type downloadProgress struct {
 	report func(int64, int64)
 	next   time.Time
@@ -262,7 +231,7 @@ func (p *downloadProgress) Write(b []byte) (int, error) {
 // Stage streams the installer to disk and checks its digest in the same pass.
 // report receives byte counts during transfer. An unknown total is -1.
 func (c Client) Stage(ctx context.Context, root, executable string, r Release, report func(done, total int64)) (stage string, err error) {
-	if !filepath.IsLocal(r.Name) || filepath.Base(r.Name) != r.Name || !strings.HasSuffix(r.Name, installerExtension(runtime.GOOS)) {
+	if !filepath.IsLocal(r.Name) || filepath.Base(r.Name) != r.Name || !strings.HasSuffix(r.Name, updater.InstallerExtension(runtime.GOOS)) {
 		return "", errors.New("安装包名称或格式无效")
 	}
 	rel, err := filepath.Rel(root, executable)

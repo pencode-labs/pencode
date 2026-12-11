@@ -19,7 +19,7 @@ func (a *workspaceModel) sourceClick(id string, now time.Time) {
 	s := a.sourceState()
 	double := s.lastClick == id && !s.lastClickAt.IsZero() && now.Sub(s.lastClickAt) <= 500*time.Millisecond
 	s.lastClick, s.lastClickAt = id, now
-	if double && (strings.HasPrefix(id, "sc-open:") || strings.HasPrefix(id, "sc-tab:")) {
+	if double && (strings.HasPrefix(id, "sc-open:") || strings.HasPrefix(id, "sc-tab:")) && !s.history.isGitCommitToggle(id) {
 		s.lastClick = ""
 		if s.PendingOpen == id {
 			s.PendingPinned = true
@@ -128,6 +128,11 @@ func (a *workspaceModel) sourceAction(id string) {
 	}
 	if strings.HasPrefix(id, "sc-local-") {
 		a.localHistoryAction(id)
+		a.sourceChanged()
+		return
+	}
+	if s.history.isGitCommitToggle(id) {
+		a.openGitHistory(id)
 		a.sourceChanged()
 		return
 	}

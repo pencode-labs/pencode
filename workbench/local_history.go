@@ -355,7 +355,15 @@ func (m *workspaceModel) renderLocalHistory(b *sourceVNodeView) {
 func (m *workspaceModel) renderFileHistoryRow(b *sourceVNodeView, id, label, clock, detail, tooltip string, selected, commit bool) {
 	b.open("button", id, "id", id, "type", "button", "class", "sc-local-version", "aria-pressed", strconv.FormatBool(selected), "title", tooltip)
 	if commit {
-		m.sourceIcon(b, "icon", "git-commit", "")
+		icon := "git-commit"
+		if m.sourceState().history.isGitCommitToggle(id) {
+			b.attr("aria-expanded", strconv.FormatBool(selected))
+			icon = "chevron-right"
+			if selected {
+				icon = "chevron-down"
+			}
+		}
+		m.sourceIcon(b, "icon", icon, "")
 	} else {
 		m.sourceFileIcon(b, "icon", label, false, false)
 	}

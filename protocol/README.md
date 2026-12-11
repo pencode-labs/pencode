@@ -1,4 +1,6 @@
-# Pencode CS v31
+# Pencode CS v32
+
+v32 为 TextSearch 增加文件后缀过滤。客户端和服务端需同时更新。
 
 v31 增加 GitBlame。客户端发送工作区路径、相对文件名和当前编辑器文本，服务端返回 Git 的增量逐行归属记录。当前分支尚未提交过的文件返回空记录，其内容均视为未提交。
 
@@ -39,7 +41,7 @@ GUI 和无头服务通过有序双向字节流通信。本地传输是子进程�
 | 偏移 | 长度 | 内容 |
 | --- | --- | --- |
 | 0 | 4 | `pcs\0` |
-| 4 | 2 | 协议版本，当前 30 |
+| 4 | 2 | 协议版本，当前 32 |
 | 6 | 2 | Kind，见 protocol.go |
 | 8 | 8 | 非零 request ID |
 | 16 | 4 | 保留的 stream ID，当前必须为 0 |
@@ -124,6 +126,7 @@ IndexOpen 的 full=1 或 previous=0 强制完整扫描；full=0 且 previous 非
 | IndexClose | index:u64 | 空 |
 | GitCheckIgnore | root:string（服务头）, count:u32, paths:string[]（最多 256 项） | count:u32, ignored:u32[]（0 或 1） |
 | PathSearch | index:u64, query:string, directories:u32, preferred:string[] | paths:string[] |
+| TextSearch | directory:string, query:string, suffixFilter:string, flags:u32, count:u32, {path:string, content:bytes}[] | truncated:u32, skipped:u32, files:u32, {path:string, digest:bytes, count:u32, matches:u32, TextMatch[]}[] |
 | SyntaxAnalyze | parser:u64, baseVersion:u64, filename:string, start:u32, end:u32, insert:string | version:u64, language:string, captures（见下） |
 | SyntaxRelease | parser:u64 | 空 |
 | ExtensionList | 空 | directory:string, os:string, arch:string, count:u32, ExtensionInfo[] |

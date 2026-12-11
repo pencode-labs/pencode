@@ -9,11 +9,12 @@ import (
 
 	htmlui "github.com/onix-engine/onix/ui/html"
 	"github.com/pencode-labs/pencode/internal/updater"
+	"github.com/pencode-labs/pencode/internal/updater/download"
 )
 
 type pencodeUpdateResult struct {
 	err     error
-	release updater.Release
+	release download.Release
 	stage   string
 }
 
@@ -25,7 +26,7 @@ type pencodeUpdates struct {
 	cancel     context.CancelFunc
 	results    chan pencodeUpdateResult
 	progress   chan updateProgress
-	release    updater.Release
+	release    download.Release
 	root       string
 	executable string
 	version    string
@@ -87,7 +88,7 @@ func (m *workspaceModel) handleUpdateEvent(ref string) bool {
 	root, executable, version, release := u.root, u.executable, u.version, u.release
 	go func() {
 		defer cancel()
-		c := updater.NewClient()
+		c := download.NewClient()
 		r := pencodeUpdateResult{}
 		if check {
 			r.release, r.err = c.Check(ctx, version)

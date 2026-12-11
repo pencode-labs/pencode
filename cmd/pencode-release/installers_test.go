@@ -69,7 +69,7 @@ func TestNativeInstaller(t *testing.T) {
 	if output, err := check.CombinedOutput(); err == nil || !strings.Contains(string(output), "invalid update installation path") {
 		t.Fatalf("update helper did not reach plan validation: %v: %s", err, output)
 	}
-	destination := filepath.Join(t.TempDir(), "pencode-test"+installerExtension(runtime.GOOS))
+	destination := filepath.Join(t.TempDir(), "pencode-test"+updater.InstallerExtension(runtime.GOOS))
 	if err := buildInstaller(stage, destination, project, "v1.2.3-rc.1"); err != nil {
 		t.Fatal(err)
 	}

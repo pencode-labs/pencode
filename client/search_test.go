@@ -30,7 +30,7 @@ func TestSearchTextScopeBuffersAndLimits(t *testing.T) {
 	write("other/a.txt", "hello")
 	write("src/raw.dat", "hello\x00hello")
 	documents := []protocol.SearchDocument{{Path: "src/a.txt", Content: "HELLO unsaved"}, {Path: "src/removed.txt", Content: "hello"}, {Path: "other/b.txt", Content: "hello"}}
-	r, err := c.SearchText(t.Context(), w.Path, "src", "hello", textsearch.Options{}, documents)
+	r, err := c.SearchText(t.Context(), w.Path, "src", "hello", "", textsearch.Options{}, documents)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,15 +52,30 @@ func TestSearchTextScopeBuffersAndLimits(t *testing.T) {
 	if count != 5 {
 		t.Fatal(count)
 	}
-	if _, err := c.SearchText(t.Context(), w.Path, "../", "hello", textsearch.Options{}, nil); err == nil {
+	write("src/nested/config.JSON", "hello")
+	write("src/types.d.ts", "disk only")
+	write("src/other.ts", "hello")
+	write("other/config.json", "hello")
+	documents = append(documents, protocol.SearchDocument{Path: "src/types.d.ts", Content: "hello unsaved"})
+	for _, regex := range []bool{false, true} {
+		query := "hello"
+		if regex {
+			query = "h.llo"
+		}
+		r, err := c.SearchText(t.Context(), w.Path, "src", query, "*.json， d.ts", textsearch.Options{Regex: regex}, documents)
+		if err != nil || r.Skipped != 0 || r.Truncated || len(r.Files) != 2 || r.Files[0].Path != "src/nested/config.JSON" || r.Files[1].Path != "src/types.d.ts" {
+			t.Fatalf("filtered result (regex=%v) = %+v, err = %v", regex, r, err)
+		}
+	}
+	if _, err := c.SearchText(t.Context(), w.Path, "../", "hello", "", textsearch.Options{}, nil); err == nil {
 		t.Fatal("scope escaped workspace")
 	}
-	if _, err := c.SearchText(t.Context(), w.Path, "src", "[", textsearch.Options{Regex: true}, nil); err == nil {
+	if _, err := c.SearchText(t.Context(), w.Path, "src", "[", "", textsearch.Options{Regex: true}, nil); err == nil {
 		t.Fatal("invalid regex succeeded")
 	}
 	write("many.txt", strings.Repeat("a ", protocol.TextSearchLimit+2))
 	for _, regex := range []bool{false, true} {
-		r, err = c.SearchText(t.Context(), w.Path, "", "a", textsearch.Options{WholeWord: true, Regex: regex}, nil)
+		r, err = c.SearchText(t.Context(), w.Path, "", "a", "", textsearch.Options{WholeWord: true, Regex: regex}, nil)
 		if err != nil || !r.Truncated {
 			t.Fatal("missing truncation", err)
 		}
@@ -96,7 +111,7 @@ func TestSearchPreviewContainsExactMatch(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(w.Path, test.name), []byte(test.content), 0644); err != nil {
 				t.Fatal(err)
 			}
-			result, err := c.SearchText(t.Context(), w.Path, "", test.query, test.options, nil)
+			result, err := c.SearchText(t.Context(), w.Path, "", test.query, "", test.options, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -49,6 +49,13 @@ type EditorReply struct {
 // Extension UI fragments can use img with data-ref and data-pencode-icon="name"
 // to reuse a built-in IDE icon with its theme color, raster scale and texture
 // cache; omit src. Icons inside anchors or role="link" use textLink.foreground.
+// An img with data-ref and data-pencode-file-icon="src/main.go" uses the
+// active file icon theme. A trailing slash identifies a folder.
+// One visible element per UI surface can request indexed project paths with
+// data-ref and data-pencode-search-paths="query". Changes to the query or
+// project index deliver a "pathsearch" UI event with the same Ref, the query
+// in Value and up to eight NUL-separated relative paths in Data. Folders end
+// in "/". UIEvent.Reason carries search errors. Remove the attribute to stop.
 // UI surface anchors with data-ref and href open workspace files in permanent editor tabs
 // or HTTP(S)/mailto links in the system browser. Relative paths in UI surfaces
 // resolve against ActionContext.ProjectPath. File links accept :line[:column]

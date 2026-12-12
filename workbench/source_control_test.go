@@ -100,6 +100,25 @@ func TestSourceControlHistoryPagination(t *testing.T) {
 	}
 }
 
+func TestSourceStatusBranch(t *testing.T) {
+	for _, test := range []struct {
+		header, branch string
+		ahead, behind  int
+	}{
+		{"## No commits yet on topic/start", "topic/start", 0, 0},
+		{"## HEAD (no branch)", "", 0, 0},
+		{"## topic...origin/topic [ahead 2, behind 3]", "topic", 2, 3},
+		{"## topic...origin/main [behind 1]", "topic", 0, 1},
+		{"## topic...origin/main [gone]", "topic", 0, 0},
+		{"## feature/HEAD", "feature/HEAD", 0, 0},
+	} {
+		branch, counts, err := parseStatusBranch(test.header)
+		if err != nil || branch != test.branch || counts.Ahead != test.ahead || counts.Behind != test.behind {
+			t.Fatalf("%q: branch %q, counts %+v, error %v", test.header, branch, counts, err)
+		}
+	}
+}
+
 func TestSourceControlStatusPaths(t *testing.T) {
 	files, err := parseSourceStatus([]byte(" M folder/space name.go\x00R  new\nname.go\x00old name.go\x00UU conflict.go\x00?? :(glob)*\x00"))
 	if err != nil || len(files) != 4 {

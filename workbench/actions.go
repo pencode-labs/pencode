@@ -501,6 +501,9 @@ func (model *workspaceModel) pollProjectActions(project *pencodeProject, group *
 		}
 	nextSession:
 	}
+	for _, surface := range group.ui.surfaces {
+		surface.pollPathSearch()
+	}
 	return changed
 }
 

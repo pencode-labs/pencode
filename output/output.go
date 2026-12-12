@@ -4,6 +4,7 @@ package output
 
 import (
 	"context"
+	"math/bits"
 	"sync"
 	"unicode/utf8"
 )
@@ -74,12 +75,15 @@ func (c *Channel) Write(p []byte) (int, error) {
 	}
 	s := c.store
 	s.mu.Lock()
-	if c.data == nil {
-		c.data = make([]byte, Capacity)
-	}
 	if len(p) >= Capacity {
 		p = p[len(p)-Capacity:]
 		c.start, c.used = 0, 0
+	}
+	// Only a full-size ring can wrap, so growth always copies a linear prefix.
+	if need := min(c.used+len(p), Capacity); need > len(c.data) {
+		data := make([]byte, max(1024, 1<<bits.Len(uint(need-1))))
+		copy(data, c.data[:c.used])
+		c.data = data
 	}
 	end := (c.start + c.used) % Capacity
 	first := copy(c.data[end:], p)

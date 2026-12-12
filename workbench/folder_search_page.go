@@ -138,7 +138,7 @@ func (m *workspaceModel) renderFolderSearchPage() {
 				class += " active"
 			}
 			b.open("button", id, "id", id, "type", "button", "class", class, "role", "option", "aria-selected", boolAttribute(i == s.index))
-			b.text("span", "position", fmt.Sprintf("%d:%d", match.Line, match.Column), "class", "pencode-folder-position")
+			b.text("span", "position", strconv.Itoa(match.Line), "class", "pencode-folder-position")
 			b.open("span", "preview", "class", "pencode-folder-preview")
 			renderFolderSearchPreview(b, match, s.preview.tokens(i-s.first))
 			b.close()

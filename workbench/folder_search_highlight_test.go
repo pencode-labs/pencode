@@ -126,7 +126,7 @@ func TestFolderSearchResultSpacingAndKeyboardReveal(t *testing.T) {
 			t.Fatalf("expected one heading for %s and %d matches", file.Path, len(file.Matches))
 		}
 		for j, row := range group.Children[1:] {
-			if got := hoverNodeText(row.Children); got != strconv.Itoa(525+j)+":5"+file.Matches[j].Preview {
+			if got := hoverNodeText(row.Children); got != strconv.Itoa(525+j)+file.Matches[j].Preview {
 				t.Fatalf("incorrect location or preview for %s: %q", file.Path, got)
 			}
 		}

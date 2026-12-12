@@ -103,26 +103,6 @@ type pencodeTreeGit struct {
 
 // Refresh the other repositories too, without changing the source control
 // selection. The selected repository's status is already in the job result.
-func (r sourceRepository) treeGitFiles(roots []string) map[string][]sourceFile {
-	var files map[string][]sourceFile
-	for _, root := range roots {
-		if root == r.Root {
-			continue
-		}
-		repository := r
-		repository.Root = root
-		snapshot, err := repository.statusSnapshot()
-		if err != nil {
-			continue
-		}
-		if files == nil {
-			files = make(map[string][]sourceFile)
-		}
-		files[root] = snapshot.Files
-	}
-	return files
-}
-
 // Rebuild only on Git results. Rendering uses one map lookup per visible row,
 // independent of folding, the number of descendants, and directory scans.
 func (git *pencodeTreeGit) update(project string, roots []string, files map[string][]sourceFile, snapshot *sourceSnapshot) {

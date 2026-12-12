@@ -21,7 +21,7 @@ func missingSourceSubmodule(err error) string {
 // Limit each override to this status read so a restored worktree is picked up
 // on the next refresh. Commit and sync still require a complete status.
 func (r sourceRepository) snapshotStatus() ([]byte, error) {
-	args := []string{"status", "--porcelain=v1", "-z", "--untracked-files=all"}
+	args := []string{"status", "--porcelain=v1", "-z", "--branch", "--ahead-behind", "--untracked-files=all"}
 	for {
 		data, err := r.command(args...)
 		path := missingSourceSubmodule(err)

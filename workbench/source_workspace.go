@@ -345,6 +345,20 @@ func (m *workspaceModel) refreshProjectSourceControl(owner *pencodeProject, back
 	if s.Done != nil || s.repositoryJobs[s.Snapshot.Repository.Root].Done != nil || project == "" {
 		return
 	}
+	discover := !s.RepositoriesLoaded || s.Snapshot.Repository.Root == ""
+	var index uint64
+	if discover && background && owner != nil && owner.watch != nil && !owner.watch.failed.Load() && !owner.treePending {
+		// The first indexed batch arrives after Git marker discovery. Let that
+		// worker wake us instead of starting a second walk during startup.
+		if owner.loadingTree() {
+			if owner.index == 0 {
+				return
+			}
+			index = owner.index
+		} else if owner.scan == nil && owner.treeRepositories != nil {
+			index = owner.index
+		}
+	}
 	s.RefreshPending, s.RefreshStarted = false, true
 	if s.Context == nil {
 		s.Context, s.Cancel = context.WithCancel(context.Background())
@@ -352,13 +366,6 @@ func (m *workspaceModel) refreshProjectSourceControl(owner *pencodeProject, back
 	directory := s.Snapshot.Repository.Root
 	if directory == "" {
 		directory = project
-	}
-	discover := !s.RepositoriesLoaded || s.Snapshot.Repository.Root == ""
-	var index uint64
-	if discover && background && owner != nil && owner.watch != nil && !owner.watch.failed.Load() && owner.scan == nil && !owner.treePending && owner.treeRepositories != nil {
-		// The explorer has finished this watched snapshot. Verify its Git
-		// markers (including the enclosing repository) without walking again.
-		index = owner.index
 	}
 	if s.FollowPath == activePath && s.Snapshot.Repository.Root != "" {
 		activePath = ""
@@ -397,8 +404,9 @@ func (m *workspaceModel) refreshProjectSourceControl(owner *pencodeProject, back
 			roots = repositories
 		}
 		snapshot, err := r.refreshSnapshot(statusOnly)
-		refs, counts := r.repositoryHeads(roots, &snapshot)
-		return sourceResult{TreeFiles: r.treeGitFiles(roots), Repositories: repositories, RepositoryRefs: refs, RepositorySync: counts, Snapshot: &snapshot, Err: err, StatusOnly: statusOnly}
+		result := sourceResult{Repositories: repositories, Snapshot: &snapshot, Err: err, StatusOnly: statusOnly}
+		r.readRepositories(roots, &result, true)
+		return result
 	})
 }
 

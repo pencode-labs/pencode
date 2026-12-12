@@ -72,20 +72,34 @@ func (r sourceRepository) headLabel() string {
 	return strings.TrimSpace(string(data))
 }
 
-func (r sourceRepository) repositoryHeads(roots []string, current *sourceSnapshot) ([]string, []sourceSyncStatus) {
+func (r sourceRepository) readRepositories(roots []string, result *sourceResult, withFiles bool) {
+	current := result.Snapshot
 	refs := make([]string, len(roots))
 	counts := make([]sourceSyncStatus, len(roots))
 	for i, root := range roots {
 		if root == r.Root {
 			refs[i], counts[i] = strings.TrimSuffix(current.Branch, " (detached)"), current.Sync
-		} else {
-			repository := r
-			repository.Root = root
-			refs[i] = repository.headLabel()
-			counts[i], _ = repository.syncStatus()
+			continue
 		}
+		repository := r
+		repository.Root = root
+		if withFiles {
+			if snapshot, err := repository.fileStatus(); err == nil {
+				if result.TreeFiles == nil {
+					result.TreeFiles = make(map[string][]sourceFile)
+				}
+				result.TreeFiles[root] = snapshot.Files
+				refs[i], counts[i] = snapshot.Branch, snapshot.Sync
+				if refs[i] == "" {
+					refs[i] = repository.headLabel()
+				}
+				continue
+			}
+		}
+		refs[i] = repository.headLabel()
+		counts[i], _ = repository.syncStatus()
 	}
-	return refs, counts
+	result.RepositoryRefs, result.RepositorySync = refs, counts
 }
 
 func (s *pencodeSourceControl) repositoryBusy(root string) bool {

@@ -11,7 +11,7 @@ func TestChannelKeepsBoundedTailAcrossWraps(t *testing.T) {
 	var store Store
 	c := store.Channel("test")
 	want := ""
-	for _, part := range []string{strings.Repeat("a", Capacity-3), "中文输出\n", strings.Repeat("b", 37), strings.Repeat("c", Capacity+11), "结束"} {
+	for _, part := range []string{"abc", strings.Repeat("a", 1024), strings.Repeat("x", Capacity-1030), "中文输出\n", strings.Repeat("b", 37), strings.Repeat("c", Capacity+11), "结束"} {
 		_, _ = c.Write([]byte(part))
 		want += part
 		if len(want) > Capacity {
@@ -24,7 +24,7 @@ func TestChannelKeepsBoundedTailAcrossWraps(t *testing.T) {
 		if got != want || !utf8.ValidString(got) {
 			t.Fatal("stream tail differs after wrap")
 		}
-		if len(c.data) != Capacity || c.used > Capacity {
+		if len(c.data) > Capacity || c.used > len(c.data) || len(want) <= 1024 && len(c.data) > 1024 {
 			t.Fatal("unbounded output buffer")
 		}
 	}

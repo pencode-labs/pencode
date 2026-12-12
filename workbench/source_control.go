@@ -162,13 +162,60 @@ func parseSourceStatus(data []byte) ([]sourceFile, error) {
 	return files, nil
 }
 
-func (r sourceRepository) statusSnapshot() (sourceSnapshot, error) {
+// The C-locale porcelain v1 branch header precedes the NUL-separated paths.
+// Neither spaces nor ".." are valid inside a Git ref name.
+func parseStatusBranch(header string) (string, sourceSyncStatus, error) {
+	var sync sourceSyncStatus
+	name, ok := strings.CutPrefix(header, "## ")
+	if !ok {
+		return "", sync, errors.New("invalid Git branch header")
+	}
+	if name == "HEAD (no branch)" {
+		return "", sync, nil
+	}
+	name = strings.TrimPrefix(name, "No commits yet on ")
+	branch, upstream, _ := strings.Cut(name, "...")
+	_, counts, tracked := strings.Cut(upstream, " [")
+	if tracked && counts != "gone]" {
+		for part := range strings.SplitSeq(strings.TrimSuffix(counts, "]"), ", ") {
+			key, value, _ := strings.Cut(part, " ")
+			n, err := strconv.Atoi(value)
+			if err != nil || n < 0 {
+				return "", sync, errors.New("invalid Git branch counts")
+			}
+			switch key {
+			case "ahead":
+				sync.Ahead = n
+			case "behind":
+				sync.Behind = n
+			default:
+				return "", sync, errors.New("invalid Git branch counts")
+			}
+		}
+	}
+	return branch, sync, nil
+}
+
+func (r sourceRepository) fileStatus() (sourceSnapshot, error) {
 	s := sourceSnapshot{Repository: r}
 	data, err := r.snapshotStatus()
 	if err != nil {
 		return s, err
 	}
-	if s.Files, err = parseSourceStatus(data); err != nil {
+	header, files, ok := bytes.Cut(data, []byte{0})
+	if !ok {
+		return s, errors.New("missing Git branch header")
+	}
+	if s.Branch, s.Sync, err = parseStatusBranch(string(header)); err != nil {
+		return s, err
+	}
+	s.Files, err = parseSourceStatus(files)
+	return s, err
+}
+
+func (r sourceRepository) statusSnapshot() (sourceSnapshot, error) {
+	s, err := r.fileStatus()
+	if err != nil {
 		return s, err
 	}
 	for _, f := range s.Files {
@@ -199,10 +246,6 @@ func (r sourceRepository) snapshot(limit int) (sourceSnapshot, error) {
 	if err != nil {
 		return s, err
 	}
-	branch, err := r.command("symbolic-ref", "--quiet", "--short", "HEAD")
-	if err == nil {
-		s.Branch = strings.TrimSpace(string(branch))
-	}
 	if s.Branches, err = r.branches(); err != nil {
 		return s, err
 	}
@@ -219,8 +262,6 @@ func (r sourceRepository) snapshot(limit int) (sourceSnapshot, error) {
 		return s, err
 	}
 	s.HistoryRefs = string(refs)
-	// An unconfigured upstream has no synchronization counts.
-	s.Sync, _ = r.syncStatus()
 	s.sourceHistoryPage, err = r.historyPage(s.HistoryRefs, 0, limit, sourceGraph{})
 	return s, err
 }
@@ -230,8 +271,9 @@ func (r sourceRepository) refreshSnapshot(statusOnly bool) (sourceSnapshot, erro
 		return r.snapshot(sourceHistoryPageSize)
 	}
 	snapshot, err := r.statusSnapshot()
-	snapshot.Branch = r.headLabel()
-	snapshot.Sync, _ = r.syncStatus()
+	if snapshot.Branch == "" {
+		snapshot.Branch = r.headLabel()
+	}
 	return snapshot, err
 }
 

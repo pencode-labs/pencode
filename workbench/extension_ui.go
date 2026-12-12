@@ -3,6 +3,7 @@ package workbench
 import (
 	"fmt"
 	"math"
+	"path"
 	"runtime"
 	"strconv"
 	"strings"
@@ -41,6 +42,7 @@ type pencodeExtensionUIState struct {
 type pencodeExtensionSurfaceProps struct {
 	Surface  *pencodeExtensionSurface
 	Theme    *pencodeTheme
+	Icons    *pencodeFileIcons
 	Revision uint64
 	Visible  bool
 }
@@ -62,7 +64,7 @@ type pencodeExtensionFocus struct {
 	openExtensionSettings bool
 }
 type pencodeExtensionIcon struct {
-	ref, source, foreground, copyRef string
+	ref, source, foreground, copyRef, filePath string
 }
 type pencodeExtensionFocusTarget struct {
 	ref, target string
@@ -85,6 +87,7 @@ type pencodeExtensionSurface struct {
 	model                          *workspaceModel
 	document                       *pencodeCustomDocument
 	session                        *extensions.ActionSession
+	pathSearch                     *extensionPathSearch
 	output                         *output.Channel
 	images                         map[string][]byte
 	copies                         map[string]string
@@ -380,7 +383,8 @@ func (s *pencodeExtensionSurface) setView(view *peb.EditorView) error {
 	var icons []pencodeExtensionIcon
 	var links map[string]string
 	var copies map[string]string
-	var iconErr error
+	var viewErr error
+	var searchRef, searchQuery string
 	var channel *output.Channel
 	var scrollKey string
 	scrolls := make([]pencodeExtensionScroll, 0, len(s.scrolls))
@@ -389,6 +393,12 @@ func (s *pencodeExtensionSurface) setView(view *peb.EditorView) error {
 	if err := scratch.validate(view, tree, trees, func(node *uinode.Node, hidden bool) {
 		if !hidden {
 			ref, _ := node.Attr("data-ref")
+			if query, ok := node.Attr("data-pencode-search-paths"); ok {
+				if ref == "" || searchRef != "" {
+					viewErr = fmt.Errorf("扩展 UI 只能有一个带 data-ref 的路径搜索")
+				}
+				searchRef, searchQuery = ref, query
+			}
 			href, _ := node.Attr("data-pencode-href")
 			if node.Data == "a" {
 				href, _ = node.Attr("href")
@@ -408,12 +418,25 @@ func (s *pencodeExtensionSurface) setView(view *peb.EditorView) error {
 				}
 			}
 		}
-		if name, ok := node.Attr("data-pencode-icon"); ok {
+		if file, ok := node.Attr("data-pencode-file-icon"); ok {
+			ref, _ := node.Attr("data-ref")
+			if node.Data != "img" || ref == "" || file == "" {
+				viewErr = fmt.Errorf("无效的文件图标：%s", file)
+				return
+			}
+			foreground := "icon.foreground"
+			if parent := node.Parent; parent != nil {
+				if selected, _ := parent.Attr("aria-selected"); selected == "true" {
+					foreground = "list.activeSelectionForeground"
+				}
+			}
+			icons = append(icons, pencodeExtensionIcon{ref: ref, filePath: file, foreground: foreground})
+		} else if name, ok := node.Attr("data-pencode-icon"); ok {
 			ref, _ := node.Attr("data-ref")
 			source := "icons/" + name + ".svg"
 			_, known := s.model.workbenchTheme.icons[pencodeIconKey{source, "icon.foreground"}]
 			if node.Data != "img" || ref == "" || !known {
-				iconErr = fmt.Errorf("无效的 IDE 图标：%s", name)
+				viewErr = fmt.Errorf("无效的 IDE 图标：%s", name)
 			} else {
 				foreground := "icon.foreground"
 				for parent := node.Parent; parent != nil; parent = parent.Parent {
@@ -528,8 +551,8 @@ func (s *pencodeExtensionSurface) setView(view *peb.EditorView) error {
 	}); err != nil {
 		return err
 	}
-	if iconErr != nil {
-		return iconErr
+	if viewErr != nil {
+		return viewErr
 	}
 	for i := range focusTargets {
 		target := &focusTargets[i]
@@ -555,7 +578,10 @@ func (s *pencodeExtensionSurface) setView(view *peb.EditorView) error {
 			}
 			for _, icon := range surface.icons {
 				source := icon.source
-				if icon.copyRef != "" && icon.copyRef == surface.copiedRef {
+				if icon.filePath != "" {
+					file, folder := strings.CutSuffix(icon.filePath, "/")
+					source = treeIcon(&treeProps{Model: surface.model, Project: surface.project, Name: path.Base(file), Path: file, IsDir: folder})
+				} else if icon.copyRef != "" && icon.copyRef == surface.copiedRef {
 					source = "icons/check.svg"
 				}
 				target.Attr(icon.ref, "src", surface.model.themedIcon(source, icon.foreground))
@@ -716,6 +742,7 @@ func (s *pencodeExtensionSurface) setView(view *peb.EditorView) error {
 		}
 	}
 	s.setTerminals(terminals)
+	s.setPathSearch(searchRef, searchQuery)
 	s.scrolls, s.scrollKey, s.fill = scrolls, scrollKey, fill
 	s.definition, s.bindings, s.focus = definition, view.Events, focus
 	s.regions, scratch.regions = regions, s.regions
@@ -749,7 +776,9 @@ func (draft *pencodeExtensionInput) captureFocused(world *module.Content, contro
 		}
 		field := world.Ref[engineui.TextField](entity)
 		control := world.Ref[htmlui.Control](entity)
-		if field != nil && control != nil && field.Value != control.DefaultValue {
+		// A new caret revision commits an explicit edit, even when the
+		// completed text matches the previous authored value.
+		if !f.placeCaret && field != nil && control != nil && field.Value != control.DefaultValue {
 			*draft = pencodeExtensionInput{f.id, field.Value, control.DefaultValue, field.Anchor, field.Caret}
 		}
 		return i
@@ -1033,7 +1062,7 @@ func (model *workspaceModel) refreshExtensionSurface(s *pencodeExtensionSurface)
 			continue
 		}
 		world.Mut[htmlui.Component[pencodeExtensionSurfaceProps, struct{}]](entity).Props = pencodeExtensionSurfaceProps{
-			Surface: s, Theme: model.workbenchTheme, Revision: s.revision, Visible: s.live(),
+			Surface: s, Theme: model.workbenchTheme, Icons: model.fileIcons, Revision: s.revision, Visible: s.live(),
 		}
 		world.UpdateState[pencodeExtensionSurfaceProps, struct{}](entity, func(*struct{}) {})
 		if model.app != nil {
@@ -1062,7 +1091,7 @@ func (model *workspaceModel) renderExtensionUI(view *htmlui.View) {
 		} else if s.ui.Kind == peb.EditorTab {
 			slot = "extension-editor"
 		}
-		view.AppendComponentChild(slot, componentKey(s.rootID), state.wrapper, pencodeExtensionSurfaceProps{Surface: s, Theme: model.workbenchTheme, Revision: s.revision, Visible: s.live()}, struct{}{})
+		view.AppendComponentChild(slot, componentKey(s.rootID), state.wrapper, pencodeExtensionSurfaceProps{Surface: s, Theme: model.workbenchTheme, Icons: model.fileIcons, Revision: s.revision, Visible: s.live()}, struct{}{})
 	}
 	setPanelVisible(view, "extension-pane", model.bottom.active == pencodePanelExtension)
 	setPanelVisible(view, "extension-editor", state.editor != nil)
@@ -1110,6 +1139,7 @@ func (model *workspaceModel) closeExtensionSurface(s *pencodeExtensionSurface, r
 		}
 	}
 	s.setTerminals(nil)
+	s.setPathSearch("", "")
 	s.images = model.replaceExtensionImages(s.images, nil)
 	s.send(peb.EditorEvent{Kind: "close"}, reason)
 	if restore && wasLive && s.project == model.activeProjectState() && state.overlay == nil && model.fontResources != nil {
@@ -1134,6 +1164,7 @@ func (model *workspaceModel) clearProjectExtensionUI(project *pencodeProject, st
 			continue
 		}
 		s.setTerminals(nil)
+		s.setPathSearch("", "")
 		s.images = model.replaceExtensionImages(s.images, nil)
 		// No lifecycle RPC after unload/disconnect.
 		if state.overlay == s {

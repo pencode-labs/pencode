@@ -568,14 +568,20 @@ func TestFolderSearchToolbar(t *testing.T) {
 	}
 	s.rebuildPage(folderSearchRow{})
 	markPencodeRootDirtyByModel(world, m)
-	for _, zoom := range []int{70, 150, 100} {
+	for _, test := range []struct{ zoom, size int }{
+		{70, pencodeDefaultUIFontSize},
+		{150, pencodeMaxUIFontSize},
+		{100, pencodeDefaultUIFontSize},
+	} {
+		zoom := test.zoom
+		world.Mut[html.Surface](m.surface).FontSize = float64(test.size)
 		m.setZoom(world, zoom)
 		for range 2 {
 			languageInteractionStep(t, app)
 		}
 		stat := editorContextBounds(t, m, "folder-search-status")
 		button := editorContextBounds(t, m, "folder-search-fold-all")
-		if stat.Height < 18 || stat.X+stat.Width > button.X {
+		if stat.Height < float32(test.size)*1.25 || stat.X+stat.Width > button.X {
 			t.Fatalf("toolbar at %d%%: status=%+v button=%+v", zoom, stat, button)
 		}
 		found := false

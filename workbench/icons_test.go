@@ -277,13 +277,28 @@ func TestExtensionUIReusesIDEIconTextures(t *testing.T) {
 	}
 	if err := model.applyExtensionUI("icons", &extensions.ActionSession{}, peb.UI{
 		ID: "icons", Kind: peb.EditorTab, View: &peb.EditorView{
-			HTML: `<main class="codex-workspace"><div class="codex-history-header"><button id="pencode-extension-edit-button" class="codex-icon-button"><img id="pencode-extension-edit" data-ref="edit" data-pencode-icon="edit" alt=""></button><div data-ref="region" data-pencode-region><button id="pencode-extension-refresh-button" class="codex-icon-button"><img id="pencode-extension-refresh" data-ref="refresh" data-pencode-icon="refresh-cw" alt=""></button></div></div></main>`,
-			CSS:  string(css),
+			HTML: `<main class="codex-workspace"><div class="codex-history-header">
+				<button id="pencode-extension-edit-button" class="codex-icon-button"><img id="pencode-extension-edit" data-ref="edit" data-pencode-icon="edit" alt=""></button>
+				<div data-ref="region" data-pencode-region>
+					<button id="pencode-extension-refresh-button" class="codex-icon-button"><img id="pencode-extension-refresh" data-ref="refresh" data-pencode-icon="refresh-cw" alt=""></button>
+					<button id="pencode-extension-file-button" class="codex-icon-button"><img id="pencode-extension-file" data-ref="file" data-pencode-file-icon="src/main.go" alt=""></button>
+					<button id="pencode-extension-folder-button" class="codex-icon-button"><img id="pencode-extension-folder" data-ref="folder" data-pencode-file-icon="src/" alt=""></button>
+				</div></div></main>`,
+			CSS: string(css),
 		},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	for _, theme := range []string{"light-plus", "dark-plus"} {
+	icons := newPencodeFileIcons(peb.IconTheme{Rules: []peb.IconRule{
+		{Match: peb.FileSuffix, Pattern: ".go", Path: "icons/code.svg"},
+		{Match: peb.FolderName, Pattern: "src", Path: "icons/folder-opened.svg"},
+	}})
+	for _, test := range []struct {
+		icons *pencodeFileIcons
+		theme string
+	}{{nil, "light-plus"}, {nil, "dark-plus"}, {icons, "dark-plus"}} {
+		theme := test.theme
+		model.fileIcons = test.icons
 		model.selectTheme(theme)
 		markPencodeRootDirtyByModel(model.fontResources, model)
 		if _, err := app.Step(); err != nil {
@@ -292,6 +307,8 @@ func TestExtensionUIReusesIDEIconTextures(t *testing.T) {
 		for _, icon := range []struct{ id, source string }{
 			{"pencode-extension-edit", "icons/edit.svg"},
 			{"pencode-extension-refresh", "icons/refresh-cw.svg"},
+			{"pencode-extension-file", treeIcon(&treeProps{Model: model, Name: "main.go"})},
+			{"pencode-extension-folder", treeIcon(&treeProps{Model: model, Project: model.activeProjectState(), Name: "src", Path: "src", IsDir: true})},
 		} {
 			bounds := editorContextBounds(t, model, icon.id)
 			if bounds.Width != 16 || bounds.Height != 16 {

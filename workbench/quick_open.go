@@ -89,7 +89,7 @@ type pencodeQuickJob struct {
 	backend         *client.Client
 	project         *pencodeProject
 	history         [pencodeQuickHistoryLimit]string
-	root, query     string
+	query           string
 	index, revision uint64
 	historyCount    int
 }
@@ -129,6 +129,40 @@ func (model *workspaceModel) pollQuickMatches() bool {
 	})
 	return changed
 }
+func (model *workspaceModel) newPathSearchWorker(quickOpen bool) (*latestWorker[pencodeQuickJob, pencodeQuickResult], context.CancelFunc) {
+	workerCtx, stop := context.WithCancel(context.Background())
+	worker := newLatestWorker(func(job pencodeQuickJob, result *pencodeQuickResult) bool {
+		result.job = job
+		ctx, cancel := context.WithTimeout(workerCtx, 10*time.Second)
+		defer cancel()
+		query, line := job.query, 0
+		if quickOpen {
+			query, line = pencodeQuickLocation(query)
+		}
+		result.paths, result.err = job.backend.SearchPaths(ctx, job.index, query, line == 0, job.history[:job.historyCount])
+		return true
+	}, func(result *pencodeQuickResult) { *result = pencodeQuickResult{} }, nil, model.backgroundWake())
+	return worker, stop
+}
+
+func (model *workspaceModel) pathSearchJob(project *pencodeProject, query string, revision uint64) pencodeQuickJob {
+	job := pencodeQuickJob{backend: project.backend, project: project, index: project.index, query: query, revision: revision}
+	if model.session != nil && model.session.quickHistory != nil {
+		key := project.historyKey
+		if key == "" {
+			key = project.Path
+		}
+		history := model.session.quickHistory
+		for _, entry := range history.entries[:history.count] {
+			if entry.project == key {
+				job.history[job.historyCount] = entry.path
+				job.historyCount++
+			}
+		}
+	}
+	return job
+}
+
 func (model *workspaceModel) refreshQuickMatches() {
 	project := model.activeProjectState()
 	if project == nil || project.index == 0 {
@@ -140,28 +174,10 @@ func (model *workspaceModel) refreshQuickMatches() {
 		return
 	}
 	if model.quickWorker == nil {
-		workerCtx, stop := context.WithCancel(context.Background())
-		model.quickCancel = stop
-		model.quickWorker = newLatestWorker(func(job pencodeQuickJob, result *pencodeQuickResult) bool {
-			result.job = job
-			ctx, cancel := context.WithTimeout(workerCtx, 10*time.Second)
-			defer cancel()
-			query, line := pencodeQuickLocation(job.query)
-			result.paths, result.err = job.backend.SearchPaths(ctx, job.index, query, line == 0, job.history[:job.historyCount])
-			return true
-		}, func(result *pencodeQuickResult) { *result = pencodeQuickResult{} }, nil, model.backgroundWake())
+		model.quickWorker, model.quickCancel = model.newPathSearchWorker(true)
 	}
 	model.quickRevision++
-	job := pencodeQuickJob{backend: model.backend, project: project, index: project.index, root: project.Path, query: model.quickQuery, revision: model.quickRevision}
-	if model.session != nil && model.session.quickHistory != nil {
-		history := model.session.quickHistory
-		for _, entry := range history.entries[:history.count] {
-			if entry.project == model.historyProject() {
-				job.history[job.historyCount] = entry.path
-				job.historyCount++
-			}
-		}
-	}
+	job := model.pathSearchJob(project, model.quickQuery, model.quickRevision)
 	model.quickCachedQuery, model.quickProjectPath = model.quickQuery, project.Path
 	model.quickSnapshot = project.index
 	// Keep visible results selectable while file events refresh their index.

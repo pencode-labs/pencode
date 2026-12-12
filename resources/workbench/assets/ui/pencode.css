@@ -1156,9 +1156,9 @@ textarea:focus {
 .pencode-folder-label { flex-shrink: 0; }
 .pencode-folder-project { max-width: 30%; min-width: 0; gap: 5px; padding: 0 8px; height: 27px; border-left: 1px solid var(--vscode-widget-border); }
 .pencode-folder-project img { flex: 0 0 14px; width: 14px; height: 14px; }
+.pencode-folder-project span { line-height: 18px; }
 .pencode-folder-project span, .pencode-folder-toolbar .pencode-folder-status {
     min-width: 0;
-    line-height: 18px;
     text-box-trim: none;
     overflow-x: clip;
     overflow-y: visible;
@@ -1199,7 +1199,7 @@ textarea:focus {
 }
 .pencode-folder-toolbar { flex-shrink: 0; min-height: 36px; padding: 4px 18px; border-top: 1px solid var(--vscode-widget-border); }
 .pencode-folder-pagination { gap: 2px; }
-.pencode-folder-status { flex: 1; font-size: calc(12rem / 14); color: var(--vscode-descriptionForeground); }
+.pencode-folder-status { flex: 1; padding: 2px 0; font-size: calc(12rem / 14); line-height: 1.5; color: var(--vscode-descriptionForeground); }
 .pencode-folder-results { display: flex; flex-direction: column; min-height: 0; max-height: 360px; padding: 0 8px 8px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--vscode-scrollbarSlider-background) transparent; }
 .pencode-folder-group { display: flex; flex: 0 0 auto; flex-direction: column; min-width: 0; }
 .pencode-folder-spacer { flex-shrink: 0; }
@@ -1208,7 +1208,7 @@ textarea:focus {
 .pencode-folder-location[aria-selected="true"], .pencode-folder-result.active { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
 .pencode-folder-location { display: flex; flex: 0 0 auto; height: 28px; width: 100%; text-align: left; align-items: center; gap: 6px; min-width: 0; padding: 4px 10px; font-size: calc(12rem / 14); line-height: 1.3; }
 .pencode-folder-path { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
-.pencode-folder-position { flex-shrink: 0; min-width: 48px; text-align: right; font-family: monospace; font-size: calc(11rem / 14); opacity: .8; }
+.pencode-folder-position { flex-shrink: 0; min-width: 32px; text-align: right; font-family: monospace; font-size: calc(11rem / 14); opacity: .8; }
 .pencode-folder-preview { flex: 1; min-width: 0; font-family: monospace; font-size: calc(13rem / 14); line-height: 1.4; color: var(--vscode-editor-foreground); white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 .pencode-folder-group span { text-box-trim: none; }
 .pencode-folder-location span, .pencode-folder-result span { pointer-events: none; }

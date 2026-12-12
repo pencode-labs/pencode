@@ -118,6 +118,16 @@ func TestCodexPermissionMenuAnchorsToButton(t *testing.T) {
 }
 
 func TestCodexComposerCompletions(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"main.go", "codex-context.txt"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("context"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(root, "codex-context"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ONIX_PENCODE_PROFILE_PROJECT", root)
 	t.Setenv("PENCODE_CODEX_PATH", codexFixtureExecutable(t))
 	t.Setenv("PENCODE_CODEX_FIXTURE", "1")
 	t.Setenv("PENCODE_CODEX_REQUIRE_SKILL", "1")
@@ -628,10 +638,6 @@ func testCodexStatusBarWorkspace(t *testing.T, startupGate string) {
 		return
 	}
 	if os.Getenv("PENCODE_CODEX_COMPLETION") == "1" {
-		name := "codex-context.txt"
-		if err := os.WriteFile(filepath.Join(model.projectPath, name), []byte("context"), 0o600); err != nil {
-			t.Fatal(err)
-		}
 		promptID := waitControl(surface, "prompt")
 		editorContextClick(t, app, model, state, promptID)
 		value := func() string {
@@ -683,15 +689,17 @@ func testCodexStatusBarWorkspace(t *testing.T, startupGate string) {
 		state.Enqueue(input.Event{Kind: input.EventTextInput, Text: "@codex-context"})
 		phase = "open file suggestions"
 		wait(func() bool {
-			return strings.Contains(surface.view.HTML, `role="listbox"`) && focused()
+			return strings.Contains(surface.view.HTML, `data-pencode-file-icon="codex-context/"`) &&
+				strings.Contains(surface.view.HTML, `data-pencode-file-icon="codex-context.txt"`) && focused()
 		})
+		press(input.KeyDown)
 		press(input.KeyTab)
 		phase = "accept file"
 		wait(func() bool {
-			return strings.Contains(surface.view.HTML, `data-ref="remove-file/0"`) && value() == "[@codex-context.txt](codex-context.txt) " && focused()
+			return !strings.Contains(surface.view.HTML, `role="listbox"`) && value() == "[codex-context.txt](codex-context.txt) " && focused()
 		})
-		if value() != "[@codex-context.txt](codex-context.txt) " {
-			t.Fatal("file completion did not replace mention", value())
+		if strings.Contains(surface.view.HTML, `data-ref="remove-file/0"`) {
+			t.Fatal("file completion added an attachment")
 		}
 		control, _ = model.fontResources.HTMLControl(model.surface, promptID)
 		if model.fontResources.FocusedControl() != control {
@@ -705,9 +713,10 @@ func testCodexStatusBarWorkspace(t *testing.T, startupGate string) {
 			return strings.Contains(surface.view.HTML, `role="option"`) && strings.Contains(surface.view.HTML, ">fixture-review</span>") && strings.Contains(surface.view.HTML, `class="codex-completion-icon"`) && !strings.Contains(surface.view.HTML, `class="codex-completion-label">/`) && value() == "/fixture-r" && focused()
 		})
 		press(input.KeyEnter)
-		phase = "show selected skill chip"
+		phase = "insert selected skill link"
+		skillLink := "[fixture-review](" + filepath.ToSlash(filepath.Join(model.projectPath, "skills", "fixture-review", "SKILL.md")) + ") "
 		wait(func() bool {
-			return value() == "" && strings.Contains(surface.view.HTML, `data-ref="remove-skill/0"`) && strings.Contains(surface.view.HTML, ">Fixture Review</span>") && focused()
+			return value() == skillLink && focused()
 		})
 		control, _ = model.fontResources.HTMLControl(model.surface, promptID)
 		field = model.fontResources.Mut[engineui.TextField](control)
@@ -718,11 +727,8 @@ func testCodexStatusBarWorkspace(t *testing.T, startupGate string) {
 		press(input.KeyEnter)
 		phase = "complete skill before menu arrives"
 		wait(func() bool {
-			return value() == "" && strings.Contains(surface.view.HTML, `data-ref="remove-skill/0"`) && focused()
+			return value() == skillLink && focused()
 		})
-		if strings.Contains(surface.view.HTML, `data-ref="remove-skill/1"`) || strings.Contains(surface.view.HTML, "[$fixture-review]") {
-			t.Fatal("skill selection duplicated the chip or exposed Markdown")
-		}
 		if strings.Contains(surface.view.HTML, `role="listbox"`) {
 			t.Fatal("skill completion retained its menu")
 		}
@@ -730,7 +736,7 @@ func testCodexStatusBarWorkspace(t *testing.T, startupGate string) {
 		press(input.KeyEnter)
 		phase = "send skill input to app-server"
 		wait(func() bool { return strings.Contains(surface.view.HTML, "Thread permissions:") })
-		wait(func() bool { return !strings.Contains(surface.view.HTML, `data-ref="remove-skill/0"`) && value() == "" })
+		wait(func() bool { return value() == "" })
 		return
 	}
 	if os.Getenv("PENCODE_CODEX_PERMISSION_MENU") == "1" {

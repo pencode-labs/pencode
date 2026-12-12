@@ -357,7 +357,7 @@ func (a *workspaceModel) sourceAction(id string) {
 			snapshot, err := repository.refreshSnapshot(true)
 			result := sourceResult{Repositories: roots, Snapshot: &snapshot, DiffPath: name, Err: err, StatusOnly: true}
 			if roots != nil && !slices.Equal(knownRoots, roots) {
-				result.RepositoryRefs, result.RepositorySync = repository.repositoryHeads(roots, &snapshot)
+				repository.readRepositories(roots, &result, false)
 			}
 			return result
 		})

@@ -9,9 +9,8 @@ require (
 	github.com/coder/websocket v1.8.15
 	github.com/ebitengine/purego v0.11.3
 	github.com/eugenioenko/regexp2/v2 v2.8.3
-	github.com/go-gl/mathgl v1.2.0
 	github.com/google/pprof v0.0.0-20261118010117-084b33a85f63
-	github.com/onix-engine/onix v0.11.0
+	github.com/onix-engine/onix v0.13.0
 	github.com/yuin/goldmark/v2 v2.1.16
 	golang.org/x/image v0.48.0
 	golang.org/x/mod v0.43.0

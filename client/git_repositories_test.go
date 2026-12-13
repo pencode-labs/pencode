@@ -99,6 +99,8 @@ func TestIndexRepositoryDiscovery(t *testing.T) {
 	}
 	first := filepath.Join(root, "a")
 	initRepo(first)
+	initRepo(filepath.Join(root, "dist", "repo"))
+	initRepo(filepath.Join(root, "src", "node_modules", "pkg"))
 	id := open()
 	check(id, filepath.ToSlash(first))
 	second := filepath.Join(root, "b")

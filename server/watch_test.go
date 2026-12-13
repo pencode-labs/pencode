@@ -80,9 +80,10 @@ func TestWorkspaceWatchRebuildReconcilesDirectories(t *testing.T) {
 	if err := os.Remove(removed); err != nil {
 		t.Fatal(err)
 	}
-	added := filepath.Join(root, "added", "nested")
+	added := filepath.Join(root, "node_modules", "pkg", "dist")
 	git := filepath.Join(root, ".git", "refs", "heads")
-	for _, name := range []string{added, git} {
+	dependencyGit := filepath.Join(added, ".git")
+	for _, name := range []string{dependencyGit, git} {
 		if err := os.MkdirAll(name, 0700); err != nil {
 			t.Fatal(err)
 		}
@@ -92,6 +93,9 @@ func TestWorkspaceWatchRebuildReconcilesDirectories(t *testing.T) {
 	}
 	if _, exists := w.directories[removed]; exists {
 		t.Fatal("removed directory retained after rebuild")
+	}
+	if _, exists := w.directories[dependencyGit]; exists {
+		t.Fatal("dependency Git metadata added to workspace watches")
 	}
 	for _, directory := range []string{added, git} {
 		if _, ok := w.directories[directory]; !ok {
@@ -170,8 +174,8 @@ func TestWorkspaceWatchClassifiesEventsWithoutAllocating(t *testing.T) {
 		{".pencode-save-abc", filewatch.Create | filewatch.Write | filewatch.Rename, 0},
 		{filepath.Join(".git", "index.lock"), filewatch.Write, 0},
 		{filepath.Join(".git", "objects"), filewatch.Create, 0},
-		{"node_modules", filewatch.Create, 0},
-		{"dist", filewatch.Create, 0},
+		{"node_modules", filewatch.Remove, protocol.WorkspaceTreeChanged | protocol.WorkspaceGitChanged},
+		{"dist", filewatch.Remove, protocol.WorkspaceTreeChanged | protocol.WorkspaceGitChanged},
 	} {
 		t.Run(fmt.Sprint(test.name, test.op), func(t *testing.T) {
 			w := &workspaceWatch{directories: map[string]bool{root: false, git: true}}

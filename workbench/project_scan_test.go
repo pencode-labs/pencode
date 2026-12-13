@@ -106,8 +106,14 @@ func TestPencodeLoadProjectDefersTreeWithoutOpeningFiles(t *testing.T) {
 	if model.activeFile() != nil || len(project.Files) != 0 || len(project.Tabs) != 0 || project.ActivePath != "" || project.PreviewPath != "" || project.Status != "" {
 		t.Fatalf("opening a project opened a file or left a status: %+v", project)
 	}
-	if len(project.Entries) != 3 || project.Entries[0].Path != "src" || project.Entries[1].Path != "src/first.go" || project.Entries[1].Depth != 1 || project.Entries[2].Path != "main.go" {
+	want := []string{"dist", "dist/first.go", "node_modules", "node_modules/first.go", "src", "src/first.go", "main.go"}
+	if len(project.Entries) != len(want) {
 		t.Fatalf("unexpected tree entries: %+v", project.Entries)
+	}
+	for i, entry := range project.Entries {
+		if entry.Path != want[i] || int(entry.Depth) != strings.Count(want[i], "/") {
+			t.Fatalf("tree entry %d = %+v, want %q", i, entry, want[i])
+		}
 	}
 	if allocations := testing.AllocsPerRun(100, func() {
 		if model.pollProjectScans() {
@@ -120,7 +126,7 @@ func TestPencodeLoadProjectDefersTreeWithoutOpeningFiles(t *testing.T) {
 
 func TestPencodeScanShowsRootBeforeWatchIsReady(t *testing.T) {
 	root := t.TempDir()
-	for _, name := range []string{"a", "z", ".git", "node_modules", "dist"} {
+	for _, name := range []string{".git", "node_modules", "dist"} {
 		if err := os.Mkdir(filepath.Join(root, name), 0700); err != nil {
 			t.Fatal(err)
 		}
@@ -159,7 +165,7 @@ func TestPencodeScanShowsRootBeforeWatchIsReady(t *testing.T) {
 			t.Fatal("root listing waited for recursive watch setup")
 		}
 	}
-	if p.scan == nil || p.index != 0 || p.Entries[0].Path != "a" || p.Entries[1].Path != "z" {
+	if p.scan == nil || p.index != 0 || p.Entries[0].Path != "dist" || p.Entries[1].Path != "node_modules" {
 		t.Fatal("root preview started indexing before the watch was ready or lost directory ordering")
 	}
 	for _, entry := range p.Entries {
@@ -186,7 +192,7 @@ func TestPencodeScanShowsRootBeforeWatchIsReady(t *testing.T) {
 	if len(p.Entries) != rootFiles+4 || p.index == 0 || p.Status != "" {
 		t.Fatalf("index did not replace the preview: count=%d status=%q", len(p.Entries), p.Status)
 	}
-	for i, name := range []string{"a", "a/child.go", "z", "z/child.go", "added.go"} {
+	for i, name := range []string{"dist", "dist/child.go", "node_modules", "node_modules/child.go", "added.go"} {
 		if p.Entries[i].Path != name {
 			t.Fatalf("index order at %d: got %q, want %q", i, p.Entries[i].Path, name)
 		}

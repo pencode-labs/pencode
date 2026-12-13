@@ -2139,12 +2139,7 @@ func (model *workspaceModel) reloadProjectFromDisk(project *pencodeProject) {
 }
 
 func skipProjectEntry(name string) bool {
-	switch name {
-	case ".DS_Store", ".git", "dist", "node_modules":
-		return true
-	default:
-		return false
-	}
+	return name == ".DS_Store" || name == ".git"
 }
 
 func isTextFile(name string) bool { return protocol.IsTextFile(name) }

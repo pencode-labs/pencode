@@ -202,16 +202,16 @@ func TestServerIndexPagesSearchAndWorkspaceLifetime(t *testing.T) {
 			break
 		}
 	}
-	if len(all) != 306 || all[0].Path != "src" {
-		t.Fatalf("wrong index order or excludes: %d %+v", len(all), all[:1])
+	if len(all) != 309 || all[0].Path != "dist" || all[1].Path != "node_modules" || all[2].Path != "node_modules/hidden.go" || all[3].Path != "src" {
+		t.Fatalf("wrong index order or excludes: %d %+v", len(all), all[:min(4, len(all))])
 	}
 	paths, err := c.SearchPaths(t.Context(), id, "", false, nil)
 	if err != nil || len(paths) != 128 {
 		t.Fatalf("unranked search returned %d paths, %v", len(paths), err)
 	}
 	for i, name := range paths {
-		if name != all[i+1].Path { // The first index entry is the src directory.
-			t.Fatalf("unranked result %d = %q, want %q", i, name, all[i+1].Path)
+		if want := fmt.Sprintf("src/file-%03d.go", i); name != want {
+			t.Fatalf("unranked result %d = %q, want %q", i, name, want)
 		}
 	}
 	// The empty folder follows 301 matching files in the snapshot.

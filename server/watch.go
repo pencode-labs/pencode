@@ -133,14 +133,18 @@ func (w *workspaceWatch) record(event filewatch.Event) {
 	w.fileCount++
 }
 
-func skipWatchDirectory(name string, metadata bool) bool {
-	if metadata {
-		return name == "objects" || name == "logs" || name == "hooks"
-	}
-	return name == "node_modules" || name == "dist"
+func skipGitWatchDirectory(name string) bool {
+	return name == "objects" || name == "logs" || name == "hooks"
 }
 
 func (w *workspaceWatch) addGit(ctx context.Context, name string) error {
+	if relative, ok := watchRelativePath(w.journal.root, name); ok {
+		for part := range strings.SplitSeq(relative, string(filepath.Separator)) {
+			if treeOnlyDirectory(part) {
+				return nil
+			}
+		}
+	}
 	info, err := os.Stat(name)
 	if err != nil {
 		return err
@@ -203,7 +207,7 @@ func (w *workspaceWatch) add(ctx context.Context, root string, metadata bool) er
 		if !entry.IsDir() {
 			return nil
 		}
-		if name != root && skipWatchDirectory(entry.Name(), metadata) {
+		if name != root && metadata && skipGitWatchDirectory(entry.Name()) {
 			return fs.SkipDir
 		}
 		if _, exists := w.directories[name]; exists {
@@ -225,19 +229,24 @@ func (w *workspaceWatch) add(ctx context.Context, root string, metadata bool) er
 	})
 }
 
-func (w *workspaceWatch) event(ctx context.Context, event filewatch.Event) error {
-	// Native event paths are already clean. Split without Dir's Windows
-	// volume concatenation, preserving drive, UNC and Unix roots.
-	parent, name := filepath.Split(event.Name)
-	if _, archived := watchRelativePath(w.historyDirectory, event.Name); archived || strings.HasPrefix(name, workspace.SaveTemporaryPrefix) || strings.HasPrefix(name, ".pencode-paste-") {
-		return nil
-	}
+// Native event paths are already clean. Split without Dir's Windows
+// volume concatenation, preserving drive, UNC and Unix roots.
+func splitWatchPath(path string) (parent, name string) {
+	parent, name = filepath.Split(path)
 	if len(parent) > len(filepath.VolumeName(parent))+1 {
 		parent = parent[:len(parent)-1]
 	}
-	metadata := w.directories[parent]
+	return parent, name
+}
+
+func (w *workspaceWatch) event(ctx context.Context, event filewatch.Event) error {
+	parent, name := splitWatchPath(event.Name)
+	if _, archived := watchRelativePath(w.historyDirectory, event.Name); archived || strings.HasPrefix(name, workspace.SaveTemporaryPrefix) || strings.HasPrefix(name, ".pencode-paste-") {
+		return nil
+	}
+	metadata := false
 	base := w.journal.root
-	for directory := parent; directory != ""; directory = filepath.Dir(directory) {
+	for directory := parent; directory != ""; {
 		if value, exists := w.directories[directory]; exists {
 			metadata = value
 			if metadata {
@@ -245,31 +254,36 @@ func (w *workspaceWatch) event(ctx context.Context, event filewatch.Event) error
 			}
 			break
 		}
-		if directory == filepath.Dir(directory) {
+		next, _ := splitWatchPath(directory)
+		if next == directory {
 			break
 		}
+		directory = next
 	}
+	treeOnly := false
 	if relative, ok := watchRelativePath(base, event.Name); ok {
 		for part := range strings.SplitSeq(relative, string(filepath.Separator)) {
-			if part == "node_modules" || part == "dist" || metadata && (part == "objects" || part == "logs" || part == "hooks") {
+			if metadata && skipGitWatchDirectory(part) || treeOnly && part == ".git" {
 				return nil
 			}
-			if part == ".git" && name != ".git" {
-				metadata = true
+			if !metadata {
+				treeOnly = treeOnly || treeOnlyDirectory(part)
+				metadata = part == ".git" && name != ".git"
 			}
 		}
 	}
-	if skipWatchDirectory(name, metadata) || metadata && strings.HasSuffix(name, ".lock") {
+	if metadata && strings.HasSuffix(name, ".lock") {
 		return nil
+	}
+	gitPointer := name == ".git"
+	createdDirectory := false
+	if event.Has(filewatch.Create) {
+		info, err := os.Lstat(event.Name)
+		createdDirectory = err == nil && info.IsDir()
 	}
 	if !metadata {
 		_, watchedDirectory := w.directories[event.Name]
-		event.Directory = event.Directory || watchedDirectory
-		if !event.Directory && event.Has(filewatch.Create) {
-			if info, err := os.Lstat(event.Name); err == nil {
-				event.Directory = info.IsDir()
-			}
-		}
+		event.Directory = event.Directory || watchedDirectory || createdDirectory
 		w.record(event)
 	}
 	changes := protocol.WorkspaceGitChanged
@@ -280,7 +294,6 @@ func (w *workspaceWatch) event(ctx context.Context, event filewatch.Event) error
 	if name == ".gitignore" || metadata && (name == "index" || name == "exclude" || name == "config") {
 		changes |= protocol.WorkspaceTreeChanged | protocol.WorkspaceIgnoreChanged
 	}
-	gitPointer := name == ".git"
 	if gitPointer {
 		metadata = false
 	}
@@ -291,13 +304,13 @@ func (w *workspaceWatch) event(ctx context.Context, event filewatch.Event) error
 			changes |= protocol.WorkspaceRepositoriesChanged
 		}
 	}
-	if event.Has(filewatch.Create) || gitPointer && event.Has(filewatch.Write) {
+	if createdDirectory || gitPointer && event.Has(filewatch.Create|filewatch.Write) {
 		var err error
 		if gitPointer {
 			changes |= protocol.WorkspaceRepositoriesChanged
 			err = w.addGit(ctx, event.Name)
-		} else if info, statErr := os.Lstat(event.Name); statErr == nil && info.IsDir() {
-			if !metadata {
+		} else {
+			if !metadata && !treeOnly {
 				changes |= protocol.WorkspaceRepositoriesChanged
 			}
 			err = w.add(ctx, event.Name, metadata)
@@ -308,7 +321,7 @@ func (w *workspaceWatch) event(ctx context.Context, event filewatch.Event) error
 	}
 	if event.Has(filewatch.Remove | filewatch.Rename) {
 		if _, watched := w.directories[event.Name]; watched {
-			if !metadata {
+			if !metadata && !treeOnly {
 				changes |= protocol.WorkspaceRepositoriesChanged
 			}
 			for directory := range w.directories {

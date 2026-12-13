@@ -84,8 +84,8 @@ func repositoryRoots(ctx context.Context, root string, candidates []string) ([]s
 				return nil, errors.New("repository scan exceeds 262144 entry budget")
 			}
 			for _, entry := range children {
-				switch entry.Name() {
-				case ".git":
+				name := entry.Name()
+				if name == ".git" {
 					if len(roots) >= maxRepositoryRoots {
 						f.Close()
 						return nil, errors.New("repository count exceeds budget")
@@ -93,11 +93,8 @@ func repositoryRoots(ctx context.Context, root string, candidates []string) ([]s
 					if directory != root {
 						add(directory) // Includes submodule and worktree .git files.
 					}
-				case "node_modules", "dist":
-				default:
-					if entry.IsDir() {
-						pending = append(pending, filepath.Join(directory, entry.Name()))
-					}
+				} else if entry.IsDir() && !treeOnlyDirectory(name) {
+					pending = append(pending, filepath.Join(directory, name))
 				}
 			}
 			if readErr != nil {

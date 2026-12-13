@@ -11,8 +11,8 @@ import (
 
 func TestTreeGitIgnoreScanAndLiveRefresh(t *testing.T) {
 	r := sourceTestRepository(t)
-	sourceTestWrite(t, r, ".gitignore", "cache/\n*.log\n!keep.log\n")
-	for _, name := range []string{"cache/deep/file.go", "debug.log", "keep.log", "tracked.log", "scope/debug.log", "scope/main.go"} {
+	sourceTestWrite(t, r, ".gitignore", "dist/\nnode_modules/\n*.log\n!keep.log\n")
+	for _, name := range []string{"dist/main.js", "node_modules/pkg/index.js", "debug.log", "keep.log", "tracked.log", "scope/debug.log", "scope/main.go"} {
 		sourceTestWrite(t, r, name, "")
 	}
 	sourceTestGit(t, r, "add", "-f", "tracked.log")
@@ -29,7 +29,8 @@ func TestTreeGitIgnoreScanAndLiveRefresh(t *testing.T) {
 	t.Cleanup(p.stopWatch)
 	waitPencodeProjectScan(t, p, func() { m.pollProjectScans() })
 	want := map[string]bool{
-		"cache": true, "cache/deep": true, "cache/deep/file.go": true,
+		"dist": true, "dist/main.js": true,
+		"node_modules": true, "node_modules/pkg": true, "node_modules/pkg/index.js": true,
 		"debug.log": true, "keep.log": false, "tracked.log": false,
 		"nested": false, "nested/debug.log": false, "nested/build.tmp": true,
 	}
@@ -65,7 +66,7 @@ func TestTreeGitIgnoreScanAndLiveRefresh(t *testing.T) {
 		m.pollProjectWatches()
 		updated := p.scan == nil
 		for _, entry := range p.Entries {
-			if entry.Path == "cache" || entry.Path == "debug.log" {
+			if entry.Path == "dist" || entry.Path == "node_modules" || entry.Path == "debug.log" {
 				updated = updated && !entry.Ignored
 			}
 		}

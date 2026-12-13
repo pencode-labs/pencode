@@ -35,7 +35,7 @@ func (r *indexPaths) Read(buf []byte) (int, error) {
 		}
 		entry := r.entries[0]
 		r.entries = r.entries[1:]
-		if !entry.isDir() || r.directories {
+		if !entry.directory.treeOnly && (!entry.isDir() || r.directories) {
 			r.parts = [3]string{entry.directory.prefix, entry.filename, "\x00"}
 		}
 	}

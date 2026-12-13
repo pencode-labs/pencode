@@ -23,11 +23,16 @@ type indexEntry struct {
 }
 
 type indexDirectory struct {
-	prefix string
-	depth  uint16 // Depth of its immediate children.
+	prefix   string
+	depth    uint16 // Depth of its immediate children.
+	treeOnly bool   // Visible in the explorer, excluded from quick open and repository discovery.
 }
 
 var indexRootDirectory indexDirectory
+
+func treeOnlyDirectory(name string) bool {
+	return name == "dist" || name == "node_modules"
+}
 
 func (d *indexDirectory) path() string {
 	if d.prefix == "" {
@@ -215,7 +220,7 @@ func (p *serviceIndex) reconcile(ctx context.Context, root *os.Root, dir *indexD
 	if len(children) > protocol.IndexEntryLimit {
 		return fmt.Errorf("directory exceeds index budget")
 	}
-	if p.gitDirs != nil {
+	if p.gitDirs != nil && !dir.treeOnly {
 		p.scannedEntries += len(children)
 		if p.scannedEntries > protocol.IndexEntryLimit {
 			p.gitDirs = nil
@@ -231,22 +236,19 @@ func (p *serviceIndex) reconcile(ctx context.Context, root *os.Root, dir *indexD
 		}
 		name := child.Name()
 		if name == ".DS_Store" || strings.HasPrefix(name, workspace.SaveTemporaryPrefix) {
-			if child.IsDir() {
+			if child.IsDir() && !dir.treeOnly {
 				p.gitDirs = nil // Standalone discovery also visits these directories.
 			}
 			continue
 		}
-		switch name {
-		case ".git":
-			if p.gitDirs != nil && directory != "." {
+		if name == ".git" {
+			if p.gitDirs != nil && !dir.treeOnly && directory != "." {
 				if len(p.gitDirs) == maxRepositoryRoots {
 					p.gitDirs = nil
 				} else {
 					p.gitDirs = append(p.gitDirs, directory)
 				}
 			}
-			continue
-		case "dist", "node_modules":
 			continue
 		}
 		for offset < len(previous) && compareIndexNames(previous[offset].name(), previous[offset].isDir(), name, child.IsDir()) < 0 {
@@ -263,7 +265,11 @@ func (p *serviceIndex) reconcile(ctx context.Context, root *os.Root, dir *indexD
 			cached = previous[offset+1 : end]
 			offset = end
 		} else if child.IsDir() {
-			entry.directory = &indexDirectory{prefix: dir.prefix + name + "/", depth: dir.depth + 1}
+			entry.directory = &indexDirectory{
+				prefix:   dir.prefix + name + "/",
+				depth:    dir.depth + 1,
+				treeOnly: dir.treeOnly || treeOnlyDirectory(name),
+			}
 		} else {
 			entry = indexEntry{directory: dir, filename: name}
 		}

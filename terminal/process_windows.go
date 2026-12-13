@@ -10,6 +10,8 @@ import (
 	"syscall"
 	"unicode/utf16"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 var kernel32 = syscall.NewLazyDLL("kernel32.dll")
@@ -34,15 +36,21 @@ type windowsProcess struct {
 	pid                   int
 }
 
-func startNative(directory string, cols, rows int) (Process, error) {
-	shell, err := exec.LookPath("pwsh.exe")
-	if err != nil {
-		shell = os.Getenv("COMSPEC")
-		if shell == "" {
-			shell = "cmd.exe"
+func windowsShell() string {
+	// PSReadLine persists command history across ConPTY sessions.
+	for _, name := range [...]string{"pwsh.exe", "powershell.exe"} {
+		if path, err := exec.LookPath(name); err == nil {
+			return path
 		}
 	}
-	cmd := exec.Command(shell)
+	if shell := os.Getenv("COMSPEC"); shell != "" {
+		return shell
+	}
+	return "cmd.exe"
+}
+
+func startNative(directory string, cols, rows int) (Process, error) {
+	cmd := exec.Command(windowsShell())
 	cmd.Dir = directory
 	return startNativeCommand(cmd, cols, rows)
 }
@@ -100,27 +108,24 @@ func startNativeCommand(cmd *exec.Cmd, cols, rows int) (Process, error) {
 	if err != nil {
 		return nil, err
 	}
-	// STARTUPINFOEX requires StartupInfo followed by the attribute list pointer.
-	startup := struct {
-		info       syscall.StartupInfo
-		attributes *byte
-	}{}
-	startup.info.Cb = uint32(unsafe.Sizeof(startup))
+	var startup windows.StartupInfoEx
+	startup.Cb = uint32(unsafe.Sizeof(startup))
 	// Leave the standard handles null so ConPTY supplies console handles instead
 	// of copying the host's redirected or closed input/output handles.
-	startup.info.Flags = syscall.STARTF_USESTDHANDLES
-	startup.attributes = &attributes[0]
-	var info syscall.ProcessInformation
+	startup.Flags = windows.STARTF_USESTDHANDLES
+	startup.ProcThreadAttributeList = (*windows.ProcThreadAttributeList)(unsafe.Pointer(&attributes[0]))
+	var info windows.ProcessInformation
 	// Suspend until the process is in our job, so descendants cannot escape cleanup.
+	const flags = windows.EXTENDED_STARTUPINFO_PRESENT | windows.CREATE_UNICODE_ENVIRONMENT | windows.CREATE_SUSPENDED
 	environment := utf16.Encode([]rune(strings.Join(cmd.Environ(), "\x00") + "\x00\x00"))
-	err = syscall.CreateProcess(application, command, nil, nil, false, 0x00080000|0x00000400|0x00000004, &environment[0], dir, &startup.info, &info)
+	err = windows.CreateProcess(application, command, nil, nil, false, flags, &environment[0], dir, &startup.StartupInfo, &info)
 	runtime.KeepAlive(attributes)
 	if err != nil {
 		return nil, err
 	}
-	p.process = info.Process
+	p.process = syscall.Handle(info.Process)
 	p.pid = int(info.ProcessId)
-	defer syscall.CloseHandle(info.Thread)
+	defer windows.CloseHandle(info.Thread)
 	job, _, err := createJob.Call(0, 0)
 	if job == 0 {
 		return nil, err

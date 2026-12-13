@@ -1,6 +1,22 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
   <title id="title">Pencode</title>
-  <desc id="desc">A minimal code-editor app icon: a bright green custom letter P with a code prompt inside, on a deep graphite background.</desc>
-  <rect width="512" height="512" rx="108" fill="#111518"/>
-  <path fill="#78F05A" fill-rule="evenodd" d="M126 404V108h157c88 0 135 48 135 125 0 78-51 127-136 127h-83v44H126Zm73-109h82c43 0 65-21 65-62 0-40-22-61-65-61h-82v123Z"/>
+  <desc id="desc">A lime green terminal prompt forms the stem of a folded letter P on a graphite background.</desc>
+  <defs>
+    <linearGradient id="graphite" x2="0.36" y2="1">
+      <stop stop-color="#22282C"/>
+      <stop offset="1" stop-color="#0B0F12"/>
+    </linearGradient>
+    <linearGradient id="loop" gradientUnits="userSpaceOnUse" x1="226" y1="298" x2="392" y2="186">
+      <stop stop-color="#00AC81"/>
+      <stop offset="1" stop-color="#79F778"/>
+    </linearGradient>
+    <linearGradient id="prompt" gradientUnits="userSpaceOnUse" x1="144" y1="104" x2="224" y2="416">
+      <stop stop-color="#C7FF63"/>
+      <stop offset="0.5" stop-color="#78F05A"/>
+      <stop offset="1" stop-color="#32E299"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#graphite)"/>
+  <path fill="url(#loop)" d="M132 104H288C364 104 416 153 416 224S364 344 288 344H176L240 280H288C324 280 346 258 346 224S324 168 288 168H196Z"/>
+  <path fill="url(#prompt)" d="M104 104H148L268 224L212 280H256L104 432V296L176 224L104 152Z"/>
 </svg>

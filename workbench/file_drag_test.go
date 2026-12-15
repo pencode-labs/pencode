@@ -261,7 +261,7 @@ func TestFileDragPreviewFollowsPointerAndFitsViewport(t *testing.T) {
 			textX := func() float32 {
 				t.Helper()
 				for entity, value := range app.World.Query[scene.Text2D]().All {
-					if strings.HasPrefix(value.Get().Text().String(), "dragged-file-") {
+					if strings.HasPrefix(value.Get().Value.String(), "dragged-file-") {
 						transform := app.World.GetRef[scene.UIGlobalTransform](entity)
 						if transform != nil && transform.Matrix[12] > 300 {
 							return transform.Matrix[12]

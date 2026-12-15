@@ -64,7 +64,7 @@ Pencode 将代码编辑、语言工具、终端、Git 和原生进程扩展整�
 
 - Go **1.27.0 或更新版本**。
 - 在本仓库旁准备名为 `onix` 的 Onix 源码目录。当前 `go.mod` 使用 `replace github.com/onix-engine/onix => ../onix`。
-- Onix 桌面构建所需的平台原生开发库，具体见 Onix 源码中的 `docs/desktop-builds.md`。
+- Onix 桌面构建所需的平台原生开发库，具体见 Onix 源码中的 `docs/platform/desktop-builds.md`。
 - Git 功能需要系统 `git`，SSH 连接需要 OpenSSH `ssh`。在 **设置 → 语言服务器** 和 **设置 → 调试器（DAP）** 中管理工作区工具。Pencode 自动检测工作区主机上的工具，并应用已激活服务器提供的语义高亮。 [语言服务器配置](lsp/README.md#内置语言服务器) · [调试器配置](debugger/README.md#adapter-settings)
 - GUI 所在设备需安装可用的文本字体。Pencode 内置 Symbols Nerd Font Mono，为 Shell 提示符图标提供字形回退。
 - Linux 图片粘贴需要 Wayland 下的 `wl-paste`（由 `wl-clipboard` 提供）或 X11 下的 `xclip`；Windows 和 macOS 使用原生剪贴板 API。
@@ -85,7 +85,7 @@ cd pencode
 go mod tidy
 ```
 
-请使用提供 `syntax.ThemeColors`、`html/parse` 和 `scene/node` 的 Onix 源码版本。在仓库根目录编译 Pencode。
+请使用与发布构建一致的 Onix v0.14.0。Pencode 使用 `project.CompiledProject` 和 `piecetree.Snapshot` 类型的 `scene.Text2D.Value`，并通过 `"exitPolicy": "retain"` 在切换启动页和工作区时保留各自的视图状态。在仓库根目录编译 Pencode。
 
 ```sh
 go build ./...
@@ -105,11 +105,11 @@ make run
 
 可运行 `make install-server` 仅编译安装本机服务端。离线 SSH 引导所需的服务端可在仓库根目录运行 `go run ./cmd/pencode-build-servers` 构建，默认生成 Linux/macOS 的 amd64、arm64 程序，位于 `resources/servers/<os>-<arch>/pencode-server`。
 
-运行 `make release VERSION=v0.1.0` 构建当前主机平台的原生安装包（版本默认 `dev`，可用 `DIST_DIR` 指定输出目录）。构建复用 Onix 的 release 流程，将模块执行计划和资源编译为 `catalog.bin` 与 `.dat` 包，再使用 `onix_release` 编译程序。Windows 输出 `dist/pencode-<版本>-windows-<架构>.exe`，macOS 输出 `dist/pencode-<版本>-darwin-<架构>.pkg`，Linux 输出 `dist/pencode-<版本>-linux-<架构>.deb`，每个安装包附带 `.sha256` 校验文件。Windows 使用 Inno Setup 7（可用 `ISCC` 指定编译器），显示安装目录选择页，默认安装到 `%LOCALAPPDATA%\Programs\Pencode`，并注册快捷方式、卸载程序及支持的文本和源码文件的“打开方式”。文件关联仅注册到当前用户，卸载时自动清理，保留原有默认应用。macOS 使用 `productbuild` 将 `Pencode.app` 安装到 `/Applications`。Debian/Ubuntu 使用 `dpkg-deb`，安装到 `/opt/pencode`，提供 `pencode` 命令和应用菜单入口。桌面程序的可执行文件名为 `Pencode`（Windows 为 `Pencode.exe`）。所有安装包包含许可证、图标声明及中英文 README。扩展需另行安装；安装包不包含离线 SSH 服务端程序。
+运行 `make release VERSION=v0.1.0` 构建当前主机平台的原生安装包（版本默认 `dev`，可用 `DIST_DIR` 指定输出目录）。构建复用 Onix 的 release 流程，将编译后的项目及其资源打包为 `catalog.bin` 与 `.dat` 包，再使用 `onix_release` 编译程序。Windows 输出 `dist/pencode-<版本>-windows-<架构>.exe`，macOS 输出 `dist/pencode-<版本>-darwin-<架构>.pkg`，Linux 输出 `dist/pencode-<版本>-linux-<架构>.deb`，每个安装包附带 `.sha256` 校验文件。Windows 使用 Inno Setup 7（可用 `ISCC` 指定编译器），显示安装目录选择页，默认安装到 `%LOCALAPPDATA%\Programs\Pencode`，并注册快捷方式、卸载程序及支持的文本和源码文件的“打开方式”。文件关联仅注册到当前用户，卸载时自动清理，保留原有默认应用。macOS 使用 `productbuild` 将 `Pencode.app` 安装到 `/Applications`。Debian/Ubuntu 使用 `dpkg-deb`，安装到 `/opt/pencode`，提供 `pencode` 命令和应用菜单入口。桌面程序的可执行文件名为 `Pencode`（Windows 为 `Pencode.exe`）。所有安装包包含许可证、图标声明及中英文 README。扩展需另行安装；安装包不包含离线 SSH 服务端程序。
 
 可使用 `pencode [--] <文件或目录> ...` 打开本地文件或文件夹。文件以固定标签页在当前项目中打开，包括项目目录外的文件。未打开项目时，窗口只显示文件标签页。本地路径不能与远程连接参数同时使用。也可以将文件或文件夹拖到启动页或编辑器中打开，重复打开会保留标签页中的未保存内容；在远程会话中拖入本地文件会另开本地窗口。原生安装包会将 Pencode 注册到 Windows、macOS、Linux 的“打开方式”中，并保留现有默认应用。macOS 支持 Finder 在首次启动和程序已运行时发送的文档打开事件。
 
-推送 `v*` tag 会触发[发布工作流](.github/workflows/release.yml)，分别构建 Linux、Windows、macOS 的 amd64 和 arm64 版本，校验后将六个原生安装包、六个独立服务端程序、浏览器 WASM ZIP 及 `SHA256SUMS` 上传到 GitHub Release。服务端附件名为 `pencode-server-<版本>-<系统>-<架构>`（Windows 附带 `.exe`），使用 `CGO_ENABLED=0` 编译，可单独下载并部署到远程主机。工作流固定使用兼容的 Onix 提交，可通过仓库的 Actions 变量 `ONIX_REF` 覆盖。推送到 `main` 或手动构建分支时，也会生成可下载的构建产物。构建依赖 Onix 文档列出的原生开发库；Windows 使用 MinGW-w64（LLVM MinGW 支持 arm64）。macOS 应用使用临时签名，尚未配置 Developer ID 签名和公证。
+推送 `v*` tag 会触发[发布工作流](.github/workflows/release.yml)，分别构建 Linux、Windows、macOS 的 amd64 和 arm64 版本，校验后将六个原生安装包、六个独立服务端程序、浏览器 WASM ZIP 及 `SHA256SUMS` 上传到 GitHub Release。服务端附件名为 `pencode-server-<版本>-<系统>-<架构>`（Windows 附带 `.exe`），使用 `CGO_ENABLED=0` 编译，可单独下载并部署到远程主机。发布工作流默认使用固定的 Onix 提交。可将仓库的 Actions 变量 `ONIX_REF` 设为支持上述项目和场景接口的提交。推送到 `main` 或手动构建分支时，也会生成可下载的构建产物。构建依赖 Onix 文档列出的原生开发库；Windows 使用 MinGW-w64（LLVM MinGW 支持 arm64）。macOS 应用使用临时签名，尚未配置 Developer ID 签名和公证。
 
 [官网网页版](https://pencode-labs.github.io/pencode/)会自动部署 `main` 当前提交的成功浏览器构建，包括指向同一提交的 `v*` 标签构建。使用官网网页版时，通过 `wss://` 连接 Pencode 工作区服务器。
 

@@ -20,7 +20,7 @@ func routePencodeScene(c *module.Context, message module.Message) error {
 		if workspace {
 			id = "workspace.json"
 		}
-		return c.Switch(module.SceneSwitchRequest{Scene: id, Retain: true})
+		return c.Switch(module.SceneSwitchRequest{Scene: id})
 	}
 	if message.Topic == "scene.switch.result" {
 		result, _ := message.Value[module.SceneSwitchResult]()

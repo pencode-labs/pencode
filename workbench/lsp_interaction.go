@@ -497,10 +497,10 @@ func (ed *pencodeEditor) languageEditorGeometry(world *module.Content, rect html
 
 func (model *workspaceModel) languageSymbolAtPointer(world *module.Content, ed *pencodeEditor, content piecetree.Snapshot, x, y float32, editor, body htmlui.Rect) (offset, start, end int, underline htmlui.Rect, valid bool) {
 	text, originX, originY := ed.languageEditorGeometry(world, editor)
-	if text == nil || text.Text() != content {
+	if text == nil || text.Value != content {
 		return
 	}
-	value := text.Text()
+	value := text.Value
 	localX, localY := x-originX, y-originY
 	caret := scene.TextCaretIndex2D(text, value, localX, localY)
 	cx, cy, _, caretHeight, ok := scene.TextCaretRect2D(text, value, caret)

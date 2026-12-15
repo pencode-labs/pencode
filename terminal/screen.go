@@ -52,6 +52,9 @@ type cursor struct {
 
 // Screen is owned by the foreground. Feed accepts arbitrary byte boundaries.
 type Screen struct {
+	// OnWrap reports the absolute row and used columns before an automatic
+	// line break. A wide character may leave the final column unused.
+	OnWrap                                           func(row, columns int)
 	Title                                            string
 	reply                                            []byte
 	Cells                                            []Cell
@@ -96,7 +99,7 @@ func (s *Screen) Reset(cols, rows int) {
 	cols, rows = max(2, min(cols, 1000)), max(1, min(rows, 500))
 	cells := slices.Grow(s.Cells[:0], cols*rows)[:cols*rows]
 	clear(s.historyCombining)
-	*s = Screen{Cells: cells, History: s.History[:0], historyRow: s.historyRow[:0], historyCombining: s.historyCombining,
+	*s = Screen{OnWrap: s.OnWrap, Cells: cells, History: s.History[:0], historyRow: s.historyRow[:0], historyCombining: s.historyCombining,
 		Cols: cols, Rows: rows, bottom: rows - 1, HistoryLimit: 2000, CursorVisible: true, autowrap: true,
 		DefaultForeground: 0xe5e5e5, DefaultBackground: 0x1e1e1e, Revision: s.Revision + 1,
 		style: Cell{Foreground: Default, Background: Default},
@@ -334,6 +337,13 @@ func (s *Screen) put(r rune) {
 	}
 	if s.wrap || w == 2 && s.x == s.Cols-1 {
 		if s.autowrap {
+			if s.OnWrap != nil {
+				columns := s.Cols
+				if !s.wrap {
+					columns--
+				}
+				s.OnWrap(int(s.Scrolled)+s.y, columns)
+			}
 			s.x = 0
 			s.linefeed()
 		}

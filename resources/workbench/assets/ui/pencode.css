@@ -1004,6 +1004,18 @@ textarea:focus {
     color: var(--vscode-editorWidget-foreground);
 }
 
+.pencode-panel-find {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    top: 35px;
+    right: 0;
+    width: 280px;
+    max-width: 100%;
+    padding: 3px 5px;
+    border-radius: 8px;
+}
+
 .pencode-find-toolbar, .pencode-find-navigation, .pencode-find-options, .pencode-find-replace-actions {
     display: flex;
     align-items: center;
@@ -1374,6 +1386,11 @@ textarea:focus {
 
 .pencode-lsp-hover-body > :last-child {
     margin-bottom: 0;
+}
+
+/* Keep spaces at the edges of text runs next to inline Markdown. */
+.pencode-lsp-hover-body span:not(:only-child) {
+    white-space: pre-wrap;
 }
 
 .pencode-lsp-hover-body pre,

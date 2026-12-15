@@ -50,7 +50,7 @@ func TestMarkdownPreviewInlineCodePaddingAndWrapping(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				box, err := layout.Build(root, computed, face, 800, 600)
+				box, err := layout.BuildWithFonts(root, computed, face, nil, 800, 600)
 				if err != nil {
 					t.Fatal(err)
 				}

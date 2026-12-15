@@ -19,7 +19,7 @@ func main() {
 }
 
 func runBrowser() error {
-	plan, source, err := project.OpenModuleProject()
+	compiled, source, err := project.OpenModuleProject()
 	if err != nil {
 		return err
 	}
@@ -30,7 +30,7 @@ func runBrowser() error {
 	}
 	session.ConfigureConnection(dialBrowser, connection.Profile{})
 	app := onix.NewApp()
-	if err := loadWorkbench(app, session, plan, source); err != nil {
+	if err := loadWorkbench(app, session, compiled, source); err != nil {
 		app.Destroy()
 		return err
 	}

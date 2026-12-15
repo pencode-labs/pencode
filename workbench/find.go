@@ -218,15 +218,19 @@ func (model *workspaceModel) findCount() int {
 }
 
 func (model *workspaceModel) updateFindCountLabel() {
-	count := model.findCount()
+	limited := len(model.findMatches) == pencodeFindMatchLimit || model.findDiff != nil && len(model.findDiff.matches) == pencodeFindMatchLimit
+	model.findCountLabel = findCountLabel(model.findIndex, model.findCount(), limited)
+}
+
+func findCountLabel(index, count int, limited bool) string {
 	if count == 0 {
-		model.findCountLabel = "0/0"
-		return
+		return "0/0"
 	}
-	model.findCountLabel = strconv.Itoa(model.findIndex+1) + "/" + strconv.Itoa(count)
-	if len(model.findMatches) == pencodeFindMatchLimit || model.findDiff != nil && len(model.findDiff.matches) == pencodeFindMatchLimit {
-		model.findCountLabel += "+"
+	suffix := ""
+	if limited {
+		suffix = "+"
 	}
+	return strconv.Itoa(index+1) + "/" + strconv.Itoa(count) + suffix
 }
 
 func (model *workspaceModel) selectFindMatch(world *module.Content) {

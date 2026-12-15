@@ -34,7 +34,7 @@ func (paint *pencodeNavigationPaint) sync(world *module.Content, m *workspaceMod
 		return
 	}
 	text := world.Mut[scene.Text2D](m.editor.text)
-	if m.screen != pencodeWorkspace || m.settingsOpen || m.workbenchTheme == nil || text == nil || text.LineHeight <= 0 || text.Text() != paint.content || m.editor.file != file {
+	if m.screen != pencodeWorkspace || m.settingsOpen || m.workbenchTheme == nil || text == nil || text.LineHeight <= 0 || text.Value != paint.content || m.editor.file != file {
 		hide()
 		return
 	}

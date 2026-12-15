@@ -47,7 +47,7 @@ func TestOfficeVirtualGridScrollSearchAndCopy(t *testing.T) {
 	titlePosition := func() [2]float32 {
 		t.Helper()
 		for _, values := range w.Query2[scene.Text2D, scene.UIGlobalTransform]() {
-			if values.A.Ref().Value == "Sheet" {
+			if values.A.Ref().Value.String() == "Sheet" {
 				matrix := values.B.Ref().Matrix
 				return [2]float32{matrix[12], matrix[13]}
 			}
@@ -116,10 +116,10 @@ func TestOfficeVirtualGridScrollSearchAndCopy(t *testing.T) {
 	var wrappedTop, wrappedBottom float32
 	// Fit the entire wrapped cell and move the next row below it.
 	for _, values := range w.Query2[scene.Text2D, scene.UIGlobalTransform]() {
-		if values.A.Ref().Value == "wrapped" {
+		if values.A.Ref().Value.String() == "wrapped" {
 			wrappedTop = values.B.Ref().Matrix[13]
 		}
-		if values.A.Ref().Value == "lines" {
+		if values.A.Ref().Value.String() == "lines" {
 			wrappedBottom = values.B.Ref().Matrix[13]
 		}
 	}
@@ -213,10 +213,10 @@ func TestOfficeVirtualGridScrollSearchAndCopy(t *testing.T) {
 		t.Helper()
 		for _, values := range w.Query2[scene.Text2D, scene.UIGlobalTransform]() {
 			text := values.A.Ref()
-			if text.Value != label {
+			if text.Value.String() != label {
 				continue
 			}
-			x, y, _, height, ok := scene.TextCaretRect2D(text, text.Text(), caret)
+			x, y, _, height, ok := scene.TextCaretRect2D(text, text.Value, caret)
 			if !ok {
 				t.Fatal("missing text geometry")
 			}

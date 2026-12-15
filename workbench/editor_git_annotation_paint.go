@@ -57,7 +57,7 @@ func (p *gitAnnotationPaint) sync(world *module.Content, m *workspaceModel, text
 	world.SetIfChanged(p.lane, scene.UITransformFromXY(x, 0))
 	world.SetIfChanged(p.labels, scene.Visibility{Visible: true})
 	world.SetIfChanged(p.rows, scene.UITransformFromXY(0, y))
-	matched := a.query.source == text.Text()
+	matched := a.query.source == text.Value
 	if !layoutChanged && p.serial == a.result.serial && p.status == a.status && p.matched == matched && p.theme == m.workbenchTheme && p.stack == stack && p.width == width {
 		return
 	}
@@ -96,8 +96,8 @@ func (p *gitAnnotationPaint) sync(world *module.Content, m *workspaceModel, text
 		}
 	}
 	p.buffer = buffer
-	if string(buffer) != labels.Value {
-		labels.Value = string(buffer)
+	if string(buffer) != labels.Value.String() {
+		labels.SetValue(string(buffer))
 	}
 	for _, entity := range p.backgrounds[used:] {
 		world.SetIfChanged(entity, scene.Visibility{})
@@ -152,7 +152,7 @@ func (m *workspaceModel) gitAnnotationTooltip(world *module.Content, x, y float3
 	}
 	ed := &m.editor
 	text := world.Ref[scene.Text2D](ed.text)
-	if text == nil || text.Text() != a.query.source || text.LineHeight <= 0 {
+	if text == nil || text.Value != a.query.source || text.LineHeight <= 0 {
 		return 0, "", htmlui.Rect{}
 	}
 	transform, _ := world.Get[scene.UITransform](ed.text)

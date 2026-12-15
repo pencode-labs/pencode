@@ -205,7 +205,7 @@ func TestPencodeBracketEditorPaint(t *testing.T) {
 	}
 	entity := model.editor.bracketBackground.entity
 	rects, _ := world.Get[scene.UIVisualRects2D](entity)
-	fill, _ := world.Get[scene.UIBackground2D](entity)
+	fill, _ := world.Get[scene.UIShape2D[scene.UIBackground]](entity)
 	stack, _ := world.Get[scene.UIStackIndex](entity)
 	textStack, _ := world.Get[scene.UIStackIndex](model.editor.text)
 	if len(rects) != 2 || rects[0].Y >= rects[1].Y || rects[0].X <= rects[1].X || fill.Shape.Fill != model.workbenchTheme.bracketBackground || fill.Shape.Fill.A == 0 || stack >= textStack {

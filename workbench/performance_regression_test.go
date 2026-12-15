@@ -237,8 +237,7 @@ func TestVisibleGutterUsesDocumentLinesAndPreservesIMEBuffer(t *testing.T) {
 	transform := w.Mut[scene.UITransform](m.editor.text)
 	transform.Translation.Y.Value = -600
 	for _, visual := range []string{value, "输入中\n" + value, value} {
-		text.Value = ""
-		text.Source = snapshotText(visual)
+		text.SetValue(visual)
 		m.editor.syncGutter(w, m.surface, m)
 		if m.editor.firstLine == 0 || len(m.editor.sourceLines) != m.editor.lastLine-m.editor.firstLine || len(m.editor.sourceLines) >= scene.TextLineCount2D(text) {
 			t.Fatal("gutter did not retain only the visible lines")

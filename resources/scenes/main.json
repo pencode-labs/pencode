@@ -1,4 +1,5 @@
 {
+  "exitPolicy": "retain",
   "modules": [
     {
       "id": "workbench",

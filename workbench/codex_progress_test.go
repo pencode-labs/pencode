@@ -36,7 +36,7 @@ func TestCodexActivitySweepRetainsTextWithoutAllocations(t *testing.T) {
 	}
 	var letters [4]ecs.Entity
 	for entity, access := range world.Query[scene.Text2D]().All {
-		switch access.Ref().Text().String() {
+		switch access.Ref().Value.String() {
 		case "正":
 			letters[0] = entity
 		case "在":

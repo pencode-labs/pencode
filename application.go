@@ -48,7 +48,7 @@ type pencodeApplication struct {
 	source                      fs.FS
 	inbox                       *windowstate.LaunchInbox[pencodeWindowRequest]
 	wakeWindow                  atomic.Pointer[onix.App]
-	plan                        *project.ProjectPlan
+	compiled                    *project.CompiledProject
 	recorder                    *profiling.Recorder
 	remoteListeners             *remotelisten.Controller
 	recentProjects              *workbench.RecentProjects
@@ -224,7 +224,7 @@ func (a *pencodeApplication) open(request pencodeWindowRequest) (others []string
 			return nil, err
 		}
 	}
-	if err := loadWorkbench(app, session, a.plan, a.source); err != nil {
+	if err := loadWorkbench(app, session, a.compiled, a.source); err != nil {
 		return nil, err
 	}
 	w := &pencodeEditorWindow{app: app, session: session}

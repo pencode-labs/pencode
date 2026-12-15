@@ -429,8 +429,8 @@ func (model *workspaceModel) syncZoom(world *module.Content) {
 		pixelRatio = float32(model.app.Context.DevicePixelRatio())
 	}
 	radius := pencodeWindowBorderRadius(pixelRatio)
-	if border, ok := world.Get[scene.UIBorder2D](model.windowBorder); ok && border.Shape.Radius != radius {
-		world.Mut[scene.UIBorder2D](model.windowBorder).Shape.Radius = radius
+	if border, ok := world.Get[scene.UIShape2D[scene.UIBorder]](model.windowBorder); ok && border.Shape.Radius != radius {
+		world.Mut[scene.UIShape2D[scene.UIBorder]](model.windowBorder).Shape.Radius = radius
 	}
 	htmlWidth, htmlHeight := float32(0), float32(0)
 	if model.settings.Zoom != pencodeDefaultZoom {
@@ -737,6 +737,9 @@ func (model *workspaceModel) handleShortcutKeys(world *module.Content, state *in
 		return false
 	}
 	if model.languageUI.contextOpen && model.handleLanguageKeys(world, state) {
+		return true
+	}
+	if model.panelFindShortcut(world, state, goos) {
 		return true
 	}
 	if model.findOpen {

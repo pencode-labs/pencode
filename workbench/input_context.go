@@ -400,7 +400,7 @@ func (m *workspaceModel) syncInputContextSelection(world *module.Content) {
 	control, _ := world.Get[htmlui.Control](c.target)
 	x, y := transform.Translation.X.Value, transform.Translation.Y.Value
 	rows := (*rects)[:0]
-	for rect := range scene.TextSelectionRects2D(text, text.Text(), c.anchor, c.caret, -y, control.PaddingBox.Height-y) {
+	for rect := range scene.TextSelectionRects2D(text, text.Value, c.anchor, c.caret, -y, control.PaddingBox.Height-y) {
 		rect.X += x
 		rect.Y += y
 		rows = append(rows, rect)

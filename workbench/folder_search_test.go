@@ -586,7 +586,7 @@ func TestFolderSearchToolbar(t *testing.T) {
 		}
 		found := false
 		for entity, text := range world.Query[scene.Text2D]() {
-			if v := text.Ref().Text().String(); v == "" || !strings.Contains(s.message, v) || len(v) < 3 {
+			if v := text.Ref().Value.String(); v == "" || !strings.Contains(s.message, v) || len(v) < 3 {
 				continue
 			}
 			found = true

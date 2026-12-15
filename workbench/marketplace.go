@@ -451,7 +451,7 @@ func (model *workspaceModel) handleMarketplaceEvent(c *module.ContentEventContex
 	case "market-open-directory":
 		model.startMarketOperation(pencodeMarketOpenDirectory, "", "")
 	case "market-install":
-		if m.pending[""] != nil || model.app == nil || model.app.OpenFolder == nil {
+		if m.pending[""] != nil || model.app == nil || model.app.Context == nil {
 			return true
 		}
 		source, err := model.app.OpenFolder(window.FileDialogOptions{Title: model.tr("选择扩展目录（包含 resources/extension.json）"), DefaultPath: model.lastDirectory})

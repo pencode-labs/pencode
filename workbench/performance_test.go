@@ -28,7 +28,7 @@ func newPencodeTestLauncherWithHistory(b testing.TB, history *RecentProjects) (*
 	b.Setenv("XDG_CONFIG_HOME", b.TempDir())
 	b.Setenv("APPDATA", b.TempDir())
 	var source fs.FS = os.DirFS("..")
-	var plan *project.ProjectPlan
+	var compiled *project.CompiledProject
 	var err error
 	// Packaged resources let remote tests avoid reading encrypted source files.
 	if packages := os.Getenv("ONIX_PERF_PACKAGES"); packages != "" {
@@ -38,9 +38,9 @@ func newPencodeTestLauncherWithHistory(b testing.TB, history *RecentProjects) (*
 		}
 		b.Cleanup(func() { manager.Close() })
 		source = manager
-		plan, err = project.ReadModulePlan(source)
+		compiled, err = project.ReadCompiledProject(source)
 	} else {
-		plan, err = project.CompileProject(source, ".")
+		compiled, err = project.CompileProject(source, ".")
 	}
 	if err != nil {
 		b.Fatal(err)
@@ -59,7 +59,11 @@ func newPencodeTestLauncherWithHistory(b testing.TB, history *RecentProjects) (*
 					if workspace {
 						target = "workspace.json"
 					}
-					return c.Switch(module.SceneSwitchRequest{Scene: target, Retain: true})
+					return c.Switch(module.SceneSwitchRequest{Scene: target})
+				}
+				if message.Topic == "scene.switch.result" {
+					result, _ := message.Value[module.SceneSwitchResult]()
+					return result.Err
 				}
 				return nil
 			},
@@ -70,6 +74,12 @@ func newPencodeTestLauncherWithHistory(b testing.TB, history *RecentProjects) (*
 	}
 	app := onix.NewApp()
 	b.Cleanup(app.Destroy)
+	if err := app.InstallSystems[onix.UIControls](); err != nil {
+		b.Fatal(err)
+	}
+	if err := app.InstallSystems[onix.UITextInput](); err != nil {
+		b.Fatal(err)
+	}
 	if err := app.InstallSystems[onix.UIHTML](); err != nil {
 		b.Fatal(err)
 	}
@@ -79,7 +89,7 @@ func newPencodeTestLauncherWithHistory(b testing.TB, history *RecentProjects) (*
 	if err := app.AddSystems(onix.StagePostUpdate, session.ScrollSystem(), session.LayoutSystem()); err != nil {
 		b.Fatal(err)
 	}
-	if _, err := app.LoadModules[module.FullContent](plan, registry, module.Options{Source: source}); err != nil {
+	if _, err := app.LoadModules[module.FullContent](compiled, registry, module.Options{Source: source}); err != nil {
 		b.Fatal(err)
 	}
 	session.active.model.app.GetViewport = func() (int, int) { return 1440, 900 }

@@ -505,6 +505,13 @@
           </div>
         </header>
         <div id="extension-pane" data-ref="extension-pane" class="pencode-extension-pane" hidden></div>
+        <div id="panel-find" data-ref="panel-find" class="pencode-find pencode-panel-find" role="search" hidden>
+          <input id="panel-find-query" data-ref="panel-find-query" type="text" aria-label="查找" placeholder="查找" autocomplete="off" spellcheck="false">
+          <span data-ref="panel-find-count" class="pencode-find-count" role="status"></span>
+          <button id="panel-find-previous" data-ref="panel-find-previous" class="pencode-find-action pencode-find-previous" type="button" title="上一个匹配" aria-label="上一个匹配"><img data-ref="panel-find-previous-icon" src="icons/chevron-right.svg" alt=""></button>
+          <button id="panel-find-next" data-ref="panel-find-next" class="pencode-find-action" type="button" title="下一个匹配" aria-label="下一个匹配"><img data-ref="panel-find-next-icon" src="icons/chevron-right.svg" alt=""></button>
+          <button id="panel-find-close" data-ref="panel-find-close" class="pencode-find-action" type="button" title="关闭查找" aria-label="关闭查找"><img data-ref="panel-find-close-icon" class="pencode-close-icon" src="icons/close.svg" alt=""></button>
+        </div>
         <section id="source-pane" data-ref="source-pane" class="sc-panel-pane" aria-labelledby="status-source-control" hidden></section>
         <section id="problems-pane" data-ref="problems-pane" class="pencode-problems-pane" aria-labelledby="status-problems">
           <p data-ref="problems-empty" class="pencode-panel-empty">没有问题</p>

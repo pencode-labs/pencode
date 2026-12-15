@@ -251,7 +251,7 @@ func (s *pencodeExtensionTextSelection) collectText(world *module.Content, surfa
 	s.spans = s.spans[:0]
 	for entity, values := range world.Query2[scene.Text2D, scene.UIGlobalTransform]() {
 		text, transform := values.A.Ref(), values.B.Ref()
-		if text.Value == "" {
+		if text.Value.Len() == 0 {
 			continue
 		}
 		scroll, inside := extensionTextContainer(world, entity, s.area)
@@ -279,7 +279,7 @@ func (s *pencodeExtensionTextSelection) collectText(world *module.Content, surfa
 		order, _ := world.Get[scene.UIStackIndex](entity)
 		x, y := transform.Matrix[12], transform.Matrix[13]
 		s.spans = append(s.spans, pencodeExtensionTextSpan{
-			entity: entity, scroll: scroll, order: int(order), value: text.Value,
+			entity: entity, scroll: scroll, order: int(order), value: text.Value.String(),
 			x: x, y: y, right: x + size.Width*transform.Matrix[0], height: size.Height * transform.Matrix[5],
 		})
 	}
@@ -398,7 +398,7 @@ func (s *pencodeExtensionTextSelection) hit(world *module.Content, x, y float32,
 		return pencodeExtensionTextPoint{}, false
 	}
 	text := world.Mut[scene.Text2D](s.spans[best].entity)
-	return pencodeExtensionTextPoint{best, scene.TextCaretIndex2D(text, text.Text(), localX, localY)}, true
+	return pencodeExtensionTextPoint{best, scene.TextCaretIndex2D(text, text.Value, localX, localY)}, true
 }
 
 func (s *pencodeExtensionTextSelection) ordered() (pencodeExtensionTextPoint, pencodeExtensionTextPoint) {
@@ -425,7 +425,7 @@ func (s *pencodeExtensionTextSelection) valid(world *module.Content) bool {
 	}
 	for _, span := range s.spans[a.span : b.span+1] {
 		text := world.Ref[scene.Text2D](span.entity)
-		if text == nil || text.Value != span.value {
+		if text == nil || text.Value.String() != span.value {
 			return false
 		}
 	}
@@ -665,7 +665,7 @@ func (s *pencodeExtensionTextSelection) begin(world *module.Content, surface *pe
 		s.surface, s.anchor, s.caret, s.dragging = surface, point, point, true
 		if s.spans[point.span].entity == s.lastEntity && time.Since(s.lastClick) < 500*time.Millisecond && math.Abs(float64(x-s.lastX)) < 4 && math.Abs(float64(y-s.lastY)) < 4 {
 			text := world.Mut[scene.Text2D](s.spans[point.span].entity)
-			token := engineui.CodeTokenAt(text.Text(), point.rune)
+			token := engineui.CodeTokenAt(text.Value, point.rune)
 			s.anchor.rune, s.caret.rune, s.dragging, s.dragged = token.RuneStart, token.RuneEnd, false, true
 		}
 		if s.grid != nil {
@@ -805,7 +805,7 @@ func (s *pencodeExtensionTextSelection) sync(world *module.Content, m *workspace
 			}
 			transform := world.Ref[scene.UIGlobalTransform](span.entity)
 			clip, clipped := transform.ClipRect()
-			for rect := range scene.TextSelectionRects2D(text, text.Text(), start, end, 0, 0) {
+			for rect := range scene.TextSelectionRects2D(text, text.Value, start, end, 0, 0) {
 				if clipped {
 					x, y := transform.Matrix[12]+rect.X*transform.Matrix[0], transform.Matrix[13]+rect.Y*transform.Matrix[5]
 					if x+rect.Width*transform.Matrix[0] <= clip.X || x >= clip.X+clip.Width || y+rect.Height*transform.Matrix[5] <= clip.Y || y >= clip.Y+clip.Height {

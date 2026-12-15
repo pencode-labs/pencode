@@ -16,11 +16,9 @@ import (
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
-	"github.com/onix-engine/onix/graphics/codec/jpeg"
-	ontex "github.com/onix-engine/onix/graphics/codec/ontex"
-	"github.com/onix-engine/onix/graphics/codec/png"
+	"github.com/onix-engine/onix/graphics/codec"
+	"github.com/onix-engine/onix/graphics/codec/ontex"
 	graphicssvg "github.com/onix-engine/onix/graphics/codec/svg"
-	"github.com/onix-engine/onix/graphics/codec/webp"
 	"github.com/onix-engine/onix/html/markup"
 	onixsvg "github.com/onix-engine/onix/images/svg"
 	"github.com/onix-engine/onix/input"
@@ -413,7 +411,7 @@ func spawnPencodeWindowBorder(world *module.Content, color graphics.ColorRGBA) e
 	bundle.Put(sceneapi.Size2D{})
 	// Keep the window outline outside the HTML zoom and overflow hierarchy.
 	// Match the surface's corner radius so the antialiased edges stay aligned.
-	bundle.Put(sceneapi.NewUIBorder2D(sceneapi.OutlinedRoundedRectShape2D(
+	bundle.Put(sceneapi.NewUIShape2D[sceneapi.UIBorder](sceneapi.OutlinedRoundedRectShape2D(
 		graphics.ColorRGBA{}, color, pencodeWindowBorderRadius(1), 1)))
 	return world.Spawn(bundle)
 }
@@ -2948,13 +2946,14 @@ func (provider *pencodeIconProvider) ResolveHTMLImage(source string, width, heig
 		}
 		return nil, false
 	}
+	scale := iconRasterScale{provider.model, width, height}
 	if entry, ok := provider.textures[source]; ok {
 		texture := entry.texture
 		if texture == nil {
 			return nil, false
 		}
 		current, _ := texture.RasterScale()
-		if provider.iconScale(texture.LogicalWidth(), texture.LogicalHeight(), width, height) <= int(current) || !entry.icon {
+		if !entry.icon || scale.SVGTextureRasterScale(texture.LogicalWidth(), texture.LogicalHeight()) <= int(current) {
 			provider.touch(entry)
 			return texture, true
 		}
@@ -2964,7 +2963,8 @@ func (provider *pencodeIconProvider) ResolveHTMLImage(source string, width, heig
 		if len(foreground) != 6 && len(foreground) != 8 {
 			return nil, false
 		}
-		if _, err := hex.DecodeString(foreground); err != nil {
+		var color [4]byte
+		if _, err := hex.Decode(color[:], []byte(foreground)); err != nil {
 			return nil, false
 		}
 	} else {
@@ -2986,57 +2986,40 @@ func (provider *pencodeIconProvider) ResolveHTMLImage(source string, width, heig
 			// extension assets from the launcher. Retry once they are available.
 			return nil, false
 		}
-	} else {
-		file := filepath.FromSlash(asset)
-		absolute := filepath.IsAbs(file)
-		if !absolute {
-			file = filepath.Join(provider.root, file)
-		}
+	} else if file := filepath.FromSlash(asset); filepath.IsAbs(file) {
 		data, err = os.ReadFile(file)
-		if !absolute && provider.content != nil {
-			data, err = provider.content.ReadFile("assets/" + filepath.ToSlash(asset))
+	} else {
+		name := filepath.ToSlash(asset)
+		if provider.content != nil {
+			data, err = provider.content.ReadFile("assets/" + name)
+		} else {
+			data, err = os.ReadFile(filepath.Join(provider.root, file))
 		}
-		if err != nil && !absolute {
-			if sourceFS, projectRoot, ok := resource.Default(); ok {
-				data, err = fs.ReadFile(sourceFS, path.Join(projectRoot, "resources", filepath.ToSlash(asset)))
+		if err != nil {
+			if sourceFS, ok := resource.Default(); ok {
+				data, err = fs.ReadFile(sourceFS, path.Join("resources", name))
 			}
 		}
 	}
 	var texture *graphics.Texture
 	var scalableIcon bool
 	if err == nil {
-		extension := strings.ToLower(filepath.Ext(asset))
+		extension := graphics.ImageExtension(asset)
+		options := graphics.TextureOptions{Usage: graphics.ResourceUsageGPU, Mipmap: extension == graphicssvg.Extension && !preview}
 		// Release packages can store an ONIXTEX container under the original SVG name.
-		vector := extension == ".svg" && !bytes.HasPrefix(data, (ontex.Decoder{}).ImageContainerMagic())
-		if vector {
-			data = []byte(strings.ReplaceAll(string(data), "currentColor", "#"+foreground))
-		}
-		if extension == ".jpeg" {
-			extension = ".jpg"
-		}
-		name := "asset" + extension
-		decoder := graphics.ImageDecoderSet[
-			ontex.Decoder,
-			graphicssvg.Decoder,
-			png.Decoder,
-			jpeg.Decoder,
-			webp.Decoder,
-		]{}
-		options := graphics.TextureOptions{Usage: graphics.ResourceUsageGPU, Mipmap: extension == ".svg" && !preview}
-		scalableIcon = vector && !preview
-		if scalableIcon {
-			config, configErr := onixsvg.DecodeConfig(bytes.NewReader(data))
-			if configErr != nil {
-				err = configErr
+		var packed bool
+		texture, packed, err = ontex.DecodeContainer(data, extension, options)
+		if !packed && extension == graphicssvg.Extension {
+			data = svgForeground(data, foreground)
+			scalableIcon = !preview
+			if preview {
+				// Keep editor images within the worker-validated pixel budget.
+				texture, err = graphicssvg.Decode(data, onixsvg.Options{}, options)
 			} else {
-				texture, err = graphicssvg.DecodeAtScale(data, provider.iconScale(config.Width, config.Height, width, height), options)
+				texture, err = scale.decodeIcon(data, options)
 			}
-		} else if vector {
-			// Editor images retain the worker-validated pixel budget. The icon
-			// supersampling factor would multiply their texture memory by 16.
-			texture, err = graphicssvg.DecodeAtScale(data, 1, options)
-		} else {
-			texture, err = decoder.DecodeImage(data, name, options)
+		} else if !packed {
+			texture, err = codec.DecodeRaster(data, extension, options)
 		}
 	}
 	if err != nil {
@@ -3051,4 +3034,30 @@ func (provider *pencodeIconProvider) ResolveHTMLImage(source string, width, heig
 	}
 	provider.cacheImage(source, texture, scalableIcon, preview)
 	return texture, texture != nil
+}
+
+func (s iconRasterScale) decodeIcon(data []byte, options graphics.TextureOptions) (*graphics.Texture, error) {
+	document, err := onixsvg.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	return graphicssvg.RenderScaled(document, s, options)
+}
+
+// Extension assets can be shared across themes. Copy only when tinting, and
+// reuse the input size as an upper bound since both hex formats are shorter.
+func svgForeground(data []byte, foreground string) []byte {
+	token := []byte("currentColor")
+	before, rest, found := bytes.Cut(data, token)
+	if !found {
+		return data
+	}
+	tinted := make([]byte, 0, len(data))
+	for found {
+		tinted = append(tinted, before...)
+		tinted = append(tinted, '#')
+		tinted = append(tinted, foreground...)
+		before, rest, found = bytes.Cut(rest, token)
+	}
+	return append(tinted, before...)
 }

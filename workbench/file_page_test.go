@@ -107,7 +107,7 @@ func TestPagedEditorRendersOnlyLoadedPageAndLoadsAtScrollEdge(t *testing.T) {
 		t.Fatal("unexpected paging toolbar")
 	}
 	value := world.Ref[scene.Text2D](m.editor.text)
-	if !f.page.Paged || value.Text().Len() > protocol.TextPageSize || f.page.Offset != 0 || f.pageLoading {
+	if !f.page.Paged || value.Value.Len() > protocol.TextPageSize || f.page.Offset != 0 || f.pageLoading {
 		t.Fatal("rendering loaded the rest of the file")
 	}
 	state, _ := app.World.GetResource[*input.State]()
@@ -131,12 +131,12 @@ func TestPagedEditorRendersOnlyLoadedPageAndLoadsAtScrollEdge(t *testing.T) {
 	}
 	markPencodeRootDirtyByModel(world, m)
 	languageInteractionStep(t, app)
-	if f.page.Offset == 0 || world.Ref[scene.Text2D](m.editor.text).Text().Len() > protocol.TextPageSize {
+	if f.page.Offset == 0 || world.Ref[scene.Text2D](m.editor.text).Value.Len() > protocol.TextPageSize {
 		t.Fatal("next page did not replace the rendered window")
 	}
 	firstLine := strings.Count(original[:f.page.Offset], "\n") + 1
 	gutter := world.Ref[scene.Text2D](m.editor.numbers)
-	if line, _, _ := strings.Cut(gutter.Value, "\n"); line != fmt.Sprint(firstLine) || m.editor.caretInfo != fmt.Sprintf("Ln %d, Col 1", firstLine) {
+	if line, _, _ := strings.Cut(gutter.Value.String(), "\n"); line != fmt.Sprint(firstLine) || m.editor.caretInfo != fmt.Sprintf("Ln %d, Col 1", firstLine) {
 		t.Fatalf("gutter = %q, status = %q, want line %d", line, m.editor.caretInfo, firstLine)
 	}
 	// Scrolling within a loaded page does not allocate or queue more reads.

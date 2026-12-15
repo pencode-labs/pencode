@@ -381,7 +381,7 @@ func TestSourceControlCommitMessageModes(t *testing.T) {
 	}
 	prefix, truncated := false, false
 	for _, text := range app.World.Query[scene.Text2D]().All {
-		value := text.Get().Text().String()
+		value := text.Get().Value.String()
 		prefix = prefix || strings.HasPrefix(value, "long-subject-")
 		truncated = truncated || strings.HasSuffix(value, "…") && strings.Contains(c.Subject, strings.TrimSuffix(value, "…"))
 	}
@@ -442,7 +442,7 @@ func TestSourceControlPencodeMergeEditor(t *testing.T) {
 		t.Fatal("merge result not editable code textarea")
 	}
 	text, found := m.fontResources.FindPart[engineui.ValuePart, scene.Text2D](entity)
-	if value := m.fontResources.Ref[scene.Text2D](text); !found || value == nil || len(value.Spans) == 0 || value.Text().String() != tab.Result {
+	if value := m.fontResources.Ref[scene.Text2D](text); !found || value == nil || len(value.Spans) == 0 || value.Value.String() != tab.Result {
 		t.Fatal("native merge result lacks syntax highlighting")
 	}
 	left := editorContextBounds(t, m, "sc-code-left")

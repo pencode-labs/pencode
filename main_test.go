@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"slices"
 	"testing"
 
@@ -8,19 +9,24 @@ import (
 )
 
 func TestPencodeModuleProject(t *testing.T) {
-	plan, err := project.CompileProjectDirectory(".")
+	compiled, err := project.CompileProject(os.DirFS("."), ".")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if plan.Spec.Entry != "main.json" || len(plan.Scenes) != 2 || len(plan.Mods) != 1 {
-		t.Fatalf("unexpected module plan: entry=%q scenes=%d mods=%d", plan.Spec.Entry, len(plan.Scenes), len(plan.Mods))
+	if compiled.Spec.Entry != "main.json" || len(compiled.Scenes) != 2 || len(compiled.Mods) != 1 {
+		t.Fatalf("unexpected compiled project: entry=%q scenes=%d mods=%d", compiled.Spec.Entry, len(compiled.Scenes), len(compiled.Mods))
 	}
 	// The editor rasterizes this SVG at 4x when it first paints a diagnostic.
-	const wave = "resources/workbench/assets/ui/squiggly.svg"
-	if !slices.ContainsFunc(plan.Mods[0].Resources, func(r project.ModResourcePlan) bool { return r.Path == wave }) {
-		t.Fatal("release resource plan omits the diagnostic underline")
+	const wave = "assets/ui/squiggly.svg"
+	mod := &compiled.Mods[0]
+	if !slices.ContainsFunc(mod.Resources, func(r project.CompiledModResource) bool { return r.Path == wave }) {
+		t.Fatal("compiled resources omit the diagnostic underline")
 	}
-	if engine := plan.Spec.Engine; engine.TextureCompression && !slices.Contains(engine.TextureCompressionExcludes, wave) {
+	path, err := project.ResolveModResourcePath(mod.ID, wave)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if engine := compiled.Spec.Engine; engine.TextureCompression && !slices.Contains(engine.TextureCompressionExcludes, path) {
 		t.Fatal("release texture compression would replace the diagnostic underline SVG")
 	}
 }

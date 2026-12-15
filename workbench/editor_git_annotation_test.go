@@ -67,7 +67,7 @@ func TestGitAnnotationGutter(t *testing.T) {
 		t.Fatal("annotation lane did not reserve space before the editor")
 	}
 	labels := world.Ref[scene.Text2D](a.paint.labels)
-	rows := strings.Split(labels.Value, "\n")
+	rows := strings.Split(labels.Value.String(), "\n")
 	if len(rows) != 3 || !strings.HasSuffix(rows[0], "杨家成") || !strings.HasSuffix(rows[1], "卓弘") || rows[0] != rows[2] {
 		t.Fatalf("annotation labels: %q", labels.Value)
 	}
@@ -97,7 +97,7 @@ func TestGitAnnotationGutter(t *testing.T) {
 	m.updateActiveContent(strings.Repeat("wrapped ", 100) + "\none\nchanged\nthree\n")
 	m.setEditorValueAndCaret(world, m.activeContent(), 0)
 	wait(4)
-	painted := strings.Split(world.Ref[scene.Text2D](a.paint.labels).Value, "\n")
+	painted := strings.Split(world.Ref[scene.Text2D](a.paint.labels).Value.String(), "\n")
 	continuations := 0
 	for i, line := range m.editor.sourceLines {
 		if line == 0 {
@@ -151,7 +151,7 @@ func TestGitAnnotationGutter(t *testing.T) {
 	if step <= 0 || wheel(annotationX, 1) != 0 || wheel(annotationX, -1) != step {
 		t.Fatalf("wheel over the annotation did not match the editor's scroll step %g", step)
 	}
-	if m.editor.sourceLines[0] <= 3 || !strings.HasPrefix(world.Ref[scene.Text2D](a.paint.labels).Value, m.tr("未提交")) {
+	if m.editor.sourceLines[0] <= 3 || !strings.HasPrefix(world.Ref[scene.Text2D](a.paint.labels).Value.String(), m.tr("未提交")) {
 		t.Fatal("annotation and line numbers did not follow the scrolled code")
 	}
 	toggle()

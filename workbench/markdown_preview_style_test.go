@@ -103,7 +103,7 @@ func TestMarkdownPreviewCodeWhitespaceLayout(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = face.Close() })
-	box, err := layout.Build(root, computed, face, 800, 600)
+	box, err := layout.BuildWithFonts(root, computed, face, nil, 800, 600)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +205,7 @@ func TestMarkdownPreviewStylesFollowWorkbenchTheme(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			computed, err := style.ComputeWithViewport(root, sheet, style.Viewport{Width: 800, Height: 600})
+			computed, err := style.ComputeFresh(root, sheet, style.Viewport{Width: 800, Height: 600}, nil, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -261,7 +261,7 @@ func TestMarkdownPreviewStylesFollowWorkbenchTheme(t *testing.T) {
 						t.Fatalf("%s background does not follow theme: %v, want %v", ref, value.BackgroundColor, background)
 					}
 				case "screenshot":
-					hovered, err := style.ComputeWithState(root, sheet, &css.State{Hovered: node})
+					hovered, err := style.ComputeFresh(root, sheet, style.Viewport{Width: 800, Height: 600}, &css.State{Hovered: node}, nil)
 					if err != nil {
 						t.Fatal(err)
 					}

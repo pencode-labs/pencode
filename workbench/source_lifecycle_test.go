@@ -447,7 +447,7 @@ func TestSourceControlPublishesBackgroundResultWithoutInput(t *testing.T) {
 		languageInteractionStep(t, app)
 	}
 	for _, access := range m.fontResources.Query[scene.Text2D]() {
-		if strings.Contains(access.Get().Text().String(), next.Branch) {
+		if strings.Contains(access.Get().Value.String(), next.Branch) {
 			return
 		}
 	}

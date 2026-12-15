@@ -16,6 +16,10 @@ import (
 	"github.com/pencode-labs/pencode/lsp"
 )
 
+type diagnosticWaveScale struct{}
+
+func (diagnosticWaveScale) SVGTextureRasterScale(_, _ int) int { return 4 }
+
 type pencodeDiagnosticRange struct {
 	message    string
 	start, end int
@@ -188,7 +192,7 @@ func (paint *pencodeDiagnosticPaint) sync(world *module.Content, model *workspac
 	text := world.Mut[scene.Text2D](editor.text)
 	editor.syncDiagnosticLayout(world, model, text)
 	visible := model.screen == pencodeWorkspace && !model.settingsOpen && model.textEditorActive() && file != nil &&
-		text != nil && text.Text() == file.snapshot() && model.workbenchTheme != nil
+		text != nil && text.Value == file.snapshot() && model.workbenchTheme != nil
 	if !visible {
 		if file == nil && paint.file != nil {
 			paint.syncRanges(model, nil)
@@ -223,7 +227,7 @@ func (paint *pencodeDiagnosticPaint) sync(world *module.Content, model *workspac
 		if err != nil {
 			return
 		}
-		paint.waveTexture, err = graphicssvg.DecodeAtScale(data, 4, graphics.TextureOptions{Usage: graphics.ResourceUsageDefault, WrapU: render.TextureAddressRepeat})
+		paint.waveTexture, err = graphicssvg.DecodeScaled[diagnosticWaveScale](data, graphics.TextureOptions{Usage: graphics.ResourceUsageDefault, WrapU: render.TextureAddressRepeat})
 		if err != nil {
 			return
 		}
@@ -260,7 +264,7 @@ func (paint *pencodeDiagnosticPaint) sync(world *module.Content, model *workspac
 			if diagnostic.start > end || diagnostic.end < start || diagnostic.end == start && diagnostic.start != start {
 				continue
 			}
-			if diagnostic.start == end && start < end && end < text.Text().Len() && text.Text().ByteAt(end) != '\r' && text.Text().ByteAt(end) != '\n' {
+			if diagnostic.start == end && start < end && end < text.Value.Len() && text.Value.ByteAt(end) != '\r' && text.Value.ByteAt(end) != '\n' {
 				continue // A soft wrap boundary belongs to the following visual line.
 			}
 			if marked < 0 || diagnostic.severity < paint.ranges[marked].severity {
@@ -268,7 +272,7 @@ func (paint *pencodeDiagnosticPaint) sync(world *module.Content, model *workspac
 			}
 			left, right := max(start, diagnostic.start), min(end, diagnostic.end)
 			if left == right && right < end {
-				_, length := text.Text().DecodeRune(right)
+				_, length := text.Value.DecodeRune(right)
 				right += length
 			}
 			paint.underlines = paint.underlines[:0]

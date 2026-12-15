@@ -37,7 +37,7 @@ func TestCodexInlineCodeSpacingAndWrapping(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			box, err := layout.Build(root, computed, face, 720, 600)
+			box, err := layout.BuildWithFonts(root, computed, face, nil, 720, 600)
 			if err != nil {
 				t.Fatal(err)
 			}

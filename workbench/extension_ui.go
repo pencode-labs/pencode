@@ -1094,6 +1094,7 @@ func (model *workspaceModel) renderExtensionUI(view *htmlui.View) {
 		view.AppendComponentChild(slot, componentKey(s.rootID), state.wrapper, pencodeExtensionSurfaceProps{Surface: s, Theme: model.workbenchTheme, Icons: model.fileIcons, Revision: s.revision, Visible: s.live()}, struct{}{})
 	}
 	setPanelVisible(view, "extension-pane", model.bottom.active == pencodePanelExtension)
+	model.renderPanelFind(view)
 	setPanelVisible(view, "extension-editor", state.editor != nil)
 }
 
@@ -1489,7 +1490,8 @@ func (model *workspaceModel) updateExtensionUI(world *module.Content, state *inp
 		}
 	}
 	if s == nil {
-		if model.bottom.active == pencodePanelExtension && model.actions.ui.panel != nil && model.uiKey(state, input.KeyEscape) && !state.Composing() {
+		if model.bottom.active == pencodePanelExtension && model.actions.ui.panel != nil && model.uiKey(state, input.KeyEscape) &&
+			!state.Composing() && model.panelFindTarget() == nil && !model.findInputFocused(world) {
 			model.closeExtensionSurface(model.actions.ui.panel, "escape", true)
 			return true, true
 		}

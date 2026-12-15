@@ -134,7 +134,7 @@ func (p *pencodeInputLinks) syncIcons(world *module.Content, model *workspaceMod
 	}
 	viewport, _ := world.Resource[scene.ViewportSize]()
 	layout := pencodeInputLinkLayout{
-		source: text.Text(), theme: model.workbenchTheme, font: text.Font,
+		source: text.Value, theme: model.workbenchTheme, font: text.Font,
 		fontSize: text.FontSize, dpi: text.DPI, visual: visual, zoom: model.settings.Zoom,
 		wrapWidth: text.WrapWidth, maxWidth: text.MaxWidth, lineHeight: text.LineHeight, letterSpacing: text.LetterSpacing,
 		tabWidth: text.TabWidth, scale: viewport.ScaleFactor, alpha: text.Alpha,

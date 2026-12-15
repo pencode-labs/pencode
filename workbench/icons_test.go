@@ -128,7 +128,6 @@ func TestPencodeIconsRasterizeThemeColorsAndReuseTextures(t *testing.T) {
 	if _, ok := prepared.icons[pencodeIconKey{"icons/arrow-right.svg", "icon.foreground"}]; !ok {
 		t.Fatal("diff revert arrow is missing its theme color")
 	}
-	previous := render.ActiveDevice()
 	driver := &pencodeIconDriver{
 		pixels:      make(map[render.TextureHandle][]byte),
 		descriptors: make(map[render.TextureHandle]render.TextureDescriptor),
@@ -137,8 +136,7 @@ func TestPencodeIconsRasterizeThemeColorsAndReuseTextures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	device.Activate()
-	defer func() { device.Destroy(); previous.Activate() }()
+	defer device.Destroy()
 	provider := pencodeIconProvider{root: filepath.Join("..", "resources", "workbench", "assets")}
 	const codexIcon = "peb://codex/resources/icons/chatgpt.svg"
 	data, err := os.ReadFile("testdata/codex/icons/chatgpt.svg")
@@ -165,7 +163,10 @@ func TestPencodeIconsRasterizeThemeColorsAndReuseTextures(t *testing.T) {
 		if x, y := texture.RasterScale(); x != 1 || y != 1 {
 			t.Fatalf("%s raster scale = %gx%g, want 1x1", source, x, y)
 		}
-		handle := texture.RenderHandleFor(device)
+		handle, err := texture.RenderHandleFor(device)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if descriptor := driver.descriptors[handle]; descriptor.Filter != render.TextureFilterLinearMipmapLinear {
 			t.Fatalf("%s uploaded without mipmap filtering: %v", source, descriptor.Filter)
 		}
@@ -210,7 +211,7 @@ func TestPencodeIconsRasterizeThemeColorsAndReuseTextures(t *testing.T) {
 		preview: {data: []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="64" height="32"><rect width="64" height="32"/></svg>`), references: 1},
 	}}
 	texture, ok := provider.ResolveHTMLImage(preview, 0, 0)
-	if !ok || texture.Width != 64 || texture.Height != 32 {
+	if !ok || texture.Width != 64 || texture.Height != 32 || texture.Mipmapped() {
 		t.Fatal("editor preview inherited icon supersampling")
 	}
 	if x, y := texture.RasterScale(); x != 1 || y != 1 {
@@ -339,6 +340,85 @@ func TestExtensionUIReusesIDEIconTextures(t *testing.T) {
 	}
 }
 
+func TestSVGForegroundPreservesSharedAssets(t *testing.T) {
+	const source = `<path fill="currentColor" stroke="currentColor"/>`
+	data := []byte(source)
+	tinted := svgForeground(data, "2468ac80")
+	if string(tinted) != `<path fill="#2468ac80" stroke="#2468ac80"/>` || string(data) != source {
+		t.Fatalf("tinted=%s original=%s", tinted, data)
+	}
+	if n := testing.AllocsPerRun(100, func() {
+		if &svgForeground(tinted, "123456")[0] != &tinted[0] {
+			t.Fatal("copied fixed-color SVG")
+		}
+	}); n != 0 {
+		t.Fatalf("fixed-color SVG allocated %g times", n)
+	}
+}
+
+func TestSVGIconZoomAndScaleLimit(t *testing.T) {
+	const source = "peb://test/icon.svg"
+	provider := pencodeIconProvider{model: &workspaceModel{extensionIcons: map[string][]byte{
+		source: []byte(`<svg viewBox="0 0 12 8"><rect width="12" height="8"/></svg>`),
+	}}}
+	defer func() {
+		if entry := provider.textures[source]; entry != nil {
+			provider.removeImage(entry)
+		}
+	}()
+	for _, test := range []struct {
+		zoom, scale   int
+		width, height float32
+	}{
+		{100, 1, 0, 0},
+		{150, 2, 0, 0},
+		{150, 3, 12, 16},
+		{150, 4, 48, 8},
+	} {
+		provider.model.settings.Zoom = test.zoom
+		texture, ok := provider.ResolveHTMLImage(source, test.width, test.height)
+		if !ok || texture.Width != 12*test.scale || texture.Height != 8*test.scale ||
+			texture.LogicalWidth() != 12 || texture.LogicalHeight() != 8 || !texture.Mipmapped() {
+			t.Fatalf("unexpected icon resolution for %+v", test)
+		}
+	}
+}
+
+func BenchmarkSVGIcon(b *testing.B) {
+	data, err := os.ReadFile("../resources/workbench/assets/icons/settings.svg")
+	if err != nil {
+		b.Fatal(err)
+	}
+	const asset = "peb://test/settings.svg"
+	const source = asset + "?foreground=2468ac"
+	provider := pencodeIconProvider{model: &workspaceModel{extensionIcons: map[string][]byte{asset: data}}}
+	for _, scale := range []int{1, 2, 4} {
+		b.Run(fmt.Sprintf("%dx", scale), func(b *testing.B) {
+			size := float32(16 * scale)
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, ok := provider.ResolveHTMLImage(source, size, size); !ok {
+					b.Fatal("decode SVG icon")
+				}
+				provider.removeImage(provider.textures[source])
+			}
+		})
+	}
+	b.Run("cached", func(b *testing.B) {
+		texture, ok := provider.ResolveHTMLImage(source, 32, 32)
+		if !ok {
+			b.Fatal("decode SVG icon")
+		}
+		defer provider.removeImage(provider.textures[source])
+		b.ReportAllocs()
+		for b.Loop() {
+			if cached, ok := provider.ResolveHTMLImage(source, 16, 16); !ok || cached != texture {
+				b.Fatal("cached SVG icon changed")
+			}
+		}
+	})
+}
+
 func TestIconResolutionFollowsRenderedSize(t *testing.T) {
 	app, session := newPencodeTestApp(t)
 	provider := session.active.icons
@@ -348,6 +428,7 @@ func TestIconResolutionFollowsRenderedSize(t *testing.T) {
 		t.Fatal("small icon")
 	}
 	beforeWidth, beforeHeight := small.Width, small.Height
+	logicalWidth, logicalHeight := small.LogicalWidth(), small.LogicalHeight()
 	before := beforeWidth * beforeHeight
 	layer := provider.content.SpawnNode(ui.NodeOptions{}, scene.SpriteLayers2D{Layers: []scene.SpriteLayer2D{{Sprite: scene.Sprite2D{Texture: small}}}})
 	large, ok := provider.ResolveHTMLImage(source, 28, 28)
@@ -356,6 +437,9 @@ func TestIconResolutionFollowsRenderedSize(t *testing.T) {
 	}
 	if large.Width*large.Height != before*4 {
 		t.Fatalf("raster did not follow actual display size: %dx%d -> %dx%d", beforeWidth, beforeHeight, large.Width, large.Height)
+	}
+	if large.LogicalWidth() != logicalWidth || large.LogicalHeight() != logicalHeight {
+		t.Fatalf("icon size changed after raster upgrade: %dx%d -> %dx%d", logicalWidth, logicalHeight, large.LogicalWidth(), large.LogicalHeight())
 	}
 	if got, _ := provider.content.Get[scene.SpriteLayers2D](layer); got.Layers[0].Sprite.Texture != large {
 		t.Fatal("resolution upgrade left a layered image with a retired texture")

@@ -38,7 +38,7 @@ func TestCodexRegionsRenderContent(t *testing.T) {
 		for _, want := range []string{"U", progress, reply, "ProjectHistory", "NewChat", history} {
 			found := false
 			for _, text := range app.World.Query[scene.Text2D]().All {
-				found = found || text.Ref().Text().String() == want
+				found = found || text.Ref().Value.String() == want
 			}
 			if !found {
 				t.Errorf("round %d: region text %q is missing from the rendered scene", round, want)

@@ -7,9 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/onix-engine/onix"
 	"github.com/onix-engine/onix/module"
-	"github.com/onix-engine/onix/project"
 	"github.com/onix-engine/onix/scene"
 	"github.com/onix-engine/onix/ui/html"
 )
@@ -25,59 +23,18 @@ func TestRetainedWorkspaceKeepsPrivateViewAndSharedProjectState(t *testing.T) {
 }
 
 func testRetainedWorkspace(t *testing.T, preload bool) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("APPDATA", t.TempDir())
-	source := os.DirFS("..")
-	plan, err := project.CompileProject(source, ".")
-	if err != nil {
-		t.Fatal(err)
-	}
-	session := newPencodeTestSession(t, newPencodeBackend(t))
-	registry := module.Registry{}
-	if err := session.Register(&registry); err != nil {
-		t.Fatal(err)
-	}
-	for _, id := range [...]project.SceneID{"main.json", "workspace.json"} {
-		err = registry.RegisterScene(id, func() struct{} { return struct{}{} }, module.Lifecycle[struct{}]{
-			OnMessage: func(c *module.Context, _ *struct{}, message module.Message) error {
-				if message.Topic == "pencode.navigate" {
-					workspace, _ := message.Value[bool]()
-					target := project.SceneID("main.json")
-					if workspace {
-						target = "workspace.json"
-					}
-					return c.Switch(module.SceneSwitchRequest{Scene: target, Retain: true})
-				}
-				if message.Topic == "scene.switch.result" {
-					result, _ := message.Value[module.SceneSwitchResult]()
-					return result.Err
-				}
-				return nil
-			},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	app := onix.NewApp()
-	t.Cleanup(app.Destroy)
-	if err := app.InstallSystems[onix.UIHTML](); err != nil {
-		t.Fatal(err)
-	}
-	entry, err := app.LoadModules[module.FullContent](plan, registry, module.Options{Source: source})
-	if err != nil {
-		t.Fatal(err)
-	}
-	runtime, manager := app.Modules(), app.Modules().Manager()
+	app, session := newPencodeTestLauncher(t)
+	runtime := app.Modules()
+	manager := runtime.Manager()
+	entry := manager.Active()
 	launcher := session.active
-	launcher.model.app.GetViewport = func() (int, int) { return 1440, 900 }
-	app.World.InsertResource(scene.ViewportSize{Width: 1440, Height: 900, ScaleFactor: 1})
 	launcher.model.selectTheme("light-plus")
 	if len(session.views) != 1 {
 		t.Fatal("launcher installed an unused workspace view")
 	}
 	var prepared *module.Scene
 	if preload {
+		var err error
 		prepared, err = manager.Preload(module.ScenePreloadRequest{Scene: "workspace.json"})
 		if err != nil {
 			t.Fatal(err)
@@ -193,7 +150,7 @@ func testRetainedWorkspace(t *testing.T, preload bool) {
 	if visibility, _ := content.Get[scene.Visibility](editor.gutter); !visibility.Visible {
 		t.Fatal("line number gutter remained hidden after initialization")
 	}
-	if value, _ := content.Get[scene.Text2D](editor.numbers); value.Text().String() == "" {
+	if value, _ := content.Get[scene.Text2D](editor.numbers); value.Value.String() == "" {
 		t.Fatal("line numbers were not synchronized")
 	}
 	for _, width := range [...]int{0, 80, 100} {

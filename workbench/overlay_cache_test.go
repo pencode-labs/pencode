@@ -63,8 +63,11 @@ func TestPencodeCompositionCacheUTF8AndPaintRevisions(t *testing.T) {
 	key := pencodeOverlayKey{source: snapshotText(source), base: &spans[0], count: len(spans), paint: 1}
 	paint := func() { editor.syncPaint(&text, field, spans, key) }
 	paint()
+	if text.Value != editor.compositionValue || text.Value.Materialized() {
+		t.Fatal("IME paint did not share the unmaterialized composition snapshot")
+	}
 	prefix := buffer.ByteOffset(field.Caret)
-	if text.Text().String() != source[:prefix]+field.Composition+source[prefix:] {
+	if text.Value.String() != source[:prefix]+field.Composition+source[prefix:] {
 		t.Fatal("IME rune caret was treated as a byte offset")
 	}
 	want := rebasePencodeSpans(nil, spans, prefix, prefix, prefix+len(field.Composition))
@@ -84,12 +87,12 @@ func TestPencodeCompositionCacheUTF8AndPaintRevisions(t *testing.T) {
 	field.Anchor = field.Caret
 	paint()
 	prefix = buffer.ByteOffset(field.Caret)
-	if text.Text().String() != source[:prefix]+field.Composition+source[prefix:] {
+	if text.Value.String() != source[:prefix]+field.Composition+source[prefix:] {
 		t.Fatal("IME cache retained previous caret")
 	}
 	field.Composition = ""
 	paint()
-	if text.Text().String() != source || !slices.Equal(text.Spans, spans) || editor.compositionSource.Len() != 0 {
+	if text.Value.String() != source || !slices.Equal(text.Spans, spans) || editor.compositionSource.Len() != 0 {
 		t.Fatal("IME commit retained preedit cache")
 	}
 }

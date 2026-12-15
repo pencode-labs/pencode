@@ -47,8 +47,8 @@ func TestPencodeEditorDiagnosticsSurviveTabSwitch(t *testing.T) {
 		if parent, _ := world.Get[scene.Parent](paint.root); parent.Entity != model.editor.control {
 			t.Fatalf("diagnostic parent = %v, want editor control %v", parent.Entity, model.editor.control)
 		}
-		if label, _ := world.Get[scene.Text2D](paint.labels[0]); label.Text().String() != message {
-			t.Fatalf("inline diagnostic = %q, want %q", label.Text().String(), message)
+		if label, _ := world.Get[scene.Text2D](paint.labels[0]); label.Value.String() != message {
+			t.Fatalf("inline diagnostic = %q, want %q", label.Value.String(), message)
 		}
 		assertDiagnosticRenderItems(t, app, paint)
 	}
@@ -142,8 +142,8 @@ func TestPencodeEditorDiagnosticsFromUnopenedProblem(t *testing.T) {
 					t.Fatalf("jump lost cached diagnostic: ranges=%d waves=%d labels=%d", len(paint.ranges), len(paint.waves), len(paint.labels))
 				}
 				label, _ := world.Get[scene.Text2D](paint.labels[0])
-				if label.Text().String() != diagnostic.Message {
-					t.Fatalf("inline error = %q", label.Text().String())
+				if label.Value.String() != diagnostic.Message {
+					t.Fatalf("inline error = %q", label.Value.String())
 				}
 			}
 			if len(model.editor.diagnostics.ranges) != 1 {
@@ -234,7 +234,7 @@ func TestPencodeEditorDiagnosticsFadeUnusedCode(t *testing.T) {
 		t.Helper()
 		value, _ := world.Get[scene.Text2D](model.editor.text)
 		var base []scene.TextSpan2D
-		if model.highlightedContent == value.Text() {
+		if model.highlightedContent == value.Value {
 			base = model.highlightScratch
 		}
 		for offset := start - 1; offset <= end; offset++ {
@@ -258,7 +258,7 @@ func TestPencodeEditorDiagnosticsFadeUnusedCode(t *testing.T) {
 	}
 	value, _ := world.Get[scene.Text2D](model.editor.text)
 	base := model.highlightScratch
-	key := pencodeOverlayPaintKey(model, value.Text(), base, 0, 0)
+	key := pencodeOverlayPaintKey(model, value.Value, base, 0, 0)
 	if allocations := testing.AllocsPerRun(100, func() {
 		paint.fadeUnused(model, value.Color, base, key)
 	}); allocations != 0 {
@@ -316,13 +316,12 @@ func TestPencodeEditorDiagnosticDecorations(t *testing.T) {
 		t.Fatalf("full row background = %+v", background)
 	}
 	label, _ := world.Get[scene.Text2D](paint.labels[0])
-	if label.Text().String() != diagnostic.Message || label.Color != paint.key.colors[1] || label.Font != model.codeFont() {
+	if label.Value.String() != diagnostic.Message || label.Color != paint.key.colors[1] || label.Font != model.codeFont() {
 		t.Fatalf("inline error label = %+v", label)
 	}
 	up, _ := world.Get[scene.UITransform](paint.waves[0])
 	wave, _ := world.Get[scene.Sprite2D](paint.waves[0])
-	uMode, _ := wave.Texture.AddressModes()
-	if up.Rotation != 0 || wave.Height != 3 || uMode != render.TextureAddressRepeat ||
+	if up.Rotation != 0 || wave.Height != 3 ||
 		math.Abs(float64((wave.Texture.MaxU-wave.Texture.U)*6-wave.Width)) > .01 {
 		t.Fatal("underline does not repeat VS Code's 6x3 decoration")
 	}
@@ -339,15 +338,22 @@ func TestPencodeEditorDiagnosticDecorations(t *testing.T) {
 		canvas := graphics.NewCanvas2D(device, 1440, 900)
 		canvas.BindTexture(wave.Texture)
 		canvas.DrawTintedAffine([6]float32{wave.Width, 0, 0, 0, wave.Height, 0},
-			[6]float32{wave.Texture.MaxU - wave.Texture.U, 0, wave.Texture.U, 0, 1, 0}, wave.Tint, 1)
+			[6]float32{wave.Texture.MaxU - wave.Texture.U, 0, wave.Texture.U, 0, 1, 0}, wave.Tint, 1, [4][4]float32{})
 		if err := canvas.FinishFrame(); err != nil {
 			t.Fatal(err)
 		}
 		if driver.instances != 1 {
 			t.Fatalf("submitted diagnostic instances = %d, want 1", driver.instances)
 		}
-		handle := wave.Texture.RenderHandleFor(device)
-		if !handle.Valid() || handle != paint.waveTexture.RenderHandleFor(device) {
+		handle, err := wave.Texture.RenderHandleFor(device)
+		if err != nil {
+			t.Fatal(err)
+		}
+		backing, err := paint.waveTexture.RenderHandleFor(device)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !handle.Valid() || handle != backing {
 			t.Fatal("wave view lost its backing GPU texture")
 		}
 		if descriptor := driver.descriptors[handle]; descriptor.WrapU != render.TextureAddressRepeat || descriptor.Width != 24 || descriptor.Height != 12 {
@@ -412,7 +418,7 @@ func TestPencodeEditorDiagnosticDecorations(t *testing.T) {
 		background, _ := world.Get[scene.Sprite2D](paint.quads[0])
 		wave, _ := world.Get[scene.Sprite2D](paint.waves[0])
 		label, _ := world.Get[scene.Text2D](paint.labels[0])
-		if background.Shape.Fill != fill || wave.Tint != color || label.Color != color || label.Text().String() != diagnostic.Message {
+		if background.Shape.Fill != fill || wave.Tint != color || label.Color != color || label.Value.String() != diagnostic.Message {
 			t.Fatalf("severity %d has incorrect decoration colors: background=%+v wave=%+v label=%+v", severity, background.Shape.Fill, wave.Tint, label.Color)
 		}
 		for _, entity := range []ecs.Entity{paint.root, paint.quads[0], paint.waves[0], paint.labels[0]} {
@@ -471,7 +477,7 @@ func TestPencodeEditorDiagnosticSeverityPriority(t *testing.T) {
 		background, _ := world.Get[scene.Sprite2D](paint.quads[0])
 		label, _ := world.Get[scene.Text2D](paint.labels[0])
 		message := [...]string{"", "error", "warning", "information", "hint"}[severity]
-		if background.Shape.Fill != fill || label.Color != color || label.Text().String() != message {
+		if background.Shape.Fill != fill || label.Color != color || label.Value.String() != message {
 			t.Fatalf("row did not prioritize severity %d: background=%+v label=%+v", severity, background.Shape.Fill, label)
 		}
 		for i, diagnostic := range paint.ranges {
@@ -564,7 +570,7 @@ func TestPencodeEditorDiagnosticsWrappedRange(t *testing.T) {
 		position, _ := world.Get[scene.UITransform](entity)
 		control, _ := world.Get[scene.Size2D](editor.control)
 		width, height, _ := scene.MeasureText2D(label)
-		if label.Text().String() != message || position.Translation.X.Value+width > control.Width {
+		if label.Value.String() != message || position.Translation.X.Value+width > control.Width {
 			t.Fatalf("width %d: diagnostic is clipped or missing text", viewport)
 		}
 		y := position.Translation.Y.Value - paint.key.y
@@ -575,7 +581,7 @@ func TestPencodeEditorDiagnosticsWrappedRange(t *testing.T) {
 			}
 			numbers := world.Mut[scene.Text2D](editor.numbers)
 			start, end, _, _ := scene.TextLineRange2D(numbers, int(nextSource.Y/text.LineHeight+.5))
-			if numbers.Text().Slice(start, end) != "2" || editorLineAtY(text, y+1) != -1 {
+			if numbers.Value.Slice(start, end) != "2" || editorLineAtY(text, y+1) != -1 {
 				t.Fatal("diagnostic rows shifted the gutter or became clickable source lines")
 			}
 		} else if scene.TextLineCount2D(label) != 1 || !closeTo(y, lastSource.Y) || !closeTo(nextSource.Y, lastSource.Y+lastSource.Height) {

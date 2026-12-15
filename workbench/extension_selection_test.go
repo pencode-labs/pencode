@@ -5,7 +5,6 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-	"unicode/utf8"
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/font"
@@ -69,10 +68,10 @@ end</code></pre></div>`,
 		t.Helper()
 		for _, values := range w.Query2[scene.Text2D, scene.UIGlobalTransform]() {
 			text := values.A.Ref()
-			if text.Value != label {
+			if text.Value.String() != label {
 				continue
 			}
-			x, y, _, height, ok := scene.TextCaretRect2D(text, text.Text(), caret)
+			x, y, _, height, ok := scene.TextCaretRect2D(text, text.Value, caret)
 			if !ok {
 				t.Fatal("missing text geometry")
 			}
@@ -156,10 +155,10 @@ func TestExtensionSelectionWrappedTable(t *testing.T) {
 		t.Helper()
 		for _, values := range w.Query2[scene.Text2D, scene.UIGlobalTransform]() {
 			text := values.A.Ref()
-			if text.Value != label {
+			if text.Value.String() != label {
 				continue
 			}
-			x, y, _, height, ok := scene.TextCaretRect2D(text, text.Text(), caret)
+			x, y, _, height, ok := scene.TextCaretRect2D(text, text.Value, caret)
 			if !ok {
 				t.Fatal("missing text geometry")
 			}
@@ -198,7 +197,7 @@ func TestExtensionSelectionWrappedTable(t *testing.T) {
 			t.Fatalf("drag %q:%d to %q:%d copied %q, want %q", test.from, test.start, test.to, test.end, copied, want)
 		}
 		for entity, text := range w.Query[scene.Text2D]() {
-			if _, inside := extensionTextContainer(w, entity, selection.area); !inside || text.Ref().Value == "" {
+			if _, inside := extensionTextContainer(w, entity, selection.area); !inside || text.Ref().Value.Len() == 0 {
 				continue
 			}
 			found := false
@@ -252,7 +251,7 @@ func TestExtensionTranscriptSelection(t *testing.T) {
 			found := false
 			for _, access := range w.Query[scene.Text2D]() {
 				text := access.Ref()
-				if !strings.ContainsRune(text.Value, r) {
+				if !strings.ContainsRune(text.Value.String(), r) {
 					continue
 				}
 				found = true
@@ -273,10 +272,10 @@ func TestExtensionTranscriptSelection(t *testing.T) {
 		t.Helper()
 		for _, values := range w.Query2[scene.Text2D, scene.UIGlobalTransform]() {
 			text := values.A.Ref()
-			if text.Value != label {
+			if text.Value.String() != label {
 				continue
 			}
-			x, y, _, height, ok := scene.TextCaretRect2D(text, text.Text(), caret)
+			x, y, _, height, ok := scene.TextCaretRect2D(text, text.Value, caret)
 			if !ok {
 				t.Fatal("missing text geometry")
 			}
@@ -458,10 +457,10 @@ func TestExtensionSelectionDuringTranscriptUpdates(t *testing.T) {
 		found := false
 		for _, values := range w.Query2[scene.Text2D, scene.UIGlobalTransform]() {
 			text := values.A.Ref()
-			if text.Value != label {
+			if text.Value.String() != label {
 				continue
 			}
-			x, y, _, height, ok := scene.TextCaretRect2D(text, text.Text(), caret)
+			x, y, _, height, ok := scene.TextCaretRect2D(text, text.Value, caret)
 			if !ok {
 				t.Fatal("missing text geometry")
 			}
@@ -499,7 +498,7 @@ func TestExtensionSelectionDuringTranscriptUpdates(t *testing.T) {
 	for _, entity := range selection.quads {
 		if visible, _ := w.Get[scene.Visibility](entity); visible.Visible {
 			parent, _ := w.Get[scene.Parent](entity)
-			if text, _ := w.Get[scene.Text2D](parent.Entity); text.Value != upper {
+			if text, _ := w.Get[scene.Text2D](parent.Entity); text.Value.String() != upper {
 				t.Fatalf("second selection highlighted old text: %q", text.Value)
 			}
 		}
@@ -608,10 +607,10 @@ func TestExtensionHistoricalSelectionIgnoresClippedToolOutput(t *testing.T) {
 		t.Helper()
 		for _, values := range w.Query2[scene.Text2D, scene.UIGlobalTransform]() {
 			text := values.A.Ref()
-			if text.Value != label {
+			if text.Value.String() != label {
 				continue
 			}
-			x, y, _, height, ok := scene.TextCaretRect2D(text, text.Text(), caret)
+			x, y, _, height, ok := scene.TextCaretRect2D(text, text.Value, caret)
 			if !ok {
 				t.Fatal("missing historical text geometry")
 			}
@@ -755,9 +754,9 @@ func checkCodexDragSelection(t *testing.T, messages string, ranges ...codexDragR
 		transform := w.Ref[scene.UIGlobalTransform](entity)
 		caret := 0
 		if end {
-			caret = utf8.RuneCountInString(chosen.Value)
+			caret = chosen.Value.Runes()
 		}
-		x, y, _, height, ok := scene.TextCaretRect2D(chosen, chosen.Text(), caret)
+		x, y, _, height, ok := scene.TextCaretRect2D(chosen, chosen.Value, caret)
 		if !ok {
 			t.Fatal("missing caret geometry")
 		}
@@ -773,7 +772,7 @@ func checkCodexDragSelection(t *testing.T, messages string, ranges ...codexDragR
 		for entity, values := range w.Query2[scene.Text2D, scene.UIGlobalTransform]() {
 			matrix := values.B.Ref().Matrix
 			x, y := matrix[12], matrix[13]
-			if values.A.Ref().Value == "" || x < bounds.X || x >= bounds.X+bounds.Width || y < bounds.Y || y >= bounds.Y+bounds.Height {
+			if values.A.Ref().Value.Len() == 0 || x < bounds.X || x >= bounds.X+bounds.Width || y < bounds.Y || y >= bounds.Y+bounds.Height {
 				continue
 			}
 			expected[entity] = true

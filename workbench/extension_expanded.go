@@ -62,7 +62,7 @@ func (m *pencodeExtensionMarkup) normalize(n, previous *uinode.Node, scrollPrefi
 			var text string
 			if len(n.Children) != 0 {
 				text = n.Children[0].Data
-				n.ClearChildren()
+				n.KeepChildren(func(*uinode.Node) bool { return false })
 			}
 			m.terminals = append(m.terminals, extensionTerminalSource{ref, text})
 		}

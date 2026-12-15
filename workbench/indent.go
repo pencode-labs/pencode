@@ -316,5 +316,9 @@ func pencodeSelectionBytes[V piecetree.Value](content V, start, end int) (int, i
 	if start > end {
 		start, end = end, start
 	}
-	return value.ByteOffset(start), value.ByteOffset(end)
+	left := value.ByteOffset(start)
+	if start == end {
+		return left, left
+	}
+	return left, value.ByteOffset(end)
 }

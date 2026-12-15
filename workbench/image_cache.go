@@ -22,16 +22,22 @@ type pencodeCachedImage struct {
 	live, icon, preview bool
 }
 
-func (p *pencodeIconProvider) iconScale(intrinsicWidth, intrinsicHeight int, width, height float32) int {
+type iconRasterScale struct {
+	model         *workspaceModel
+	width, height float32
+}
+
+func (s iconRasterScale) SVGTextureRasterScale(intrinsicWidth, intrinsicHeight int) int {
 	ratio := float64(1)
-	if p.model != nil {
-		if p.model.app != nil && p.model.app.Context != nil {
-			ratio = p.model.app.Context.DevicePixelRatio()
+	if model := s.model; model != nil {
+		if model.app != nil && model.app.Context != nil {
+			ratio = model.app.Context.DevicePixelRatio()
 		}
-		if p.model.settings.Zoom > 0 {
-			ratio *= float64(p.model.settings.Zoom) / 100
+		if model.settings.Zoom > 0 {
+			ratio *= float64(model.settings.Zoom) / 100
 		}
 	}
+	width, height := s.width, s.height
 	if width <= 0 {
 		width = float32(intrinsicWidth)
 	}
@@ -40,6 +46,7 @@ func (p *pencodeIconProvider) iconScale(intrinsicWidth, intrinsicHeight int, wid
 	}
 	return max(1, min(4, int(math.Ceil(max(float64(width)/float64(max(1, intrinsicWidth)), float64(height)/float64(max(1, intrinsicHeight)))*ratio))))
 }
+
 func (p *pencodeIconProvider) unlink(image *pencodeCachedImage) {
 	if image.previous != nil {
 		image.previous.next = image.next

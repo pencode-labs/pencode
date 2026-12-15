@@ -273,12 +273,17 @@ func TestProjectMenuLocalChoiceUsesLocalDialog(t *testing.T) {
 				return nil
 			})
 			m.lastDirectory = project.Path
-			m.app = &module.Host{Context: &window.Context{}, RequestRender: func() {}, OpenFolder: func(options window.FileDialogOptions) (string, error) {
+			m.app = &module.Host{Context: &window.Context{}, RequestRender: func() {}}
+			window.RegisterFileDialogBackend(func(owner *window.Context, options window.FileDialogOptions) ([]string, error) {
+				if owner != m.app.Context || options.Mode != window.FileDialogFolder {
+					t.Fatal("expected a folder dialog for the current window")
+				}
 				if remoteWorkspace && options.DefaultPath != "" || !remoteWorkspace && options.DefaultPath != project.Path {
 					t.Fatal("local dialog used a directory from another device")
 				}
-				return directory, nil
-			}}
+				return []string{directory}, nil
+			})
+			t.Cleanup(func() { window.RegisterFileDialogBackend(nil) })
 			m.projectMenu.open = true
 			m.projectMenuEvent("project-menu-local")
 			if err := awaitFileIO(t, m); err != nil {

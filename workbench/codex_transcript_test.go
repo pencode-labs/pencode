@@ -151,7 +151,7 @@ func testCodexActivityExpansionAtBottom(t *testing.T, rebuild bool) {
 			}
 			painted := false
 			for _, text := range app.World.Query[scene.Text2D]().All {
-				painted = painted || text.Ref().Text().String() == "Completed"
+				painted = painted || text.Ref().Value.String() == "Completed"
 			}
 			if !painted {
 				t.Fatalf("last message was not mounted for painting on toggle %d frame %d", toggle, frame)

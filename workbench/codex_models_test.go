@@ -43,9 +43,9 @@ func TestPencodeCodexModelEffortLayout(t *testing.T) {
 		transform, _ := app.World.Get[scene.UITransform](entity)
 		rect := scene.TextRangeRect2D{X: transform.Translation.X.Value, Y: transform.Translation.Y.Value, Height: text.LineHeight}
 		switch {
-		case text.Text().String() == "高":
+		case text.Value.String() == "高":
 			effort = rect
-		case text.Text().String() == "GPT-6.1":
+		case text.Value.String() == "GPT-6.1":
 			name = rect
 		}
 	}

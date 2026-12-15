@@ -46,10 +46,10 @@ func TestOfficeViewerSelectionCopyAndSearch(t *testing.T) {
 		t.Helper()
 		for _, values := range w.Query2[scene.Text2D, scene.UIGlobalTransform]() {
 			text := values.A.Ref()
-			if text.Value != label {
+			if text.Value.String() != label {
 				continue
 			}
-			x, y, _, height, ok := scene.TextCaretRect2D(text, text.Text(), caret)
+			x, y, _, height, ok := scene.TextCaretRect2D(text, text.Value, caret)
 			if !ok {
 				t.Fatal("missing text geometry")
 			}

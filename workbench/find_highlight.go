@@ -28,7 +28,7 @@ func (paint *pencodeFindPaint) sync(world *module.Content, m *workspaceModel) {
 
 func (paint *pencodeFindPaint) syncEditor(world *module.Content, m *workspaceModel, editor *pencodeEditor, file *openFile, matches []textsearch.Match, index int, scroll *scene.UIScroll) {
 	text := world.Mut[scene.Text2D](editor.text)
-	if len(matches) == 0 || m.settingsOpen || m.workbenchTheme == nil || text == nil || text.Text() != file.snapshot() {
+	if len(matches) == 0 || m.settingsOpen || m.workbenchTheme == nil || text == nil || text.Value != file.snapshot() {
 		paint.hide(world)
 		return
 	}
@@ -93,7 +93,7 @@ func (paint *pencodeFindPaint) syncEditor(world *module.Content, m *workspaceMod
 				paint.underlines, bounds, _ = scene.AppendTextUnderlineRects2D(paint.underlines[:0], text, line, left, right, 1)
 			} else {
 				// Zero-width regex matches still need a visible marker.
-				x, _, _, _, ok := scene.TextCaretRect2D(text, text.Text(), file.snapshotBuffer().RuneOffset(left))
+				x, _, _, _, ok := scene.TextCaretRect2D(text, text.Value, file.snapshotBuffer().RuneOffset(left))
 				if !ok {
 					continue
 				}

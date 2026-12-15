@@ -16,17 +16,11 @@ import (
 func OnixRegistry() (module.Registry, error) {
 	r := module.Registry{}
 	if err := r.RegisterScene("main.json", func() SceneMain { return SceneMain{} }, module.Lifecycle[SceneMain]{
-		Install: func(c *module.Context, m *SceneMain) error {
-			return nil
-		},
 		OnMessage: func(c *module.Context, m *SceneMain, message module.Message) error { return m.OnMessage(c, message) },
 	}); err != nil {
 		return r, err
 	}
 	if err := r.RegisterScene("workspace.json", func() SceneWorkspace { return SceneWorkspace{} }, module.Lifecycle[SceneWorkspace]{
-		Install: func(c *module.Context, m *SceneWorkspace) error {
-			return nil
-		},
 		OnMessage: func(c *module.Context, m *SceneWorkspace, message module.Message) error {
 			return m.OnMessage(c, message)
 		},
@@ -61,8 +55,20 @@ func OnixInstallSystems(app *onix.App) error {
 
 type OnixContentProfile = module.WithContent[module.WithContent[module.Render2D, module.LayoutContent], module.HTMLContent]
 
-type OnixRasterImageDecoder = graphics.ImageDecoderSet[graphics.NoImageDecoder, graphics.NoImageDecoder, graphics.NoImageDecoder, graphics.NoImageDecoder, ontex.Decoder]
-type OnixImageDecoder = graphics.ImageDecoderWith[OnixRasterImageDecoder, graphicssvg.Decoder]
+type OnixImageDecoder = OnixScaledImageDecoder[graphicssvg.DoubleRasterScale]
+type OnixScaledImageDecoder[S graphicssvg.RasterScale] struct{}
+
+func (OnixScaledImageDecoder[S]) DecodeImage(data []byte, name string, options graphics.TextureOptions) (*graphics.Texture, error) {
+	extension := graphics.ImageExtension(name)
+	if texture, claimed, err := ontex.DecodeContainer(data, extension, options); claimed {
+		return texture, err
+	}
+	switch extension {
+	case graphicssvg.Extension:
+		return graphicssvg.DecodeScaled[S](data, options)
+	}
+	return nil, graphics.UnsupportedImageFormat(extension)
+}
 
 func OnixModuleOptions(source iofs.FS) module.Options {
 	return module.Options{Source: source, Resources: project.ImageFeature[OnixImageDecoder]{}}

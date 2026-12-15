@@ -527,6 +527,21 @@ func (model *workspaceModel) handleBottomPanelEvent(world *module.Content, ref, 
 	if model.handleTerminalContextEvent(world, ref) || model.terminalEvent(ref) {
 		return true
 	}
+	if strings.HasPrefix(ref, "panel-find-") {
+		if t := model.panelFindTarget(); t != nil {
+			switch ref {
+			case "panel-find-query":
+				t.search(value)
+			case "panel-find-next":
+				t.find.advance(1)
+			case "panel-find-previous":
+				t.find.advance(-1)
+			case "panel-find-close":
+				t.closeFind()
+			}
+		}
+		return true
+	}
 	p := &model.bottom
 	switch ref {
 	case "status-problems":

@@ -203,10 +203,10 @@ func TestEditorFoldFallbackWithoutProvider(t *testing.T) {
 		t.Fatalf("PHP folded rows %d", got)
 	}
 	// Composing Chinese above a fold shifts its painted byte offsets.
-	text.Source = file.snapshot().Replace(0, 0, "中")
+	text.Value = file.snapshot().Replace(0, 0, "中")
 	m.editor.syncFolds(m, text, file, 0, 0, true)
 	start, _, _, _ := scene.TextLineRange2D(text, 2)
-	if got := text.Text().Slice(start, start+1); got != "}" {
+	if got := text.Value.Slice(start, start+1); got != "}" {
 		t.Fatalf("IME shifted visible closing brace to %q", got)
 	}
 }

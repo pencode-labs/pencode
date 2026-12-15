@@ -21,7 +21,7 @@ func problemControl(t *testing.T, model *workspaceModel, label string) ecs.Entit
 	t.Helper()
 	position, _, _ := strings.Cut(label, " ")
 	for _, access := range model.fontResources.Query2[scene.Text2D, htmlui.ControlText]() {
-		if strings.TrimSpace(access.A.Ref().Text().String()) == position {
+		if strings.TrimSpace(access.A.Ref().Value.String()) == position {
 			return access.B.Ref().Control
 		}
 	}

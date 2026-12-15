@@ -20,7 +20,7 @@ func TestPencodeWindowBorderIgnoresZoomAndTracksResize(t *testing.T) {
 			model.syncZoom(content)
 			size, _ := content.Get[scene.Size2D](border)
 			transform, _ := content.Get[scene.UITransform](border)
-			outline, _ := content.Get[scene.UIBorder2D](border)
+			outline, _ := content.Get[scene.UIShape2D[scene.UIBorder]](border)
 			if size.Width != viewport[0] || size.Height != viewport[1] || transform.Scale.X() != 1 || transform.Scale.Y() != 1 {
 				t.Fatalf("zoom %d changed window border bounds: size=%+v transform=%+v", zoom, size, transform)
 			}

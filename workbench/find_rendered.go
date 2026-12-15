@@ -157,7 +157,7 @@ func (f *pencodeRenderedFind) bind(world *module.Content, m *workspaceModel) boo
 		for _, span := range f.text.spans {
 			text := world.Ref[scene.Text2D](span.entity)
 			transform := world.Ref[scene.UIGlobalTransform](span.entity)
-			if text == nil || text.Value != span.value || transform == nil || transform.Matrix[12] != span.x || transform.Matrix[13] != span.y {
+			if text == nil || text.Value.String() != span.value || transform == nil || transform.Matrix[12] != span.x || transform.Matrix[13] != span.y {
 				valid = false
 				break
 			}
@@ -250,13 +250,13 @@ func (f *pencodeRenderedFind) revealMatch(world *module.Content, start, end int)
 	span := f.text.spans[point.span]
 	text := world.Mut[scene.Text2D](span.entity)
 	transform := world.Ref[scene.UIGlobalTransform](span.entity)
-	x, y, width, height, ok := scene.TextCaretRect2D(text, text.Text(), point.rune)
+	x, y, width, height, ok := scene.TextCaretRect2D(text, text.Value, point.rune)
 	if !ok || transform == nil {
 		return false
 	}
 	if end <= span.offset+len(span.value) {
 		last := utf8.RuneCountInString(span.value[:max(0, end-span.offset)])
-		if right, bottom, _, _, ok := scene.TextCaretRect2D(text, text.Text(), last); ok && bottom == y {
+		if right, bottom, _, _, ok := scene.TextCaretRect2D(text, text.Value, last); ok && bottom == y {
 			width = max(width, right-x)
 		}
 	}
@@ -340,12 +340,12 @@ func (m *workspaceModel) syncRenderedFind(world *module.Content) (changed bool) 
 						if f.text.spans[point.span].entity != span.entity {
 							continue
 						}
-						if x, y, _, height, ok := scene.TextCaretRect2D(text, text.Text(), start); ok {
+						if x, y, _, height, ok := scene.TextCaretRect2D(text, text.Value, start); ok {
 							changed = f.matchQuad(world, m, &used, i, span.entity, transform, scene.TextRangeRect2D{X: x, Y: y, Width: 2, Height: height}) || changed
 						}
 						continue
 					}
-					for rect := range scene.TextSelectionRects2D(text, text.Text(), start, end, 0, 0) {
+					for rect := range scene.TextSelectionRects2D(text, text.Value, start, end, 0, 0) {
 						changed = f.matchQuad(world, m, &used, i, span.entity, transform, rect) || changed
 					}
 				}

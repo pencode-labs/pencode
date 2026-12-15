@@ -40,7 +40,7 @@ func TestOfficeViewerSavedColumnLayout(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		box, err := layout.Build(root, computed, face, viewport, 800)
+		box, err := layout.BuildWithFonts(root, computed, face, nil, viewport, 800)
 		if err != nil {
 			t.Fatal(err)
 		}

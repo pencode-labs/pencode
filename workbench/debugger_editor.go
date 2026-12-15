@@ -49,10 +49,10 @@ func (m *workspaceModel) updateDebugPointer(world *module.Content, state *input.
 	file := m.activeFile()
 	buffer := file.snapshotBuffer()
 	line := 0
-	if buffer.MatchesSnapshot(text.Text()) {
+	if buffer.MatchesSnapshot(text.Value) {
 		line, _ = buffer.Position(start)
 	} else {
-		line, _ = text.Text().Position(start)
+		line, _ = text.Value.Position(start)
 	}
 	line++
 	if line <= 0 {
@@ -83,7 +83,7 @@ func (paint *pencodeDebugPaint) sync(world *module.Content, m *workspaceModel) {
 		paint.filename = editorFilePath(project.Path, file.Path)
 	}
 	text := world.Mut[scene.Text2D](m.editor.text)
-	if text == nil || text.LineHeight <= 0 || text.Text() != file.snapshot() || !world.IsAlive(m.editor.gutter) {
+	if text == nil || text.LineHeight <= 0 || text.Value != file.snapshot() || !world.IsAlive(m.editor.gutter) {
 		return
 	}
 	transform, _ := world.Get[scene.UITransform](m.editor.text)

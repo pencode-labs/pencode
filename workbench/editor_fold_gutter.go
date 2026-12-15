@@ -19,7 +19,7 @@ func gutterLayoutKey(text *scene.Text2D) pencodeGutterLayoutKey {
 }
 
 func gutterLayoutKeyFor(text *scene.Text2D, lines *scene.TextLineLayout2D) pencodeGutterLayoutKey {
-	key := pencodeGutterLayoutKey{lines: lines, value: text.Text(), font: text.Font, fontSize: text.FontSize, dpi: text.DPI, wrapWidth: text.WrapWidth, tabWidth: text.TabWidth, wrapMode: text.WrapMode}
+	key := pencodeGutterLayoutKey{lines: lines, value: text.Value, font: text.Font, fontSize: text.FontSize, dpi: text.DPI, wrapWidth: text.WrapWidth, tabWidth: text.TabWidth, wrapMode: text.WrapMode}
 	if lines != nil {
 		key.foldRevision = lines.Revision
 	}
@@ -103,7 +103,7 @@ func (m *workspaceModel) updateFoldPointer(world *module.Content, state *input.S
 	b, ok := node.Bounds()
 	b.Width -= float32(m.gitAnnotationWidth())
 	text := world.Ref[scene.Text2D](m.editor.text)
-	if !ok || text == nil || text.Text() != file.snapshot() || text.LineHeight <= 0 {
+	if !ok || text == nil || text.Value != file.snapshot() || text.LineHeight <= 0 {
 		return
 	}
 	p := state.Pointer()
@@ -121,7 +121,7 @@ func (m *workspaceModel) updateFoldPointer(world *module.Content, state *input.S
 		return
 	}
 	start, _, _, ok := scene.TextLineRange2D(text, visual)
-	if !ok || start > 0 && text.Text().ByteAt(start-1) != '\n' {
+	if !ok || start > 0 && text.Value.ByteAt(start-1) != '\n' {
 		return
 	}
 	line, _ := file.snapshotBuffer().Position(start)

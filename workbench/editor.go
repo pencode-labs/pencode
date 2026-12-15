@@ -42,9 +42,8 @@ type pencodeEditor struct {
 	diagnostics                         pencodeDiagnosticPaint
 	findPaint                           pencodeFindPaint
 	diagnosticLayout                    pencodeDiagnosticLayout
-	compositionCaret                    int
+	compositionStart, compositionEnd    int
 	firstLine, lastLine                 int
-	compositionRuneCaret                int
 	control, text, gutter, numbers      ecs.Entity
 	guide                               ecs.Entity
 	caretIndex, caretLine               int
@@ -303,32 +302,29 @@ func (editor *pencodeEditor) languageLinkSpans(model *workspaceModel, field engi
 }
 
 func (editor *pencodeEditor) syncPaint(valueText *scene.Text2D, field engineui.TextField, spans []scene.TextSpan2D, paint pencodeOverlayKey) {
-	valueText.Value = ""
 	source := field.Text()
 	if field.Composition == "" {
-		valueText.Source, valueText.Spans = source, spans
+		valueText.Value, valueText.Spans = source, spans
 		editor.compositionSource, editor.compositionValue = piecetree.Snapshot{}, piecetree.Snapshot{}
 		editor.compositionText = ""
 		editor.compositionPaint = pencodeOverlayKey{}
 		return
 	}
-	start, end := field.Caret, field.Anchor
-	if start > end {
-		start, end = end, start
-	}
-	prefix, oldEnd := source.ByteOffset(start), source.ByteOffset(end)
-	changed := editor.compositionSource != source || editor.compositionText != field.Composition || editor.compositionCaret != prefix || editor.compositionRuneCaret != end
-	if changed {
-		editor.compositionValue = source.Replace(prefix, oldEnd, field.Composition)
-		editor.compositionSource, editor.compositionText, editor.compositionCaret = source, field.Composition, prefix
-		editor.compositionRuneCaret = end
-	}
-	valueText.Source = editor.compositionValue
+	// Check rune positions before scanning a flat snapshot for byte offsets.
+	start, end := min(field.Caret, field.Anchor), max(field.Caret, field.Anchor)
+	changed := editor.compositionSource != source || editor.compositionText != field.Composition ||
+		editor.compositionStart != start || editor.compositionEnd != end
 	if changed || editor.compositionPaint != paint {
+		prefix, oldEnd := pencodeSelectionBytes(source, start, end)
+		if changed {
+			editor.compositionValue = source.Replace(prefix, oldEnd, field.Composition)
+			editor.compositionSource, editor.compositionText = source, field.Composition
+			editor.compositionStart, editor.compositionEnd = start, end
+		}
 		editor.compositionSpans = rebasePencodeSpans(editor.compositionSpans[:0], spans, prefix, oldEnd, prefix+len(field.Composition))
 		editor.compositionPaint = paint
 	}
-	valueText.Spans = editor.compositionSpans
+	valueText.Value, valueText.Spans = editor.compositionValue, editor.compositionSpans
 }
 
 func (editor *pencodeEditor) syncGutter(world *module.Content, surface ecs.Entity, model *workspaceModel) {
@@ -419,7 +415,7 @@ func (editor *pencodeEditor) syncGutter(world *module.Content, surface ecs.Entit
 		buffer := editor.numberBuffer[:0]
 		previousY := firstRow.Y
 		document := file.snapshotBuffer()
-		value := valueText.Text()
+		value := valueText.Value
 		indexed := document.MatchesSnapshot(value)
 		for index := first; index < last; index++ {
 			start, _, row, _ := scene.TextLineRange2D(valueText, index)
@@ -441,8 +437,8 @@ func (editor *pencodeEditor) syncGutter(world *module.Content, surface ecs.Entit
 			editor.sourceLines = append(editor.sourceLines, number)
 		}
 		editor.numberBuffer = buffer
-		if string(buffer) != numbers.Value {
-			numbers.Value = string(buffer)
+		if string(buffer) != numbers.Value.String() {
+			numbers.SetValue(string(buffer))
 		}
 		editor.layoutKey = key
 	}

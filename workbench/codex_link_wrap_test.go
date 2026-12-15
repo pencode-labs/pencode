@@ -38,7 +38,7 @@ func TestCodexLinkIconsAlignWithText(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				box, err := layout.Build(root, computed, face, 720, 600)
+				box, err := layout.BuildWithFonts(root, computed, face, nil, 720, 600)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -95,11 +95,11 @@ func TestCodexLongLinksWrapInsideUserBubble(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		computed, err := style.ComputeWithViewport(root, sheet, style.Viewport{Width: width, Height: 600})
+		computed, err := style.ComputeFresh(root, sheet, style.Viewport{Width: width, Height: 600}, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		box, err := layout.Build(root, computed, face, width, 600)
+		box, err := layout.BuildWithFonts(root, computed, face, nil, width, 600)
 		if err != nil {
 			t.Fatal(err)
 		}

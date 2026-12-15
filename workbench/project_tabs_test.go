@@ -231,7 +231,7 @@ func TestProjectTitlebarDragCursorAndPreview(t *testing.T) {
 	textPosition := func(label string) (float32, float32) {
 		t.Helper()
 		for entity, value := range app.World.Query[scene.Text2D]().All {
-			if value.Get().Text().String() == label {
+			if value.Get().Value.String() == label {
 				transform := app.World.GetRef[scene.UIGlobalTransform](entity)
 				if transform != nil && transform.Matrix[13] > 100 {
 					return transform.Matrix[12], transform.Matrix[13]
@@ -387,7 +387,7 @@ func TestProjectTitlebarFitsNativeControlsAndSearch(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				styles, err := style.ComputeWithViewport(document, sheet, style.Viewport{Width: width, Height: 900})
+				styles, err := style.ComputeFresh(document, sheet, style.Viewport{Width: width, Height: 900}, nil, nil)
 				if err != nil {
 					t.Fatal(err)
 				}

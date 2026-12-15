@@ -177,6 +177,19 @@ func testLanguageHoverRenderedBounds(t *testing.T, indent, zoom, width, lines in
 	h.due = time.Now().Add(-time.Millisecond)
 	languageInteractionStep(t, app)
 	job := languageInteractionJob(t, provider, "textDocument/hover")
+	show := func(kind, value string) (htmlui.Rect, scene.UIScroll) {
+		t.Helper()
+		result, _ := json.Marshal(map[string]any{"contents": map[string]string{"kind": kind, "value": value}})
+		model.acceptLanguageResult(world, pencodeLanguageEvent{session: provider, job: job, result: result})
+		markPencodeRootDirtyByModel(world, model)
+		return firstVisibleLanguageHover(t, app, model)
+	}
+	// Keep the go.mod example short enough to measure without wrapping.
+	plain, _ := show("markdown", "because goldmark is imported in ui/markdown.")
+	formatted, _ := show("markdown", "because [goldmark](https://pkg.go.dev/github.com/yuin/goldmark) is imported in `ui/markdown`.")
+	if delta := formatted.Width - plain.Width; delta < -.01 || delta > .01 {
+		t.Fatalf("inline Markdown changed hover spacing: formatted=%g plain=%g", formatted.Width, plain.Width)
+	}
 	for _, contents := range []struct {
 		kind, value string
 		lines       int
@@ -190,10 +203,7 @@ func testLanguageHoverRenderedBounds(t *testing.T, indent, zoom, width, lines in
 		{kind: "markdown", value: "```go\nfunc Before(u time.Time) bool\n```\n" + strings.Repeat("Documentation.\n\n", 100), lines: 100},
 		{kind: "plaintext", value: "a short explanation"},
 	} {
-		result, _ := json.Marshal(map[string]any{"contents": map[string]string{"kind": contents.kind, "value": contents.value}})
-		model.acceptLanguageResult(world, pencodeLanguageEvent{session: provider, job: job, result: result})
-		markPencodeRootDirtyByModel(world, model)
-		bounds, scroll := firstVisibleLanguageHover(t, app, model)
+		bounds, scroll := show(contents.kind, contents.value)
 		if !h.open || len(h.nodes) == 0 {
 			t.Fatal("hover response was not rendered")
 		}

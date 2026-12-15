@@ -1,5 +1,6 @@
 {
   "behavior": "SceneWorkspace",
+  "exitPolicy": "retain",
   "modules": [
     {
       "id": "workbench",

@@ -68,7 +68,7 @@ func TestCodexTabTitleEllipsis(t *testing.T) {
 		}
 		matched := false
 		for _, text := range m.fontResources.Query[scene.Text2D]() {
-			label := text.Ref().Text().String()
+			label := text.Ref().Value.String()
 			if title == short {
 				matched = label == title
 			} else {

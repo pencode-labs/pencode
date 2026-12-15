@@ -269,9 +269,9 @@ func (e *pencodeEditor) syncFolds(m *workspaceModel, text *scene.Text2D, file *o
 		// IME preedit replaces the selection only in the painted snapshot.
 		// Translate folds after it and omit folds covered by that selection.
 		layout := &e.compositionFolds
-		if e.foldPreedit != text.Text() || layout.Revision != state.layout.Revision {
+		if e.foldPreedit != text.Value || layout.Revision != state.layout.Revision {
 			start, end := buffer.ByteOffset(min(caret, anchor)), buffer.ByteOffset(max(caret, anchor))
-			delta := text.Text().Len() - state.source.Len()
+			delta := text.Value.Len() - state.source.Len()
 			layout.Hidden = layout.Hidden[:0]
 			for _, h := range state.layout.Hidden {
 				if h.Start >= end {
@@ -283,7 +283,7 @@ func (e *pencodeEditor) syncFolds(m *workspaceModel, text *scene.Text2D, file *o
 				layout.Hidden = append(layout.Hidden, h)
 			}
 			layout.Revision = state.layout.Revision
-			e.foldPreedit = text.Text()
+			e.foldPreedit = text.Value
 		}
 		text.LineLayout = layout
 	}

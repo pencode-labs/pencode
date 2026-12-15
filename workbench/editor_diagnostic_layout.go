@@ -46,7 +46,7 @@ func (editor *pencodeEditor) syncDiagnosticLayout(world *module.Content, model *
 	link, _ := world.Get[htmlui.ControlText](editor.text)
 	key := pencodeDiagnosticLayoutKey{}
 	if model.screen == pencodeWorkspace && !model.settingsOpen && model.textEditorActive() && file != nil &&
-		text.Text() == file.snapshot() && text.LineHeight > 0 && link.Content.Width > 0 && model.workbenchTheme != nil {
+		text.Value == file.snapshot() && text.LineHeight > 0 && link.Content.Width > 0 && model.workbenchTheme != nil {
 		paint.syncRanges(model, file)
 		if len(paint.ranges) > 0 {
 			key = pencodeDiagnosticLayoutKey{
@@ -157,7 +157,8 @@ func (layout *pencodeDiagnosticLayout) reflow(text *scene.Text2D, file *openFile
 }
 
 func setDiagnosticText(text, source *scene.Text2D, message string, width float32, wrap scene.TextWrapMode) {
-	text.Value, text.Font, text.FontSize, text.DPI = message, source.Font, source.FontSize, source.DPI
+	text.SetValue(message)
+	text.Font, text.FontSize, text.DPI = source.Font, source.FontSize, source.DPI
 	text.LineHeight, text.InkOffsetY, text.LetterSpacing, text.TabWidth = source.LineHeight, source.InkOffsetY, source.LetterSpacing, source.TabWidth
 	text.WrapMode, text.WrapWidth = wrap, width
 }

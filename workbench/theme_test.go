@@ -28,7 +28,7 @@ func pencodeComputedTheme(t *testing.T, theme pencodeTheme, page string) map[str
 	if err != nil {
 		t.Fatal(err)
 	}
-	styles, err := style.ComputeWithViewport(document, sheet, style.Viewport{Width: 1440, Height: 900})
+	styles, err := style.ComputeFresh(document, sheet, style.Viewport{Width: 1440, Height: 900}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -305,7 +305,7 @@ func TestPencodeWorkbenchThemeSyncReusesCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	surface, _ := content.Get[htmlui.Surface](model.surface)
-	border, _ := content.Get[scene.UIBorder2D](model.windowBorder)
+	border, _ := content.Get[scene.UIShape2D[scene.UIBorder]](model.windowBorder)
 	guide, _ := content.Get[scene.Sprite2D](model.editor.guide)
 	if surface.CSS != model.workbenchTheme.css || border.Shape.Border != model.workbenchTheme.border || guide.Shape.Fill != model.workbenchTheme.guide || editor != model.editor.control {
 		t.Fatal("theme switch left stale workbench styles or replaced the editor")

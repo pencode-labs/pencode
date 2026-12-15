@@ -91,7 +91,7 @@ func TestSourceDiffNativeEditingCopyRevertAndSave(t *testing.T) {
 	}
 	valueEntity, _ := m.fontResources.FindPart[engineui.ValuePart, scene.Text2D](rightControl)
 	value := m.fontResources.Ref[scene.Text2D](valueEntity)
-	if value.Text().String() != right || len(value.Spans) == 0 || value.LineLayout == nil {
+	if value.Value.String() != right || len(value.Spans) == 0 || value.LineLayout == nil {
 		t.Fatal("native editor lost source text/highlighting/alignment")
 	}
 	leftTextEntity, _ := m.fontResources.FindPart[engineui.ValuePart, scene.Text2D](leftControl)

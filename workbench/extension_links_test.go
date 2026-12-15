@@ -39,7 +39,7 @@ func TestExtensionLinksAlignWithSurroundingText(t *testing.T) {
 		}
 		positions := map[string]float32{}
 		for entity, text := range m.fontResources.Query[scene.Text2D]() {
-			label := strings.TrimSpace(text.Ref().Text().String())
+			label := strings.TrimSpace(text.Ref().Value.String())
 			switch label {
 			case "Before", "http://127.0.0.1:8000", "After":
 				positions[label] = m.fontResources.Ref[scene.UIGlobalTransform](entity).Matrix[13]
@@ -129,7 +129,7 @@ func TestExtensionLinksNativeClickAndThemeIcons(t *testing.T) {
 	}
 	clicked := false
 	for entity, text := range m.fontResources.Query[scene.Text2D]() {
-		if text.Ref().Value != target.Name {
+		if text.Ref().Value.String() != target.Name {
 			continue
 		}
 		matrix := m.fontResources.Ref[scene.UIGlobalTransform](entity).Matrix
@@ -203,7 +203,7 @@ func TestCodexFileLinksNativeClick(t *testing.T) {
 			}
 			var x, y float64
 			for entity, text := range m.fontResources.Query[scene.Text2D]() {
-				if text.Ref().Value == "冲" {
+				if text.Ref().Value.String() == "冲" {
 					matrix := m.fontResources.Ref[scene.UIGlobalTransform](entity).Matrix
 					x, y = float64(matrix[12]+2), float64(matrix[13]+7)
 					break

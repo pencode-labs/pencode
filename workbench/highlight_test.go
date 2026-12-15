@@ -317,9 +317,9 @@ func TestPencodeInputFramePreservesHighlight(t *testing.T) {
 	assertColour(prefix + len("中文"))
 	assertColour(prefix - 1)
 	value, _ := content.Get[scene.Text2D](editor.text)
-	if value.Text().String() != source[:prefix]+"中文"+source[prefix:] || pencodeTestColour(value.Spans, 0) != keywordColour || model.activeContent() != source {
+	if value.Value.String() != source[:prefix]+"中文"+source[prefix:] || pencodeTestColour(value.Spans, 0) != keywordColour || model.activeContent() != source {
 		field, _ := content.Get[ui.TextField](editor.control)
-		t.Fatalf("composition changed the source or cleared unrelated syntax colours: value=%q caret=%d composition=%q colour=%v want=%v sourceChanged=%v", value.Text().String()[:min(80, len(value.Text().String()))], field.Caret, field.Composition, pencodeTestColour(value.Spans, 0), keywordColour, model.activeContent() != source)
+		t.Fatalf("composition changed the source or cleared unrelated syntax colours: value=%q caret=%d composition=%q colour=%v want=%v sourceChanged=%v", value.Value.String()[:min(80, len(value.Value.String()))], field.Caret, field.Composition, pencodeTestColour(value.Spans, 0), keywordColour, model.activeContent() != source)
 	}
 	if allocs := testing.AllocsPerRun(100, func() {
 		field, _ := content.Get[ui.TextField](editor.control)

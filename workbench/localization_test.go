@@ -36,7 +36,7 @@ func TestDisplayLanguageSwitchAndPersistence(t *testing.T) {
 			t.Fatalf("missing %s", id)
 		}
 		for _, text := range m.fontResources.Query[scene.Text2D]() {
-			if text.Ref().Text().String() == want {
+			if text.Ref().Value.String() == want {
 				return
 			}
 		}

@@ -163,7 +163,7 @@ func TestExtensionFillPanelScrollsLogsBelowFixedHeader(t *testing.T) {
 		if paint := surface.terminals[0].paint; paint.control != control || paint.visual != visual {
 			t.Fatalf("refresh replaced the native log control or its text on frame %d", frame)
 		}
-		if text := w.Ref[scene.Text2D](visual); text == nil || strings.Count(text.Text().String(), "application output") != 120 {
+		if text := w.Ref[scene.Text2D](visual); text == nil || strings.Count(text.Value.String(), "application output") != 120 {
 			t.Fatalf("refreshed log text missing on frame %d", frame)
 		}
 		if field := w.Ref[engineui.TextField](control); field.Anchor != 4 || field.Caret != 12 || terminal().ScrollY != 100 {

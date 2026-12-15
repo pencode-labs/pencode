@@ -186,7 +186,7 @@ func (editor *pencodeEditor) syncBracketBackground(world *module.Content, model 
 		return
 	}
 	stack, _ := world.Get[scene.UIStackIndex](editor.text)
-	fill := scene.UIBackground2D{Shape: scene.RoundedRectShape2D(theme.bracketBackground, 0), Alpha: 1}
+	fill := scene.NewUIShape2D[scene.UIBackground](scene.RoundedRectShape2D(theme.bracketBackground, 0))
 	if !world.IsAlive(background.entity) {
 		bundle := ecs.NewBundle(8)
 		bundle.Put(scene.UITransformFromXY(0, 0))

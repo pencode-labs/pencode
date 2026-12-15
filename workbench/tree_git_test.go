@@ -188,11 +188,11 @@ func TestTreeAndTabNamesRenderWithGitThemeColor(t *testing.T) {
 			found := 0
 			for _, access := range m.fontResources.Query[scene.Text2D]() {
 				text := access.Ref()
-				switch text.Text().String() {
+				switch text.Value.String() {
 				case "changed", "deep", "file.go":
 					found++
 					if text.Color != want {
-						t.Errorf("status=%d expanded=%v name=%s color=%v, want %v", status, expanded, text.Text().String(), text.Color, want)
+						t.Errorf("status=%d expanded=%v name=%s color=%v, want %v", status, expanded, text.Value.String(), text.Color, want)
 					}
 				case "active-tab.php":
 					found++

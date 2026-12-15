@@ -109,7 +109,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "Pencode profiling:", err)
 	}
 	defer recorder.Close()
-	plan, source, err := project.OpenModuleProject()
+	compiled, source, err := project.OpenModuleProject()
 	if err != nil {
 		panic(err)
 	}
@@ -117,7 +117,7 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-	application.plan, application.source, application.executable, application.recorder = plan, source, executable, recorder
+	application.compiled, application.source, application.executable, application.recorder = compiled, source, executable, recorder
 	configDirectory := filepath.Join(directory, "pencode")
 	application.recentProjects = workbench.LoadRecentProjects(configDirectory)
 	application.remoteListeners = remotelisten.Open(configDirectory)

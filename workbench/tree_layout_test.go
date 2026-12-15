@@ -57,7 +57,7 @@ func TestPencodeTreeRefreshKeepsScrolledRowPositions(t *testing.T) {
 			}
 			found := false
 			for entity, access := range app.World.Query[scene.Text2D]().All {
-				if access.Ref().Text().String() != entry.Name() {
+				if access.Ref().Value.String() != entry.Name() {
 					continue
 				}
 				found = true

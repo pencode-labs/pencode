@@ -53,7 +53,7 @@ func (m *workspaceModel) syncDiffFind(world *module.Content) {
 func (m *workspaceModel) revealDiffFind(world *module.Content, editor *pencodeEditor, content piecetree.Snapshot, anchor int) {
 	scroll := m.diffScroll(world, m.sourceState().languageSide)
 	text := world.Mut[scene.Text2D](editor.text)
-	if scroll == nil || text == nil || text.Text() != content {
+	if scroll == nil || text == nil || text.Value != content {
 		return
 	}
 	x, y, _, h, ok := scene.TextCaretRect2D(text, content, anchor)

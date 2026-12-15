@@ -8,7 +8,7 @@ import (
 	"github.com/pencode-labs/pencode/workbench"
 )
 
-func loadWorkbench(app *onix.App, session *workbench.Session, plan *project.ProjectPlan, source fs.FS) error {
+func loadWorkbench(app *onix.App, session *workbench.Session, compiled *project.CompiledProject, source fs.FS) error {
 	registry, err := OnixRegistry()
 	if err != nil {
 		return err
@@ -27,9 +27,9 @@ func loadWorkbench(app *onix.App, session *workbench.Session, plan *project.Proj
 	if err := app.AddSystems(onix.StagePostUpdate, session.ScrollSystem(), session.LayoutSystem()); err != nil {
 		return err
 	}
-	if err := OnixOpenWindow(app, plan.Spec, source); err != nil {
+	if err := OnixOpenWindow(app, compiled.Spec, source); err != nil {
 		return err
 	}
-	_, err = app.LoadModules[OnixContentProfile](plan, registry, OnixModuleOptions(source))
+	_, err = app.LoadModules[OnixContentProfile](compiled, registry, OnixModuleOptions(source))
 	return err
 }

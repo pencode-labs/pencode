@@ -63,6 +63,9 @@ var pencodeThemeIcons = [...]struct{ ref, source, foreground string }{
 	{"folder-search-next-icon", "icons/chevron-right.svg", "icon.foreground"},
 	{"find-next-icon", "icons/chevron-right.svg", "icon.foreground"},
 	{"find-close-icon", "icons/close.svg", "icon.foreground"},
+	{"panel-find-previous-icon", "icons/chevron-right.svg", "icon.foreground"},
+	{"panel-find-next-icon", "icons/chevron-right.svg", "icon.foreground"},
+	{"panel-find-close-icon", "icons/close.svg", "icon.foreground"},
 	{"output-clear-icon", "icons/clear-all.svg", "icon.foreground"},
 	{"debug-clear-icon", "icons/clear-all.svg", "icon.foreground"},
 	{"terminal-new-icon", "icons/add.svg", "icon.foreground"},
@@ -480,7 +483,7 @@ func (model *workspaceModel) syncWorkbenchTheme(world *module.Content) {
 	if current, ok := world.Get[engineui.HTMLSelectStyle](model.surface); !ok || current.Item.Selected != theme.selectStyle.Item.Selected {
 		_ = world.Insert(model.surface, theme.selectStyle)
 	}
-	if border, ok := world.Get[scene.UIBorder2D](model.windowBorder); ok && border.Shape.Border != theme.border {
-		world.Mut[scene.UIBorder2D](model.windowBorder).Shape.Border = theme.border
+	if border, ok := world.Get[scene.UIShape2D[scene.UIBorder]](model.windowBorder); ok && border.Shape.Border != theme.border {
+		world.Mut[scene.UIShape2D[scene.UIBorder]](model.windowBorder).Shape.Border = theme.border
 	}
 }

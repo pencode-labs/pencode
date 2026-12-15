@@ -92,7 +92,7 @@ func TestExtensionMessageUpdatesRetainWorkbench(t *testing.T) {
 		}
 		rendered := false
 		for _, text := range app.World.Query[scene.Text2D]().All {
-			rendered = rendered || text.Ref().Text().String() == update.text
+			rendered = rendered || text.Ref().Value.String() == update.text
 		}
 		if !rendered {
 			t.Fatalf("message update %q was not rendered", update.text)

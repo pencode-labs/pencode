@@ -80,7 +80,7 @@ func TestPencodeLabelsCenterFontEdges(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					styles, err := style.ComputeWithViewport(document, sheet, style.Viewport{Width: 800, Height: 100})
+					styles, err := style.ComputeFresh(document, sheet, style.Viewport{Width: 800, Height: 100}, nil, nil)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -190,7 +190,7 @@ func TestPencodeTabLabelVerticalAlignment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	styles, err := style.ComputeWithViewport(document, sheet, style.Viewport{Width: 800, Height: 100})
+	styles, err := style.ComputeFresh(document, sheet, style.Viewport{Width: 800, Height: 100}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

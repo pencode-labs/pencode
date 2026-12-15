@@ -139,7 +139,7 @@ func TestLocalHistoryExpandedLayout(t *testing.T) {
 		// Inspect the rendered labels as well as their enclosing button.
 		var nameY, pathY, clockY float32
 		for entity, text := range m.fontResources.Query[scene.Text2D]() {
-			value := text.Ref().Text().String()
+			value := text.Ref().Value.String()
 			y := m.fontResources.Ref[scene.UIGlobalTransform](entity).Matrix[13] / (float32(zoom) / 100)
 			if y >= row.Y-1 && y < row.Y+row.Height {
 				switch {
@@ -216,7 +216,7 @@ func TestLocalHistoryExpandedLayout(t *testing.T) {
 		t.Error("collapsed history retains an actionable file row")
 	}
 	for entity, text := range m.fontResources.Query[scene.Text2D]() {
-		value := text.Ref().Text().String()
+		value := text.Ref().Value.String()
 		if value == "1.log" || value == "14:37:15" || strings.HasPrefix(value, "xiuxing-") || strings.HasPrefix(value, "2026-11-") {
 			if visible := m.fontResources.Ref[scene.Visibility](entity); visible != nil && visible.Visible {
 				t.Fatalf("collapsed history still paints %q", value)

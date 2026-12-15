@@ -138,7 +138,7 @@ func sourceInlineID(side, row, change int) string {
 func (paint *sourceInlinePaint) sync(world *module.Content, model *workspaceModel, tab *sourceTab, side int, text *scene.Text2D) {
 	key := sourceInlinePaintKey{
 		tab: tab, revision: tab.DiffRevision, firstRow: tab.FirstRow,
-		layout:  pencodeGutterLayoutKey{value: text.Text(), font: text.Font, fontSize: text.FontSize, dpi: text.DPI, wrapWidth: text.WrapWidth, tabWidth: text.TabWidth, wrapMode: text.WrapMode},
+		layout:  pencodeGutterLayoutKey{value: text.Value, font: text.Font, fontSize: text.FontSize, dpi: text.DPI, wrapWidth: text.WrapWidth, tabWidth: text.TabWidth, wrapMode: text.WrapMode},
 		spacing: text.LetterSpacing,
 	}
 	if paint.key == key {
@@ -150,7 +150,7 @@ func (paint *sourceInlinePaint) sync(world *module.Content, model *workspaceMode
 		if side == 1 {
 			value = line.Right
 		}
-		ready := side == 0 || text.Text().Equal(snapshotText(tab.DiffContent))
+		ready := side == 0 || text.Value.Equal(snapshotText(tab.DiffContent))
 		if ready && len(line.Changes) > 0 {
 			paint.offsets = paint.offsets[:0]
 			for _, change := range line.Changes {

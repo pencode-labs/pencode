@@ -47,10 +47,10 @@ func TestInputLinksPaintKeepsSourceAndComposition(t *testing.T) {
 	const value = `前缀 [中文 \[笔记\].go](src/%E4%B8%AD%E6%96%87.go) 后续`
 	field := engineui.TextField{Value: value, Caret: utf8.RuneCountInString(value), Anchor: utf8.RuneCountInString(value), Focused: true}
 	var links pencodeInputLinks
-	text := scene.Text2D{Value: value}
+	text := scene.NewText2D(value)
 	color := graphics.ColorFromRGB(30, 140, 230)
 	links.paint(&text, field, color)
-	if len(text.InlineObjects) != 4 || len(text.Spans) != 1 || text.Spans[0].Color != color || text.Text().String() != value {
+	if len(text.InlineObjects) != 4 || len(text.Spans) != 1 || text.Spans[0].Color != color || text.Value.String() != value {
 		t.Fatalf("reference was not concealed and colored without changing source: %+v", text)
 	}
 	field.Anchor, field.Caret = 6, 6
@@ -105,7 +105,7 @@ func TestInputLinksPaintDuringComposition(t *testing.T) {
 			field := engineui.TextField{Value: value, Anchor: test.anchor, Caret: test.caret, Composition: test.composition}
 			start, end := source.ByteOffset(min(test.anchor, test.caret)), source.ByteOffset(max(test.anchor, test.caret))
 			visual := source.Replace(start, end, test.composition)
-			text := scene.Text2D{Source: visual}
+			text := scene.NewText2D(visual)
 			color := graphics.ColorFromRGB(30, 140, 230)
 			var links pencodeInputLinks
 			if !links.paint(&text, field, color) {
@@ -180,7 +180,7 @@ func TestExtensionInputLinksUseNativeLayoutAndMarkdownEvents(t *testing.T) {
 	text.InlineObjects = nil
 	rawWidth, _, _ := scene.MeasureText2D(text)
 	text.InlineObjects = objects
-	if len(objects) != 4 || objects[0].Width <= inputLinkIconSize || objects[2].Width <= inputLinkIconSize || width >= rawWidth || text.Text().String() != value {
+	if len(objects) != 4 || objects[0].Width <= inputLinkIconSize || objects[2].Width <= inputLinkIconSize || width >= rawWidth || text.Value.String() != value {
 		t.Fatalf("native layout retained Markdown syntax: rendered=%v source=%v objects=%v", width, rawWidth, objects)
 	}
 	field := w.Mut[engineui.TextField](control)
@@ -215,13 +215,13 @@ func TestExtensionInputLinksUseNativeLayoutAndMarkdownEvents(t *testing.T) {
 		field = w.Mut[engineui.TextField](control)
 		text = w.Mut[scene.Text2D](visual)
 		checkIcons("icons/code.svg", "icons/folder.svg")
-		if field.Text().String() != value+"继续" || text.Text().String() != value+"继续"+composition || len(text.InlineObjects) != 4 || len(text.Spans) != 2 {
+		if field.Text().String() != value+"继续" || text.Value.String() != value+"继续"+composition || len(text.InlineObjects) != 4 || len(text.Spans) != 2 {
 			t.Fatalf("IME composition expanded references or changed the draft: composition=%q field=%+v text=%+v", composition, field, text)
 		}
 		caretVisual, _ = w.FindPart[engineui.CaretPart, engineui.SurfaceStyle](control)
 		caretTransform, _ = w.Get[scene.UITransform](caretVisual)
 		textTransform, _ = w.Get[scene.UITransform](visual)
-		x, _, _, _, ok = scene.TextCaretRect2D(text, text.Text(), field.Caret+utf8.RuneCountInString(composition))
+		x, _, _, _, ok = scene.TextCaretRect2D(text, text.Value, field.Caret+utf8.RuneCountInString(composition))
 		if actual := caretTransform.Translation.X.Value - textTransform.Translation.X.Value; !ok || actual-x > 1 || x-actual > 1 {
 			t.Fatalf("IME caret left rendered references: composition=%q actual=%v expected=%v", composition, actual, x)
 		}
@@ -377,7 +377,7 @@ func TestExtensionInputLinksRenderPublicationWithoutPointerInput(t *testing.T) {
 				continue
 			}
 			text, _ := w.Get[scene.Text2D](visual)
-			if !rendered || text.Font == nil || text.Text().String() != value {
+			if !rendered || text.Font == nil || text.Value.String() != value {
 				continue
 			}
 			if len(text.InlineObjects) != 2 || len(text.Spans) != 1 {

@@ -47,9 +47,9 @@ func TestPencodeCodexPermissionTextLayout(t *testing.T) {
 				transform, _ := app.World.Get[scene.UITransform](entity)
 				rect := scene.TextRangeRect2D{Y: transform.Translation.Y.Value, Height: text.LineHeight}
 				switch {
-				case strings.HasPrefix(text.Text().String(), "请"):
+				case strings.HasPrefix(text.Value.String(), "请"):
 					label = rect
-				case strings.HasPrefix(text.Text().String(), "编"):
+				case strings.HasPrefix(text.Value.String(), "编"):
 					description = rect
 				}
 			}

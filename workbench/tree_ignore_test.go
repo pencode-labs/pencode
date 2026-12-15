@@ -107,7 +107,7 @@ func TestIgnoredTreeAndTabNamesRenderWithThemeColor(t *testing.T) {
 		found := 0
 		for _, access := range m.fontResources.Query[scene.Text2D]() {
 			text := access.Ref()
-			if name := text.Text().String(); name == "igndir" || name == "ign.tmp" {
+			if name := text.Value.String(); name == "igndir" || name == "ign.tmp" {
 				found++
 				color := want
 				if name == "ign.tmp" && !ignored {

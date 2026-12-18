@@ -66,12 +66,33 @@ func (model *workspaceModel) syncFileDragPreview(world *module.Content) {
 	}
 }
 
+func (model *workspaceModel) fileDragEnabled() bool {
+	return model.screen == pencodeWorkspace && !model.sidebarHidden() && !model.folderSearch.open &&
+		!model.settingsOpen && !model.quickOpen && !model.fileContext.open && model.fileContext.dialog == "" &&
+		model.closing.action == pencodeCloseNone && (model.market == nil || !model.market.open)
+}
+
+func (model *workspaceModel) fileDropTarget(world *module.Content, x, y float32) (*pencodeProject, string, int) {
+	if !model.pointerInsideRefs(world, x, y, []string{"sidebar"}) {
+		return nil, "", 0
+	}
+	project, relative, isDir, depth := model.fileTreeTarget(world, x, y)
+	if project != nil && !isDir {
+		relative = path.Dir(relative)
+		if relative == "." {
+			return project, "", 0
+		}
+		depth--
+	}
+	return project, relative, depth
+}
+
 func (model *workspaceModel) updateFileDrag(world *module.Content, state *input.State) bool {
 	drag := &model.fileDrag
 	if state.PointerPressed() || model.uiKey(state, input.KeyEnter) || model.uiKey(state, input.KeySpace) {
 		drag.suppressClick = false
 	}
-	if model.folderSearch.open || model.screen != pencodeWorkspace || model.sidebarHidden() || model.settingsOpen || model.quickOpen || model.fileContext.open || model.fileContext.dialog != "" || model.closing.action != pencodeCloseNone || model.market != nil && model.market.open || model.uiKey(state, input.KeyEscape) || state.MousePressed(input.MouseRight) {
+	if !model.fileDragEnabled() || model.uiKey(state, input.KeyEscape) || state.MousePressed(input.MouseRight) {
 		active := drag.active
 		*drag = pencodeFileDrag{suppressClick: drag.suppressClick}
 		return active
@@ -119,23 +140,10 @@ func (model *workspaceModel) updateFileDrag(world *module.Content, state *input.
 	model.lastFileClick = 0
 	if changed || x != drag.x || y != drag.y || pointer.Released || pointer.WheelY != 0 {
 		drag.x, drag.y = x, y
-		var target *pencodeProject
-		directory, depth := "", 0
-		if model.pointerInsideRefs(world, x, y, []string{"sidebar"}) {
-			project, relative, isDir, rowDepth := model.fileTreeTarget(world, x, y)
-			if project != nil {
-				if !isDir {
-					relative = path.Dir(relative)
-					rowDepth--
-				}
-				if relative == "." {
-					relative = ""
-				}
-				// The transfer also checks resolved filesystem paths at drop time.
-				if project != drag.source || resourceIndex(drag.paths, relative) < 0 {
-					target, directory, depth = project, relative, rowDepth
-				}
-			}
+		target, directory, depth := model.fileDropTarget(world, x, y)
+		// The transfer also checks resolved filesystem paths at drop time.
+		if target == drag.source && resourceIndex(drag.paths, directory) >= 0 {
+			target, directory, depth = nil, "", 0
 		}
 		if drag.target != target || drag.directory != directory {
 			drag.target, drag.directory, drag.depth = target, directory, depth

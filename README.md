@@ -65,7 +65,7 @@ File changes use native FSEvents on macOS, recursive `ReadDirectoryChangesW` on 
 - The native development libraries listed in `docs/platform/desktop-builds.md` in the Onix checkout.
 - System `git` for source control and OpenSSH `ssh` for SSH connections. Manage workspace tools in **Settings → Language Servers** and **Settings → Debuggers (DAP)**. Pencode detects tools on the workspace host and applies semantic highlighting from the active language server. [Language server setup](lsp/README.md#内置语言服务器) · [Debugger setup](debugger/README.md#adapter-settings)
 - Text fonts installed on the GUI host. Pencode bundles Symbols Nerd Font Mono as a fallback for shell prompt icons.
-- Image paste on Linux requires `wl-paste` (from `wl-clipboard`) on Wayland or `xclip` on X11. Windows and macOS use native clipboard APIs.
+- Pasting files, folders, or images on Linux requires `wl-paste` (from `wl-clipboard`) on Wayland or `xclip` on X11. Windows and macOS use native clipboard APIs.
 
 Expected layout:
 
@@ -83,7 +83,7 @@ cd pencode
 go mod tidy
 ```
 
-Use Onix v0.14.0 to match the release builds. Pencode uses `project.CompiledProject`, `piecetree.Snapshot` for `scene.Text2D.Value`, and `"exitPolicy": "retain"` to preserve the launcher and workspace state when switching between them. Build Pencode from the repository root.
+Use Onix v0.17.0 to match the release builds. Pencode uses `project.CompiledProject`, `piecetree.Snapshot` for `scene.Text2D.Value`, and `"exitPolicy": "retain"` to preserve the launcher and workspace state when switching between them. Build Pencode from the repository root.
 
 ```sh
 go build ./...
@@ -106,6 +106,8 @@ Use `make install-server` to compile and install only the local server. For offl
 Build a native desktop installer for the current host with `make release VERSION=v0.1.0` (default version: `dev`; override the output directory with `DIST_DIR`). This uses Onix's release pipeline to package the compiled project and its resources in `catalog.bin` and `.dat` packages, then builds with `onix_release`. Outputs are `dist/pencode-<version>-windows-<arch>.exe`, `dist/pencode-<version>-darwin-<arch>.pkg`, and `dist/pencode-<version>-linux-<arch>.deb`, each with a `.sha256` sidecar. Windows uses Inno Setup 7 (`ISCC` can point to the compiler), shows the installation directory page, defaults to `%LOCALAPPDATA%\Programs\Pencode`, and registers shortcuts, an uninstaller and an Open with entry for supported text and source files. File associations are registered for the current user and removed on uninstall; existing default apps are preserved. macOS uses `productbuild` to install `Pencode.app` into `/Applications`. Debian/Ubuntu use `dpkg-deb` to install into `/opt/pencode`, with a `pencode` command and application menu entry. The desktop executable is named `Pencode` (`Pencode.exe` on Windows). All installers include the license, icon notices and both READMEs. Extensions are installed separately; offline SSH server binaries are not included.
 
 Launch with `pencode [--] <file-or-directory> ...` to open local files or folders. Files open as pinned editor tabs in the current project, including files from other directories. With no project open, the window shows only file tabs. Local paths cannot be combined with remote connection options. You can also drop files or folders onto the launcher or editor; existing unsaved tabs are retained. Dropping local files into a remote session opens a separate local window. Native installers register Pencode in Windows, macOS and Linux Open With menus without changing existing default apps. Finder document events work both when launching Pencode and while it is running.
+
+To copy files or folders into a local project, drop them onto the file tree or right-click and choose **Paste**. A folder row targets that folder, a file row targets its parent, and blank space targets the project root. Click blank space to select the root for keyboard paste. Pencode asks before overwriting existing items.
 
 Pushing a `v*` tag triggers [the release workflow](.github/workflows/release.yml), which builds Linux, Windows and macOS for both amd64 and arm64, verifies checksums, and uploads six native installers, six standalone servers, the browser WASM ZIP, and `SHA256SUMS` to the GitHub Release. Server assets are named `pencode-server-<version>-<os>-<arch>` (with `.exe` on Windows), are built with `CGO_ENABLED=0`, and can be downloaded independently for remote hosts. The workflow pins the Onix commit. You can set the repository Actions variable `ONIX_REF` to a commit that supports the required project and scene APIs. Pushes to `main` and manual branch builds also produce downloadable artifacts. Builds need the native libraries described by Onix; Windows uses MinGW-w64 (LLVM MinGW also supports arm64). macOS bundles receive ad-hoc signatures; Developer ID signing and notarization are not configured.
 

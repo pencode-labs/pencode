@@ -41,6 +41,7 @@ type Session struct {
 	openWindow        func([]string, connection.Profile) error
 	remoteProjects    []string
 	externalPaths     []string
+	treeDrops         []treeDrop
 	stateDirectory    string
 	// Actions accepts native registrations before or after the session starts.
 	Actions actions.Registry
@@ -180,6 +181,7 @@ func (s *Session) LayoutSystem() ecs.SystemConfig {
 				}
 				model.syncInputContextSelection(world)
 				model.syncTerminalIME(world, state)
+				syncVerticalScrollbars(context.World)
 			}
 			return nil
 		},

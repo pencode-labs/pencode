@@ -16,21 +16,29 @@ func HasFiles() bool {
 
 func ReadFiles(ctx context.Context) ([]string, error) {
 	tool := "xclip"
-	args := []string{"-selection", "clipboard", "-out", "-target", "text/uri-list"}
+	args := []string{"-selection", "clipboard", "-out", "-target", ""}
 	if os.Getenv("WAYLAND_DISPLAY") != "" {
 		tool = "wl-paste"
-		args = []string{"--no-newline", "--type", "text/uri-list"}
+		args = []string{"--no-newline", "--type", ""}
 	}
 	path, err := exec.LookPath(tool)
 	if err != nil {
 		return nil, err
 	}
-	data, err := clipboardCommand(ctx, path, args...)
-	if exit, ok := err.(*exec.ExitError); ok && exit.ExitCode() == 1 && ctx.Err() == nil {
-		return nil, nil
+	// GNOME's file list prefixes the same URIs with a copy or cut line.
+	// Both are imports, so the sources always stay in place.
+	for _, format := range [...]string{"text/uri-list", "x-special/gnome-copied-files"} {
+		args[len(args)-1] = format
+		data, err := clipboardCommand(ctx, path, args...)
+		if exit, ok := err.(*exec.ExitError); ok && exit.ExitCode() == 1 && ctx.Err() == nil {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if files := fileURIs(string(data)); len(files) != 0 {
+			return files, nil
+		}
 	}
-	if err != nil {
-		return nil, err
-	}
-	return fileURIs(string(data)), nil
+	return nil, nil
 }

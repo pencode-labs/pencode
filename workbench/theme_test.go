@@ -315,6 +315,14 @@ func TestPencodeWorkbenchThemeSyncReusesCache(t *testing.T) {
 	if field.Caret != 18 || field.Anchor != 8 || !ok || nativeStyle.Value.Caret.Background.Fill != graphics.Black || nativeStyle.Value.Selection.Background.Fill != pencodeSyntaxColor(*model.syntaxTheme.Colors.EditorSelectionBackground) {
 		t.Fatalf("theme switch: caret=%d anchor=%d style=%v caretColor=%+v selectionColor=%+v", field.Caret, field.Anchor, ok, nativeStyle.Value.Caret.Background.Fill, nativeStyle.Value.Selection.Background.Fill)
 	}
+	if got := nativeStyle.Value.Body.Normal.Background.Fill; got != pencodeSyntaxColor(model.syntaxTheme.EditorBackground()) {
+		t.Fatalf("theme switch left the editor background at %+v", got)
+	}
+	version := app.World.MutationVersion()
+	model.workbenchTheme.editorColors.apply(content, editor)
+	if app.World.MutationVersion() != version {
+		t.Fatal("unchanged editor colors marked the style as changed")
+	}
 	var treeIconFound bool
 	for _, access := range content.Query[htmlui.Component[treeProps, treeRowState]]() {
 		component := access.Ref()
@@ -333,6 +341,7 @@ func TestPencodeWorkbenchThemeSyncReusesCache(t *testing.T) {
 	}
 	if allocations := testing.AllocsPerRun(100, func() {
 		model.syncWorkbenchTheme(content)
+		model.workbenchTheme.editorColors.apply(content, editor)
 		model.themedIcon("icons/close.svg", "icon.foreground")
 		model.selectTheme("light-plus")
 	}); allocations != 0 {

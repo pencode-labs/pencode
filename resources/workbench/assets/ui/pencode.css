@@ -2971,6 +2971,7 @@ textarea:focus {
 .sc-main { display: flex; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
 .sc-repositories {
     display: flex;
+    container-type: inline-size;
     flex: 0 0 auto;
     flex-direction: column;
     width: 24%;
@@ -2986,7 +2987,14 @@ textarea:focus {
 .sc-repositories-header > .sc-heading { flex: 1; min-width: 0; padding: 0 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sc-repositories-header > .pencode-icon-button, .sc-repositories-toggle { flex: 0 0 24px; width: 24px; height: 24px; }
 .sc-repositories-toggle[aria-expanded="true"] .sc-icon { transform: rotate(180deg); }
-.sc-repositories-list { flex: 1; min-height: 0; overflow: auto; padding: 0 4px 4px; }
+.sc-repositories-list, .sc-changes-list, .sc-graph {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    padding-right: 10px; /* Keep row actions clear of the thin scrollbar. */
+}
+.sc-repositories-list { padding-left: 4px; padding-bottom: 10px; }
 .sc-repository-row { display: flex; align-items: stretch; min-height: 34px; min-width: 0; border-radius: 6px; }
 .sc-repository-row:hover { background: var(--vscode-list-hoverBackground); }
 .sc-repository-row[data-active="true"] { color: var(--vscode-list-activeSelectionForeground); background: var(--vscode-list-activeSelectionBackground); }
@@ -2994,7 +3002,6 @@ textarea:focus {
 .sc-changes, .sc-panel .pencode-sidebar-resize { background: var(--vscode-sideBar-background); }
 .sc-panel .pencode-sidebar-resize:hover,
 .sc-panel .pencode-sidebar-resize.resizing { border-left: 1px solid var(--vscode-focusBorder); }
-.sc-changes-list { flex: 1; min-height: 0; overflow: auto; padding-right: 10px; }
 .sc-message { flex: 0 0 auto; width: 100%; height: 30px; min-height: 30px; padding: 6px; border: 1px solid var(--vscode-input-border); border-radius: 8px; background: var(--vscode-input-background); color: var(--vscode-input-foreground); }
 .sc-message-multiline { line-height: 20px; resize: vertical; }
 .sc-changes > .sc-commit-action { flex: 0 0 auto; width: 100%; height: 32px; justify-content: center; margin-top: 6px; margin-bottom: 6px; border: 0; color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
@@ -3010,7 +3017,6 @@ textarea:focus {
 .sc-sync-up { transform: rotate(-90deg); }
 .sc-history { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; container-type: inline-size; }
 .sc-heading { font-size: calc(12rem / 14); font-weight: 600; margin: 0; padding: 7px; color: var(--vscode-foreground); }
-.sc-graph { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
 .sc-commit-row { display: flex; flex-direction: column; width: 100%; min-width: 0; min-height: 32px; overflow: hidden; }
 .sc-commit { display: flex; flex: 0 0 32px; align-items: center; width: 100%; min-width: 0; height: 32px; padding: 0 4px; gap: 8px; text-align: left; border: 0; border-radius: 8px; overflow: hidden; }
 .sc-commit[aria-pressed="true"] { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
@@ -3267,6 +3273,10 @@ textarea:focus {
 .sc-repository-action:disabled { opacity: .45; cursor: default; }
 .sc-repository-action[aria-busy="true"] { opacity: 1; }
 .sc-repository-action:disabled:hover { background: transparent; }
+@container (max-width: 180px) {
+    .sc-repository-row { flex-wrap: wrap; justify-content: flex-end; }
+    .sc-repository-button, .sc-branch-button { flex: 1 1 50%; max-width: 50%; }
+}
 .sc-repository-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sc-branch-menu {
     position: absolute;

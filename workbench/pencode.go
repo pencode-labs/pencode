@@ -528,7 +528,7 @@ func newPencodeDefinitions(content *module.Content, page string) (*pencodeDefini
 	}
 	projectTemplate, err := htmlui.BuildTemplate(func(b *markup.Builder) {
 		b.Open("section", "data-ref", "project", "class", "pencode-project")
-		b.Open("nav", "data-ref", "tree", "class", "pencode-tree", "role", "tree", "aria-multiselectable", "true", "aria-label", "项目目录")
+		b.Open("nav", "data-ref", "tree", "class", "pencode-tree", "role", "tree", "tabindex", "-1", "aria-multiselectable", "true", "aria-label", "项目目录")
 		b.Open("div", "data-ref", "tree-height", "class", "pencode-tree-height")
 		b.Element("div", "data-ref", "tree-window", "class", "pencode-tree-window")
 		b.End()
@@ -555,8 +555,17 @@ func newPencodeDefinitions(content *module.Content, page string) (*pencodeDefini
 				view.Attr("project", "class", className)
 				props.TreeID = treeRowID(props.Project.Path)
 				view.Attr("tree", "id", props.TreeID)
+				view.Event("tree", htmlui.EventClick)
 				view.Attr("tree", "aria-busy", boolAttribute(props.Project.scan != nil && props.Project.scan.mode != treeScanChanges && !props.Project.tree.moved))
 				renderPencodeTree(context, view, definitions.tree, editDefinition)
+			},
+			HandleEvent: func(c *module.ContentEventContext[projectProps, struct{}]) {
+				props, model := c.Props, c.Props.Model
+				if c.Event.ID != props.TreeID || props.Project.tree.selection.root || model.fileDrag.suppressClick || model.closing.action != pencodeCloseNone || model.fileContext.dialog != "" {
+					return
+				}
+				model.selectTreeRoot(props.Project)
+				c.UpdateState(func(*struct{}) {})
 			},
 			Unmount: func(c *module.ContentRenderContext[projectProps, struct{}]) {
 				tree := &c.Props.Project.tree
@@ -2801,7 +2810,8 @@ func treeRowActive(props *treeProps) bool {
 	if props.Project == nil {
 		return props.Path == props.Model.activePath
 	}
-	return len(props.Project.tree.selection.paths) < 2 && props.Project == props.Model.activeProjectState() && props.Path == props.Project.ActivePath
+	selection := &props.Project.tree.selection
+	return !selection.root && len(selection.paths) < 2 && props.Project == props.Model.activeProjectState() && props.Path == props.Project.ActivePath
 }
 
 func treeIconForeground(props *treeProps) string {

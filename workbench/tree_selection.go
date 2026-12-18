@@ -11,6 +11,13 @@ import (
 type pencodeTreeSelection struct {
 	paths  map[string]struct{}
 	anchor string
+	root   bool // An explicit root selection suppresses the active editor's row.
+}
+
+func (m *workspaceModel) selectTreeRoot(p *pencodeProject) {
+	p.tree.selection = pencodeTreeSelection{root: true}
+	m.lastFileClick = 0
+	m.revealProject, m.revealPath = nil, ""
 }
 
 func (s *pencodeTreeSelection) contains(relative string) bool {

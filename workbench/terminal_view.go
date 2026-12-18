@@ -335,13 +335,9 @@ func (m *workspaceModel) bindTerminal(world *module.Content, caretVisible bool) 
 		_ = world.Insert(control, htmlui.ControlTextFont{Font: font})
 	}
 	if m.workbenchTheme != nil {
-		style := m.workbenchTheme.editorStyle
-		style.Value.Caret.Background.Fill.A = 0
-		if existing := world.Mut[engineui.StyleOverride[engineui.TextFieldStyle]](control); existing != nil {
-			*existing = style
-		} else {
-			_ = world.Insert(control, style)
-		}
+		colors := m.workbenchTheme.editorColors
+		colors.caret.A = 0
+		colors.apply(world, control)
 	}
 	text.WrapMode = scene.TextWrapNone
 	text.Spans = v.spans

@@ -189,7 +189,7 @@ func (model *workspaceModel) pasteProjectResource(project *pencodeProject, direc
 }
 
 func (model *workspaceModel) pasteFileClipboard(project *pencodeProject, directory string) error {
-	if !clipboard.HasFiles() {
+	if !model.fileContext.externalFiles {
 		return model.pasteProjectResource(project, directory)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)

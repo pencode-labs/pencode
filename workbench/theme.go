@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/module"
 	"github.com/onix-engine/onix/scene"
@@ -20,14 +21,33 @@ type pencodeTheme struct {
 	label             string
 	css               string
 	id                string
-	editorStyle       engineui.StyleOverride[engineui.TextFieldStyle]
+	editorColors      pencodeTextFieldColors
 	diagnosticColors  [len(pencodeProblemSeverities)]graphics.ColorRGBA
 	findColors        [3]graphics.ColorRGBA
+	matchBackground   graphics.ColorRGBA
+	matchBorder       graphics.ColorRGBA
 	border, guide     graphics.ColorRGBA
 	bracket, link     graphics.ColorRGBA
 	bracketBackground graphics.ColorRGBA
 	gitAnnotation     [sourceGraphColorCount + 1]graphics.ColorRGBA
 	unusedOpacity     float32
+}
+
+type pencodeTextFieldColors struct {
+	background, caret, selection graphics.ColorRGBA
+}
+
+func (colors pencodeTextFieldColors) apply(world *module.Content, control ecs.Entity) {
+	current := world.Ref[engineui.StyleOverride[engineui.TextFieldStyle]](control)
+	if current != nil && current.Value.Body.Normal.Background.Fill == colors.background &&
+		current.Value.Caret.Background.Fill == colors.caret && current.Value.Selection.Background.Fill == colors.selection {
+		return
+	}
+	_ = world.Insert(control, engineui.StyleOverride[engineui.TextFieldStyle]{Value: engineui.TextFieldStyle{
+		Body:      engineui.NewStateStyle(engineui.ColorSurface(colors.background)),
+		Caret:     engineui.ColorSurface(colors.caret),
+		Selection: engineui.ColorSurface(colors.selection),
+	}})
 }
 
 type pencodeIconKey struct{ source, foreground string }
@@ -400,10 +420,20 @@ func preparePencodeTheme(id string, theme *syntax.Theme, source string) (pencode
 	if err != nil {
 		return pencodeTheme{}, err
 	}
-	result.editorStyle.Value = engineui.TextFieldStyle{
-		Body:      engineui.NewStateStyle(engineui.ColorSurface(pencodeSyntaxColor(theme.EditorBackground()))),
-		Caret:     engineui.ColorSurface(pencodeSyntaxColor(themeForeground(theme, theme.Colors.EditorCursorForeground))),
-		Selection: engineui.ColorSurface(pencodeSyntaxColor(selection)),
+	result.matchBackground = pencodeSyntaxColor(selection)
+	result.matchBackground.A *= .55
+	if value, ok := theme.Colors.CustomColor("editor.selectionHighlightBackground"); ok {
+		result.matchBackground = pencodeSyntaxColor(value)
+	}
+	result.matchBorder = pencodeSyntaxColor(theme.EditorForeground())
+	result.matchBorder.A *= .4
+	if value, ok := theme.Colors.CustomColor("editor.selectionHighlightBorder"); ok {
+		result.matchBorder = pencodeSyntaxColor(value)
+	}
+	result.editorColors = pencodeTextFieldColors{
+		background: pencodeSyntaxColor(theme.EditorBackground()),
+		caret:      pencodeSyntaxColor(themeForeground(theme, theme.Colors.EditorCursorForeground)),
+		selection:  pencodeSyntaxColor(selection),
 	}
 	activeBackground, err := color("list.activeSelectionBackground")
 	if err != nil {

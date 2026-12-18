@@ -104,6 +104,15 @@ func (p *Pattern) FindSnapshot(content piecetree.Snapshot, dst []Match, start, e
 	return dst
 }
 
+// IndexFoldSnapshot returns the byte range of the first case-insensitive
+// literal match in [start, end), without scanning the preceding text.
+func IndexFoldSnapshot(content piecetree.Snapshot, query string, start, end int) (int, int) {
+	if query == "" {
+		return start, start
+	}
+	return (&Pattern{query: query}).snapshotIndex(content, start, end)
+}
+
 func (p *Pattern) snapshotIndex(content piecetree.Snapshot, start, end int) (int, int) {
 	for start < end {
 		if p.options.CaseSensitive {

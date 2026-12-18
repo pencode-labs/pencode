@@ -12,11 +12,46 @@ import (
 	"github.com/pencode-labs/pencode/protocol"
 )
 
+type treeDrop struct {
+	job  *fileIOJob
+	x, y float64
+}
+
 // HandleFileDrop consumes external files before ordinary editor input.
 func (s *Session) HandleFileDrop(dispatch *input.Dispatch) {
-	if dispatch.Event.Kind == input.EventFilesDropped {
-		s.OpenPaths(dispatch.Event.File)
-		dispatch.Consume()
+	if dispatch.Event.Kind != input.EventFilesDropped {
+		return
+	}
+	dispatch.Consume()
+	e := &dispatch.Event
+	if e.File == "" {
+		return
+	}
+	if s.active == nil || !s.LocalWindow() || !s.active.model.fileDragEnabled() || s.active.model.fontResources == nil {
+		s.OpenPaths(e.File)
+		return
+	}
+	m := s.active.model
+	// Native drops send one event per path. Resolve the destination once
+	// and finish collecting the batch before handing it to the worker.
+	if n := len(s.treeDrops); n != 0 {
+		last := &s.treeDrops[n-1]
+		if last.x == e.X && last.y == e.Y && last.job.project == m.activeProjectState() {
+			last.job.imports = append(last.job.imports, e.File)
+			return
+		}
+	}
+	zoom := max(float32(m.settings.Zoom)/100, .01)
+	x, y := float32(e.X)/zoom, float32(e.Y)/zoom
+	p, dir, _ := m.fileDropTarget(m.fontResources, x, y)
+	if p == nil || m.pointerInsideRefs(m.fontResources, x, y, []string{"sidebar-actions"}) {
+		s.OpenPaths(e.File)
+		return
+	}
+	job := &fileIOJob{kind: fileImport, project: p, destination: dir, imports: []string{e.File}}
+	s.treeDrops = append(s.treeDrops, treeDrop{job: job, x: e.X, y: e.Y})
+	if m.app != nil {
+		m.app.RequestRender()
 	}
 }
 
@@ -38,6 +73,24 @@ func (s *Session) pollExternalPaths(m *workspaceModel) bool {
 		return false
 	}
 	s.externalJob = nil
+	if len(s.treeDrops) != 0 {
+		job := s.treeDrops[0].job
+		// A previous batch can be waiting for overwrite confirmation or
+		// still copying its remaining paths after confirmation.
+		if m.fileContext.dialog != "" || m.closing.action != pencodeCloseNone || m.fileIOMutating(job.project) {
+			return false
+		}
+		s.treeDrops[0] = treeDrop{}
+		s.treeDrops = s.treeDrops[1:]
+		if s.LocalWindow() && m.projectLive(job.project) {
+			if err := m.submitResourceIO(job); err != nil {
+				m.setProjectStatus(job.project, err.Error())
+			} else {
+				s.externalJob = job
+			}
+		}
+		return true
+	}
 	if len(s.externalPaths) == 0 {
 		return false
 	}

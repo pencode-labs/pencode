@@ -39,6 +39,37 @@ func sourceChangesApp(t testing.TB, count int) (*onix.App, *workspaceModel) {
 	return app, m
 }
 
+func TestSourceControlRepositoryScrollbarClearance(t *testing.T) {
+	app, m := sourceChangesApp(t, 0)
+	s := m.sourceState()
+	s.Repositories = make([]string, 24)
+	for i := range s.Repositories {
+		s.Repositories[i] = fmt.Sprintf("%s/repository-%02d", m.projectPath, i)
+	}
+	last := s.Repositories[len(s.Repositories)-1]
+	s.Snapshot.Repository.Root = last
+	s.Snapshot.Sync = sourceSyncStatus{Ahead: 2, Behind: 3}
+	for _, width := range []int{400, 120} {
+		s.RepositoriesWidthStyle = fmt.Sprintf("width:%dpx;", width)
+		m.sourceChanged()
+		languageInteractionStep(t, app)
+		list, _ := m.fontResources.HTMLNode(m.surface, "sc-repositories-list")
+		area, _ := list.ScrollContainer()
+		scroll := app.World.GetMut[scene.UIScroll](area)
+		if scroll == nil || !scroll.Vertical || scroll.ScrollbarSize <= 0 {
+			t.Fatalf("expected a vertical repository scrollbar: %+v", scroll)
+		}
+		scroll.Position[1] = scroll.ViewportSize.Y() - scroll.ContentSize.Y()
+		languageInteractionStep(t, app)
+		scroll = app.World.GetRef[scene.UIScroll](area)
+		bounds := editorContextBounds(t, m, "sc-repositories-list")
+		push := editorContextBounds(t, m, sourceRepositoryActionPrefix+"push:"+last)
+		if push.X+push.Width > bounds.X+bounds.Width-scroll.ScrollbarSize || push.Y+push.Height+scroll.Position.Y() > bounds.Y+bounds.Height-scroll.ScrollbarSize {
+			t.Errorf("last push button overlaps the scrollbar or is clipped: push=%+v list=%+v scroll=%+v", push, bounds, scroll)
+		}
+	}
+}
+
 func TestSourceControlChangesVirtualWindow(t *testing.T) {
 	app, m := sourceChangesApp(t, 4000)
 	w, s := m.fontResources, m.sourceState()

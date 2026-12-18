@@ -29,6 +29,34 @@ func pencodeTestColour(spans []scene.TextSpan2D, offset int) graphics.ColorRGBA 
 	return graphics.ColorRGBA{}
 }
 
+func TestPencodeProtobufHighlight(t *testing.T) {
+	const source = `syntax = "proto3";
+message Greeting {
+  string message = 1; // 问候
+}
+service Greeter {
+  rpc Watch(Greeting) returns (stream Greeting);
+}`
+	file := &openFile{Path: "greeting.proto", contentSnapshot: snapshotText(source)}
+	model := workspaceModel{activePath: file.Path, files: map[string]*openFile{file.Path: file}}
+	defer model.closeHighlightWorker()
+	for _, id := range syntax.BuiltinThemeIDs {
+		model.syntaxTheme, _ = syntax.BuiltinTheme(id)
+		model.highlighted = false
+		settlePencodeHighlight(t, &model)
+		for _, want := range []struct{ text, scope string }{
+			{`"proto3"`, "string"}, {"message Greeting", "keyword"}, {"Greeting", "entity.name.type"},
+			{"string", "support.type"}, {"message =", "variable.other.property"}, {"1", "constant.numeric"},
+			{"// 问候", "comment"}, {"Watch", "entity.name.function"}, {"stream", "keyword"},
+		} {
+			got := pencodeTestColour(model.highlightScratch, strings.Index(source, want.text))
+			if color := pencodeSyntaxColor(model.syntaxTheme.Resolve(want.scope).Foreground); got != color {
+				t.Errorf("%s: %q has color %v, want %s (%v)", id, want.text, got, want.scope, color)
+			}
+		}
+	}
+}
+
 func TestGoImportPathHighlight(t *testing.T) {
 	const ecs = "github.com/onix-engine/onix/ecs"
 	const physics = "github.com/onix-engine/onix/physics"

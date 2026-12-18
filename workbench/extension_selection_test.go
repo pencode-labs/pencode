@@ -670,7 +670,7 @@ func TestExtensionHistoricalSelectionIgnoresClippedToolOutput(t *testing.T) {
 		}
 		transform := w.Ref[scene.UIGlobalTransform](entity)
 		size := w.Ref[scene.Size2D](entity)
-		x, y = float64(transform.Matrix[12]+size.Width/2), float64(transform.Matrix[13]+size.Height/2)
+		x, y = float64(transform.Matrix[12]+size.Width*transform.Matrix[0]/2), float64(transform.Matrix[13]+size.Height*transform.Matrix[5]/2)
 		found = true
 		break
 	}

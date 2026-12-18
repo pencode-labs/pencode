@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -145,6 +146,88 @@ func TestExternalPathsIdleDoesNotAllocate(t *testing.T) {
 	}
 }
 
+func TestExternalDropCopiesIntoTree(t *testing.T) {
+	app, m, _, state := languageInteractionFixture(t)
+	app.AddInputHandler(input.PhaseGlobal, m.session.HandleFileDrop)
+	p := m.activeProjectState()
+	resourceTestWrite(t, p, "target/keep.txt", "keep")
+	m.startProjectScan(p, treeScanDisk)
+	waitPencodeProjectScan(t, p, func() { languageInteractionStep(t, app) })
+	m.setZoom(m.fontResources, 150)
+	languageInteractionStep(t, app)
+	before := m.activeFile()
+	source := &pencodeProject{Path: t.TempDir()}
+	drop := func(ref string, names ...string) {
+		t.Helper()
+		x, y := fileDragPoint(t, m, ref)
+		for _, name := range names {
+			state.Enqueue(input.Event{Kind: input.EventFilesDropped, File: filepath.Join(source.Path, name), X: x, Y: y})
+		}
+		languageInteractionStep(t, app)
+		if err := awaitFileIO(t, m); err != nil {
+			t.Fatal(err)
+		}
+		waitPencodeProjectScan(t, p, func() { languageInteractionStep(t, app) })
+		languageInteractionStep(t, app)
+		if m.activeFile() != before || len(m.projects) != 1 || len(m.session.externalPaths) != 0 {
+			t.Fatal("tree drop opened a tab or project")
+		}
+	}
+	for _, name := range []string{"中文 note.txt", "folder/nested/child.txt", "other.txt"} {
+		resourceTestWrite(t, source, name, name)
+	}
+	drop(treeRowID(p.Path), "中文 note.txt", "folder")
+	drop(m.projectTreeRowID(p, "target"), "folder")
+	drop(m.projectTreeRowID(p, "target/keep.txt"), "other.txt")
+	for _, name := range []string{"中文 note.txt", "folder/nested/child.txt", "target/folder/nested/child.txt", "target/other.txt"} {
+		original := strings.TrimPrefix(name, "target/")
+		for _, path := range []string{filepath.Join(p.Path, name), filepath.Join(source.Path, original)} {
+			if data, err := os.ReadFile(path); err != nil || string(data) != original {
+				t.Fatalf("copy %s: %q, %v", path, data, err)
+			}
+		}
+	}
+}
+
+func TestExternalTreeDropsWaitForOverwrite(t *testing.T) {
+	app, m, _, state := languageInteractionFixture(t)
+	app.AddInputHandler(input.PhaseGlobal, m.session.HandleFileDrop)
+	p := m.activeProjectState()
+	resourceTestWrite(t, p, "note.txt", "saved")
+	resourceTestWrite(t, p, "target/keep.txt", "keep")
+	m.startProjectScan(p, treeScanDisk)
+	waitPencodeProjectScan(t, p, func() { languageInteractionStep(t, app) })
+	source := &pencodeProject{Path: t.TempDir()}
+	resourceTestWrite(t, source, "note.txt", "external")
+	for _, ref := range []string{treeRowID(p.Path), m.projectTreeRowID(p, "target")} {
+		x, y := fileDragPoint(t, m, ref)
+		state.Enqueue(input.Event{Kind: input.EventFilesDropped, File: filepath.Join(source.Path, "note.txt"), X: x, Y: y})
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for m.fileContext.dialog != "overwrite" {
+		languageInteractionStep(t, app)
+		if time.Now().After(deadline) {
+			t.Fatal("first drop did not ask for confirmation")
+		}
+	}
+	for range 2 {
+		languageInteractionStep(t, app)
+	}
+	if len(m.session.treeDrops) != 1 {
+		t.Fatal("second drop advanced before the overwrite decision")
+	}
+	editorContextClick(t, app, m, state, "file-dialog-cancel")
+	languageInteractionStep(t, app)
+	if err := awaitFileIO(t, m); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"note.txt": "saved", "target/note.txt": "external"} {
+		if data, err := os.ReadFile(filepath.Join(p.Path, name)); err != nil || string(data) != want {
+			t.Fatalf("drop %s: %q, %v", name, data, err)
+		}
+	}
+}
+
 func TestExternalPathsNativeDropUpdatesEditor(t *testing.T) {
 	app, s := newPencodeTestApp(t)
 	app.AddInputHandler(input.PhaseGlobal, s.HandleFileDrop)
@@ -152,7 +235,8 @@ func TestExternalPathsNativeDropUpdatesEditor(t *testing.T) {
 	p := m.activeProjectState()
 	resourceTestWrite(t, p, "dropped.txt", "dropped content")
 	state, _ := app.World.GetResource[*input.State]()
-	state.Enqueue(input.Event{Kind: input.EventFilesDropped, File: filepath.Join(p.Path, "dropped.txt")})
+	x, y := fileDragPoint(t, m, "editor-body")
+	state.Enqueue(input.Event{Kind: input.EventFilesDropped, File: filepath.Join(p.Path, "dropped.txt"), X: x, Y: y})
 	deadline := time.Now().Add(5 * time.Second)
 	for m.activePath != "dropped.txt" {
 		languageInteractionStep(t, app)

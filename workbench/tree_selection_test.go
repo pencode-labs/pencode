@@ -11,6 +11,46 @@ import (
 	"github.com/onix-engine/onix/input"
 )
 
+func TestFileTreeBlankClickSelectsRoot(t *testing.T) {
+	app, m, _, state := languageInteractionFixture(t)
+	p := m.activeProjectState()
+	resourceTestWrite(t, p, "src/child.txt", "child")
+	m.startProjectScan(p, treeScanDisk)
+	waitPencodeProjectScan(t, p, func() { languageInteractionStep(t, app) })
+	m.setZoom(m.fontResources, 150)
+	languageInteractionStep(t, app)
+
+	row := m.projectTreeRowID(p, "src")
+	editorContextClick(t, app, m, state, row)
+	if !p.tree.selection.contains("src") {
+		t.Fatal("folder click did not select the row")
+	}
+	p.tree.selection.toggle("main.go")
+	before := m.activeFile()
+	editorContextClick(t, app, m, state, treeRowID(p.Path))
+	languageInteractionStep(t, app)
+	if s := &p.tree.selection; !s.root || s.anchor != "" || s.paths != nil || m.activeFile() != before || !p.ExpandedDirs["src"] {
+		t.Fatalf("blank click did not select only the root: %+v", s)
+	}
+	for _, id := range []string{row, m.projectTreeRowID(p, "main.go")} {
+		node, _ := m.fontResources.HTMLNode(m.surface, id)
+		source, err := node.Serialize()
+		if err != nil || !strings.Contains(source, `aria-selected="false"`) || strings.Contains(source, " active") || strings.Contains(source, " selected") {
+			t.Fatalf("row still highlighted after blank click: %s (%v)", source, err)
+		}
+	}
+	var copied string
+	state.SetClipboard(testClipboardWriter(&copied), nil)
+	copyPath := keymapState(pencodeBindingChord("Primary+Shift+C"), runtime.GOOS)
+	if !m.handleShortcutKeys(m.fontResources, copyPath, runtime.GOOS) || copied != p.Path {
+		t.Fatalf("copy path did not target the selected root: %q", copied)
+	}
+	create := keymapState(pencodeBindingChord("Primary+Alt+N"), runtime.GOOS)
+	if !m.handleShortcutKeys(m.fontResources, create, runtime.GOOS) || m.fileContext.dialog != "new-folder" || m.fileContext.path != "" {
+		t.Fatal("new folder did not target the selected root")
+	}
+}
+
 func TestFileTreeMultiSelectionActions(t *testing.T) {
 	app, model, _, state := languageInteractionFixture(t)
 	project := model.activeProjectState()

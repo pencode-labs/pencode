@@ -97,7 +97,7 @@ func buildInstaller(stage, destination, project, version string) error {
 		if err := os.Rename(payload, filepath.Join(root, "opt", "pencode")); err != nil {
 			return err
 		}
-		control := fmt.Sprintf("Package: pencode\nVersion: %s\nSection: devel\nPriority: optional\nArchitecture: %s\nMaintainer: Pencode contributors\nHomepage: https://github.com/pencode-labs/pencode\nDepends: libc6, libx11-6, libxext6, libxrender1, libxi6, libwayland-client0, libwayland-cursor0, libwayland-egl1, libxkbcommon0, libgl1, desktop-file-utils\nDescription: Pencode code editor\n", packageVersion, runtime.GOARCH)
+		control := fmt.Sprintf("Package: pencode\nVersion: %s\nSection: devel\nPriority: optional\nArchitecture: %s\nMaintainer: Pencode contributors\nHomepage: https://github.com/pencode-labs/pencode\nDepends: libc6, libx11-6, libxext6, libxrender1, libxi6, libwayland-client0, libwayland-cursor0, libwayland-egl1, libxkbcommon0, libgl1, desktop-file-utils\nRecommends: xclip, wl-clipboard\nDescription: Pencode code editor\n", packageVersion, runtime.GOARCH)
 		if err := os.WriteFile(filepath.Join(root, "DEBIAN", "control"), []byte(control), 0o644); err != nil {
 			return err
 		}

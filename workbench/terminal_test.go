@@ -260,6 +260,10 @@ func TestPencodeTerminalBlockCursor(t *testing.T) {
 	stepAt(0)
 
 	v := &model.terminalView
+	style := world.Ref[engineui.StyleOverride[engineui.TextFieldStyle]](v.control)
+	if style == nil || style.Value.Caret.Background.Fill.A != 0 {
+		t.Fatal("native caret must be hidden behind the terminal block cursor")
+	}
 	redraw := func(value string) {
 		t.Helper()
 		item.screen.Feed([]byte(value))

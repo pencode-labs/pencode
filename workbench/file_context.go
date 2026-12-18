@@ -244,7 +244,9 @@ func (model *workspaceModel) updateFileContext(world *module.Content, state *inp
 	}
 	bounds, _ := root.Bounds()
 	selection := &project.tree.selection
-	if relative != "" && !selection.contains(relative) {
+	if relative == "" {
+		model.selectTreeRoot(project)
+	} else if !selection.contains(relative) {
 		selection.set(relative)
 	}
 	*c = pencodeFileContext{project: project, path: relative, directory: directory, depth: depth, open: true,
@@ -520,7 +522,7 @@ func (model *workspaceModel) fileTreeShortcut(world *module.Content, state *inpu
 		return false
 	}
 	ref := ""
-	for _, candidate := range [...]string{"file-context-paste", "file-context-rename", "file-context-cut", "file-context-copy", "file-context-delete", "file-context-copy-path", "file-context-copy-relative"} {
+	for _, candidate := range [...]string{"file-context-paste", "file-context-rename", "file-context-cut", "file-context-copy", "file-context-delete", "file-context-copy-path", "file-context-copy-relative", "file-context-new-file", "file-context-new-folder"} {
 		if model.commandMatches(candidate, state, goos) {
 			ref = candidate
 			break
@@ -529,35 +531,28 @@ func (model *workspaceModel) fileTreeShortcut(world *module.Content, state *inpu
 	if ref == "" {
 		return false
 	}
-	paste := ref == "file-context-paste"
-	focused := world.FocusedControl()
-	for _, access := range world.Query[htmlui.Component[treeProps, treeRowState]]() {
-		props := access.Get().Props
-		if props.Model != model || props.Editing {
-			continue
-		}
-		if control, ok := world.HTMLControl(model.surface, props.RowID); ok && control == focused {
-			model.fileContext = pencodeFileContext{project: props.Project, path: props.Path, directory: props.IsDir, depth: props.Depth,
-				open: true, externalFiles: paste && clipboard.HasFiles()}
-			model.handleFileContextEvent(world, ref, "")
-			model.fileContext.open = false
-			return true
-		}
-	}
-	if !paste {
+	focused, ok := world.Get[htmlui.Focusable](world.FocusedControl())
+	if !ok || focused.Owner != model.surface || focused.ID == "" {
 		return false
 	}
+	run := func(c pencodeFileContext) bool {
+		c.open = true
+		c.externalFiles = ref == "file-context-paste" && clipboard.HasFiles()
+		model.fileContext = c
+		model.handleFileContextEvent(world, ref, "")
+		model.fileContext.open = false
+		return true
+	}
 	for _, access := range world.Query[htmlui.Component[projectProps, struct{}]]() {
-		props := access.Get().Props
-		if props.Model != model {
-			continue
+		props := access.Ref().Props
+		if props.Model == model && (focused.ID == props.TreeID || focused.ID == "sidebar-actions" && ref == "file-context-paste") {
+			return run(pencodeFileContext{project: props.Project, directory: true})
 		}
-		if control, ok := world.HTMLControl(model.surface, "sidebar-actions"); ok && control == focused {
-			model.fileContext = pencodeFileContext{project: props.Project, directory: true,
-				open: true, externalFiles: clipboard.HasFiles()}
-			model.handleFileContextEvent(world, "file-context-paste", "")
-			model.fileContext.open = false
-			return true
+	}
+	for _, access := range world.Query[htmlui.Component[treeProps, treeRowState]]() {
+		props := access.Ref().Props
+		if props.Model == model && !props.Editing && props.RowID == focused.ID {
+			return run(pencodeFileContext{project: props.Project, path: props.Path, directory: props.IsDir, depth: props.Depth})
 		}
 	}
 	return false

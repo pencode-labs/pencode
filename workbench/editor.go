@@ -139,12 +139,8 @@ func (editor *pencodeEditor) syncText(world *module.Content, surface ecs.Entity,
 	if !world.IsAlive(editor.text) {
 		editor.text, _ = world.FindPart[engineui.ValuePart, scene.Text2D](editor.control)
 	}
-	if model.workbenchTheme != nil {
-		if world.Has[engineui.StyleOverride[engineui.TextFieldStyle]](editor.control) {
-			world.SetIfChanged(editor.control, model.workbenchTheme.editorStyle)
-		} else {
-			_ = world.Insert(editor.control, model.workbenchTheme.editorStyle)
-		}
+	if model.workbenchTheme != nil && editor.control != 0 {
+		model.workbenchTheme.editorColors.apply(world, editor.control)
 	}
 	if control := world.Mut[html.Control](editor.control); control != nil {
 		control.ReadOnly = file.pageLoading

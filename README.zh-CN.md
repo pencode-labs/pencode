@@ -45,7 +45,7 @@ Pencode 将代码编辑、语言工具、终端、Git 和原生进程扩展整�
 | 内置终端 | 多 shell 会话，Linux/macOS PTY、Windows ConPTY，Unicode、真彩色和滚屏历史 |
 | 调试 | 支持 Go、PHP、Python、Dart、C#、C、C++、Objective-C、Objective-C++、Rust、Zig、Swift 和 Bash，可在 Firefox 中调试 JavaScript 和 TypeScript，也可附加到 Ruby 的 rdbg 进程。本地与 SSH 工作区均支持断点、单步、调用栈、变量和表达式求值 |
 | 本地历史 | 在文件树中右键文件或文件夹，选择“查看本地历史”。在 Source Control 中单击一个版本可与当前文件对比，包括尚未保存的编辑。右键选择“恢复此版本”可还原文件。外部工具直接改写文件时不会生成版本。默认记录在 pencode 中保存且不超过 256 KiB 的文件，同一来源在 10 秒内连续保存会合并，每个文件最多保留最近 50 个版本。移动文件或文件夹时，已有历史随之迁移。可在工作区主机的 `settings.json` 中设置 `workbench.localHistory.enabled`、`maxFileSize`（KiB）、`maxFileEntries`、`mergeWindow`（秒）和 `exclude`。这五项都使用 `workbench.localHistory.` 前缀，例如 `"workbench.localHistory.exclude": {"**/dist/**": true}`。 |
-| Git | 暂存、提交、分支与历史视图、文件比较和三方合并编辑器 |
+| Git | 支持暂存、提交、查看分支与历史、文件比较和三方合并。在 Source Control 中，按住 Ctrl（macOS 上为 Cmd）单击可多选仓库，按住 Shift 单击可选择连续的仓库。每个仓库分别显示文件变更和增删行数。 |
 | 远程开发 | 使用系统 OpenSSH 或带 token 的 WebSocket 直连工作区，文件操作、终端、语言服务器和扩展在工作区所在设备运行 |
 | 个性化 | 系统字体、VS Code JSON/JSONC 格式颜色主题、文件图标主题和语法 capture 映射 |
 | 扩展 | 通过可执行程序提供自定义编辑器、语言服务、字体、主题、图标、按钮、弹窗、菜单和面板 |
@@ -85,7 +85,7 @@ cd pencode
 go mod tidy
 ```
 
-请使用与发布构建一致的 Onix v0.17.0。Pencode 使用 `project.CompiledProject` 和 `piecetree.Snapshot` 类型的 `scene.Text2D.Value`，并通过 `"exitPolicy": "retain"` 在切换启动页和工作区时保留各自的视图状态。在仓库根目录编译 Pencode。
+请使用与发布构建一致的 Onix v0.23.0。Pencode 使用 `project.CompiledProject` 和 `piecetree.Snapshot` 类型的 `scene.Text2D.Value`，并通过 `"exitPolicy": "retain"` 在切换启动页和工作区时保留各自的视图状态。在仓库根目录编译 Pencode。
 
 ```sh
 go build ./...

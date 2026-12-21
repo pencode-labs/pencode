@@ -19,6 +19,12 @@ func (a *workspaceModel) sourceClick(id string, now time.Time) {
 	s := a.sourceState()
 	double := s.lastClick == id && !s.lastClickAt.IsZero() && now.Sub(s.lastClickAt) <= 500*time.Millisecond
 	s.lastClick, s.lastClickAt = id, now
+	clicked := id
+	if double {
+		section, action := s.sectionAction(id)
+		double = section == nil || section.root == s.Snapshot.Repository.Root
+		id = action
+	}
 	if double && (strings.HasPrefix(id, "sc-open:") || strings.HasPrefix(id, "sc-tab:")) && !s.history.isGitCommitToggle(id) {
 		s.lastClick = ""
 		if s.PendingOpen == id {
@@ -37,7 +43,7 @@ func (a *workspaceModel) sourceClick(id string, now time.Time) {
 		a.sourceChanged()
 		return
 	}
-	a.sourceAction(id)
+	a.sourceAction(clicked)
 }
 
 func (a *workspaceModel) sourceMutation(r sourceRepository, message string, operation func() error) {
@@ -170,13 +176,38 @@ func (a *workspaceModel) sourceAction(id string) {
 		a.sourceChanged()
 		return
 	}
-	if strings.HasPrefix(id, "sc-folder:") || strings.HasPrefix(id, "sc-group:") {
-		height := s.graphDetailsHeight()
-		key := strings.TrimPrefix(strings.TrimPrefix(id, "sc-"), "folder:")
-		s.Collapsed = togglePencodeFlag(s.Collapsed, key)
-		s.TreeRevision++
-		s.resizeGraphDetails(height)
+	section, id := s.sectionAction(id)
+	if id == "" {
+		return
+	}
+	if section != nil && id == "toggle" {
+		section.folded = !section.folded
+		s.changeRevision++
+		if !section.folded {
+			a.switchSourceRepository(section.root, false)
+		}
 		a.sourceChanged()
+		return
+	}
+	if strings.HasPrefix(id, "sc-folder:") || strings.HasPrefix(id, "sc-group:") {
+		key := strings.TrimPrefix(strings.TrimPrefix(id, "sc-"), "folder:")
+		if section != nil {
+			section.collapsed = togglePencodeFlag(section.collapsed, key)
+			section.revision++
+			s.changeRevision++
+			if section.root == s.Snapshot.Repository.Root {
+				s.Collapsed = section.collapsed
+			}
+		} else {
+			height := s.graphDetailsHeight()
+			s.Collapsed = togglePencodeFlag(s.Collapsed, key)
+			s.TreeRevision++
+			s.resizeGraphDetails(height)
+		}
+		a.sourceChanged()
+		return
+	}
+	if section != nil && !a.activateSourceSection(section) {
 		return
 	}
 	if strings.HasPrefix(id, "sc-commit:") && strings.TrimPrefix(id, "sc-commit:") == s.SelectedHash {
@@ -193,9 +224,7 @@ func (a *workspaceModel) sourceAction(id string) {
 		return
 	}
 	if root, ok := strings.CutPrefix(id, "sc-repository:"); ok {
-		if a.bottom.active == pencodePanelSourceControl && slices.Contains(s.Repositories, root) {
-			a.switchSourceRepository(root, false)
-		}
+		a.selectSourceRepositories(root)
 		return
 	}
 	if target, ok := strings.CutPrefix(id, sourceRepositoryActionPrefix); ok {
@@ -826,11 +855,12 @@ func (a *workspaceModel) renderSourceControl(b *sourceVNodeView) {
 	if a.bottom.active != pencodePanelSourceControl {
 		return
 	}
+	windows := s.changeRanges()
 	key := sourcePanelKey{
 		HistoryRevision: s.history.revision, Locale: a.locale.ID,
 		Theme: a.workbenchTheme, Icons: a.fileIcons, Files: sourceFirst(s.Snapshot.Files), CommitFiles: sourceFirst(s.CommitFiles), Commits: sourceFirst(s.Snapshot.Commits),
 		FileCount: len(s.Snapshot.Files), CommitCount: len(s.Snapshot.Commits), CommitFileCount: len(s.CommitFiles),
-		First: s.GraphFirst, Visible: s.GraphVisible, Changes: s.changeRanges(), TreeRevision: s.TreeRevision,
+		First: s.GraphFirst, Visible: s.GraphVisible, Changes: windows, ChangeRevision: s.changeRevision, TreeRevision: s.TreeRevision,
 		Sync:    s.Snapshot.Sync,
 		Message: s.CommitMessage, MergeMessage: s.Snapshot.MergeMessage, Multiline: s.MessageMultiline, Selected: s.SelectedHash, Busy: s.busy(), Modal: s.modal(), HasMore: s.Snapshot.HasMore,
 		Syncing:           s.repositoryJobs[s.Snapshot.Repository.Root].Name == sourceRepositorySync,
@@ -906,7 +936,11 @@ func (a *workspaceModel) renderSourceControl(b *sourceVNodeView) {
 		}
 	}
 	b.text("img", "icon", "", "src", a.themedIcon("icons/"+icon+".svg", "button.foreground"), "alt", "", "class", iconClass, "aria-hidden", "true")
-	b.text("span", "label", label)
+	if len(s.changeSections) > 0 {
+		label += " · " + sourceRepositoryLabel(a.projectPath, s.Snapshot.Repository.Root)
+		b.attr("title", label)
+	}
+	b.text("span", "label", label, "class", "sc-group-label")
 	if s.Snapshot.syncPending() {
 		for _, direction := range [...]struct {
 			key, class string
@@ -926,13 +960,19 @@ func (a *workspaceModel) renderSourceControl(b *sourceVNodeView) {
 	}
 	b.close()
 	b.open("div", "changes-list", "id", "sc-changes-list", "class", "sc-changes-list")
-	for i, group := range sourceChangeGroups {
-		if len(s.Snapshot.Groups[i]) > 0 {
-			a.sourceFileTree(b, group.Kind, group.Label, s.changeTrees[i].rows, key.Changes[i], 14)
+	scope := sourceTreeScope{collapsed: s.Collapsed, busy: s.busy()}
+	if len(s.changeSections) > 0 {
+		for _, section := range s.changeSections {
+			a.renderSourceSection(b, section)
 		}
-	}
-	if len(s.Snapshot.Files) == 0 {
+	} else if len(s.Snapshot.Files) == 0 {
 		b.text("p", "empty", "No changes", "class", "muted")
+	} else {
+		for i, group := range sourceChangeGroups {
+			if len(s.Snapshot.Groups[i]) > 0 {
+				a.sourceFileTree(b, scope, group.Kind, group.Label, s.changeTrees[i].rows, key.Changes[i], 14)
+			}
+		}
 	}
 	b.close()
 	b.close()
@@ -965,7 +1005,7 @@ func (a *workspaceModel) renderSourceControl(b *sourceVNodeView) {
 			renderSourceGraphContinuation(b, c, width)
 			b.open("div", "commit-files", "id", "sc-commit-files", "class", "sc-commit-files", "role", "region", "aria-label", "Commit files", "aria-busy", strconv.FormatBool(s.Done != nil && s.CommitFiles == nil))
 			rows := s.historyTree()
-			a.sourceFileTree(b, "history", "Commit files", rows, sourceRowRange{End: len(rows)}, width+12)
+			a.sourceFileTree(b, scope, "history", "Commit files", rows, sourceRowRange{End: len(rows)}, width+12)
 			b.close()
 			b.close()
 		}
@@ -994,14 +1034,14 @@ func sourceButton(b *sourceVNodeView, id, label string, disabled bool) {
 	b.close()
 }
 
-func (a *workspaceModel) sourceFileTree(b *sourceVNodeView, kind, label string, rows []sourceTreeRow, window sourceRowRange, indent int) {
+func (a *workspaceModel) sourceFileTree(b *sourceVNodeView, scope sourceTreeScope, kind, label string, rows []sourceTreeRow, window sourceRowRange, indent int) {
 	s := a.sourceState()
 	b.open("section", kind, "class", "sc-file-group")
-	treeID := "sc-tree:" + kind
+	treeID := scope.prefix + "sc-tree:" + kind
 	if kind != "history" {
-		collapsed := s.Collapsed["group:"+kind]
+		collapsed := scope.collapsed["group:"+kind]
 		b.open("h3", "heading", "class", "sc-heading sc-group-heading")
-		b.open("button", "group", "id", "sc-group:"+kind, "type", "button", "class", "sc-group-toggle", "aria-expanded", strconv.FormatBool(!collapsed), "aria-controls", treeID)
+		b.open("button", "group", "id", scope.prefix+"sc-group:"+kind, "type", "button", "class", "sc-group-toggle", "aria-expanded", strconv.FormatBool(!collapsed), "aria-controls", treeID)
 		icon := "chevron-down"
 		if collapsed {
 			icon = "chevron-right"
@@ -1011,12 +1051,12 @@ func (a *workspaceModel) sourceFileTree(b *sourceVNodeView, kind, label string, 
 		b.close()
 		switch kind {
 		case "merge":
-			a.sourceIconButton(b, "sc-stage-merge-all", "Stage All Merge Changes", "add", s.busy(), "sc-group-action")
+			a.sourceIconButton(b, scope.prefix+"sc-stage-merge-all", "Stage All Merge Changes", "add", scope.busy, "sc-group-action")
 		case "changes":
-			a.sourceIconButton(b, "sc-discard-all", "Discard All Changes", "discard", s.busy(), "sc-group-action")
-			a.sourceIconButton(b, "sc-stage-all", "Stage All Changes", "add", s.busy(), "sc-group-action")
+			a.sourceIconButton(b, scope.prefix+"sc-discard-all", "Discard All Changes", "discard", scope.busy, "sc-group-action")
+			a.sourceIconButton(b, scope.prefix+"sc-stage-all", "Stage All Changes", "add", scope.busy, "sc-group-action")
 		case "staged":
-			a.sourceIconButton(b, "sc-unstage-all", "Unstage All Changes", "remove", s.busy(), "sc-group-action")
+			a.sourceIconButton(b, scope.prefix+"sc-unstage-all", "Unstage All Changes", "remove", scope.busy, "sc-group-action")
 		}
 		b.close()
 		if collapsed {
@@ -1030,7 +1070,7 @@ func (a *workspaceModel) sourceFileTree(b *sourceVNodeView, kind, label string, 
 		b.text("li", "\x00before", "", "class", "sc-tree-spacer", "aria-hidden", "true", "style", fmt.Sprintf("height:%dpx", window.First*sourceChangeRowHeight))
 	}
 	for _, row := range rows[window.First:window.End] {
-		a.sourceFileTreeRow(b, kind, row, indent)
+		a.sourceFileTreeRow(b, scope, kind, row, indent)
 	}
 	if window.End < len(rows) {
 		b.text("li", "\x00after", "", "class", "sc-tree-spacer", "aria-hidden", "true", "style", fmt.Sprintf("height:%dpx", (len(rows)-window.End)*sourceChangeRowHeight))
@@ -1046,31 +1086,30 @@ func (a *workspaceModel) sourceFileTree(b *sourceVNodeView, kind, label string, 
 	b.close()
 }
 
-func (a *workspaceModel) sourceFileTreeRow(b *sourceVNodeView, kind string, row sourceTreeRow, indent int) {
-	s := a.sourceState()
+func (a *workspaceModel) sourceFileTreeRow(b *sourceVNodeView, scope sourceTreeScope, kind string, row sourceTreeRow, indent int) {
 	if row.File == nil {
 		folder := row.Path
 		key := kind + ":" + folder
 		b.open("li", "folder:"+folder, "class", "sc-folder", "style", fmt.Sprintf("padding-left:%dpx", indent+row.Depth*14))
-		b.open("button", "sc-folder:"+key, "id", "sc-folder:"+key, "type", "button", "aria-expanded", strconv.FormatBool(!s.Collapsed[key]))
+		b.open("button", "sc-folder:"+key, "id", scope.prefix+"sc-folder:"+key, "type", "button", "aria-expanded", strconv.FormatBool(!scope.collapsed[key]))
 		icon := "chevron-down"
-		if s.Collapsed[key] {
+		if scope.collapsed[key] {
 			icon = "chevron-right"
 		}
 		a.sourceIcon(b, "arrow", icon, "")
-		a.sourceFileIcon(b, "folder", path.Base(folder), true, !s.Collapsed[key])
+		a.sourceFileIcon(b, "folder", path.Base(folder), true, !scope.collapsed[key])
 		b.text("span", "name", path.Base(folder))
 		b.close()
 		if kind == "changes" {
 			name := url.PathEscape(folder)
-			a.sourceIconButton(b, "sc-discard-folder:"+kind+":"+name, "Discard Changes in "+folder, "discard", s.busy(), "sc-file-action")
+			a.sourceIconButton(b, scope.prefix+"sc-discard-folder:"+kind+":"+name, "Discard Changes in "+folder, "discard", scope.busy, "sc-file-action")
 		}
 		if kind != "history" {
 			id, title, icon := "sc-stage-folder:", "Stage Changes in ", "add"
 			if kind == "staged" {
 				id, title, icon = "sc-unstage-folder:", "Unstage Changes in ", "remove"
 			}
-			a.sourceIconButton(b, id+url.PathEscape(folder), title+folder, icon, s.busy(), "sc-file-action")
+			a.sourceIconButton(b, scope.prefix+id+url.PathEscape(folder), title+folder, icon, scope.busy, "sc-file-action")
 		}
 		b.close()
 		return
@@ -1087,13 +1126,13 @@ func (a *workspaceModel) sourceFileTreeRow(b *sourceVNodeView, kind string, row 
 	} else if status == '?' {
 		status = 'A'
 	}
-	b.open("button", f.Path, "id", "sc-open:"+kind+":"+name, "type", "button", "class", "sc-file-open", "title", f.Path)
+	b.open("button", f.Path, "id", scope.prefix+"sc-open:"+kind+":"+name, "type", "button", "class", "sc-file-open", "title", f.Path)
 	a.sourceFileIcon(b, "file", path.Base(f.Path), false, false)
 	b.text("span", "name", path.Base(f.Path), "class", "sc-file-name")
 	b.close()
 	if kind != "history" {
 		if kind == "changes" {
-			a.sourceIconButton(b, "sc-discard:"+kind+":"+name, "Discard Changes "+f.Path, "discard", s.busy(), "sc-file-action")
+			a.sourceIconButton(b, scope.prefix+"sc-discard:"+kind+":"+name, "Discard Changes "+f.Path, "discard", scope.busy, "sc-file-action")
 		}
 		id, title := "sc-stage:", "Stage Changes"
 		if kind == "staged" {
@@ -1103,7 +1142,7 @@ func (a *workspaceModel) sourceFileTreeRow(b *sourceVNodeView, kind string, row 
 		if kind == "staged" {
 			icon = "remove"
 		}
-		a.sourceIconButton(b, id+name, title+" "+f.Path, icon, s.busy(), "sc-file-action")
+		a.sourceIconButton(b, scope.prefix+id+name, title+" "+f.Path, icon, scope.busy, "sc-file-action")
 	}
 	b.text("span", "status", string(status), "class", "sc-file-status sc-status-"+strings.ToLower(string(status)))
 	b.close()

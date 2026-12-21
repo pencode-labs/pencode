@@ -29,8 +29,8 @@ func TestTreeGitStatusPropagation(t *testing.T) {
 		{Path: "scope-other/file.go", Index: ' ', Work: 'M'},
 	}}
 	var git pencodeTreeGit
-	git.update(filepath.Join(root, "scope"), roots, map[string][]sourceFile{
-		nested: {{Path: "file.go", Index: ' ', Work: 'M'}},
+	git.update(filepath.Join(root, "scope"), roots, map[string]sourceRepositoryFiles{
+		nested: {files: []sourceFile{{Path: "file.go", Index: ' ', Work: 'M'}}},
 	}, &snapshot)
 	for name, want := range map[string]treeGitStatus{
 		"mixed": treeGitModified, "mixed/new.go": treeGitUntracked,

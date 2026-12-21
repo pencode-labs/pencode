@@ -206,3 +206,39 @@ func TestSourceControlFilePaintAfterScrolling(t *testing.T) {
 		check()
 	}
 }
+
+func TestSourceControlRepositoryChangesWindow(t *testing.T) {
+	app, m := sourceChangesApp(t, 400)
+	w, s := m.fontResources, m.sourceState()
+	root := s.Snapshot.Repository.Root
+	s.Repositories = []string{root, root + "/clean", root + "/other"}
+	s.selectedRepositories = make(map[string]*sourceChangeSection)
+	s.rebuildSourceSections(nil, sourceRowRange{End: 3}, false)
+	last := s.changeSections[2]
+	last.sourceRepositoryFiles, last.groups = s.Snapshot.repositoryFiles(), s.Snapshot.Groups
+	m.sourceChanged()
+	languageInteractionStep(t, app)
+	list, _ := w.HTMLNode(m.surface, "sc-changes-list")
+	area, _ := list.ScrollContainer()
+	const treeHeight = 2 * (32 + 420*27)
+	scroll := w.Mut[scene.UIScroll](area)
+	if scroll.ContentSize.Y() != 3*32+2*treeHeight {
+		t.Fatalf("incorrect scroll height with an empty repository: %+v", scroll)
+	}
+	scroll.Position[1] = -(3*32 + treeHeight + 32 + 200*27)
+	languageInteractionStep(t, app)
+	row := last.trees[1].rows[200]
+	bounds := editorContextBounds(t, m, last.prefix+"sc-open:staged:"+url.PathEscape(row.Path))
+	viewport := editorContextBounds(t, m, "sc-changes-list")
+	if bounds.Y+w.Ref[scene.UIScroll](area).Position.Y() != viewport.Y || s.changeSections[0].windows[2].First != 420 {
+		t.Fatalf("scrolling into the last repository did not move the row window: %+v %+v", bounds, viewport)
+	}
+	if n := testing.AllocsPerRun(100, func() { m.syncSourceChangesScroll(w); s.changeRanges() }); n != 0 {
+		t.Fatalf("stable multi-repository scroll allocated %g times", n)
+	}
+	m.sourceAction(last.prefix + "sc-folder:staged:folder0000")
+	languageInteractionStep(t, app)
+	if len(last.trees[1].rows) != 400 || len(s.changeSections[0].trees[1].rows) != 420 {
+		t.Fatal("folding a directory affected the same directory in another repository")
+	}
+}

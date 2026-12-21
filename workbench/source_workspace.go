@@ -33,7 +33,7 @@ func (kind sourceJobKind) writesRepository() bool {
 
 type sourceResult struct {
 	Err               error
-	TreeFiles         map[string][]sourceFile
+	TreeFiles         map[string]sourceRepositoryFiles
 	BranchPicker      *sourceBranchPicker
 	Snapshot          *sourceSnapshot
 	Tab               *sourceTab
@@ -73,6 +73,7 @@ type sourcePanelKey struct {
 	Sync                                     sourceSyncStatus
 	First, Visible                           int
 	TreeRevision, HistoryRevision            uint64
+	ChangeRevision                           uint64
 	FileCount, CommitCount, CommitFileCount  int
 	Busy, Modal, HasMore, Multiline, Syncing bool
 	Resizing                                 pencodeResizeTarget
@@ -106,6 +107,11 @@ type pencodeSourceControl struct {
 	diffPaneTab                             *sourceTab
 	Owner                                   *workspaceModel
 	RepositoryViews                         map[string]sourceRepositoryView
+	selectedRepositories                    map[string]*sourceChangeSection
+	changeSections                          []*sourceChangeSection
+	statsDone                               chan []sourceLineStats
+	statsCancel                             context.CancelFunc
+	repositoryAnchor                        string
 	repositoryJobs                          map[string]sourceRepositoryJob
 	Handlers                                map[string]sourceClickBinding
 	Cancel                                  context.CancelFunc
@@ -152,7 +158,7 @@ type pencodeSourceControl struct {
 	panelKey                                sourcePanelKey
 	diffEditors                             [2]pencodeEditor
 	mergeEditor                             pencodeEditor
-	syncRevision                            uint64
+	syncRevision, changeRevision            uint64
 	TreeRevision                            uint64
 	RenderRevision, BoundRevision           uint64
 	GraphFirst, GraphVisible                int
@@ -186,6 +192,7 @@ type pencodeSourceControl struct {
 	BranchFocus                             bool
 	BranchMenuOpen                          bool
 	PendingPinned                           bool
+	statsDirty                              bool
 }
 
 func (s *pencodeSourceControl) activeTab() *sourceTab {
@@ -252,6 +259,7 @@ func (s *pencodeSourceControl) stop() {
 		closeComparisons(view.Tabs)
 	}
 	s.cancelRefresh()
+	s.cancelLineStats()
 	if s.Cancel != nil {
 		s.Cancel()
 		s.Cancel = nil
@@ -461,6 +469,12 @@ func (m *workspaceModel) pollSourceResult(s *pencodeSourceControl, project *penc
 		if result.Repositories != nil {
 			if !slices.Equal(result.Repositories, s.Repositories) {
 				s.Repositories = result.Repositories
+				if s.selectedRepositories != nil {
+					s.rebuildSourceSections(project, sourceRowRange{}, true)
+					if len(s.changeSections) < 2 {
+						s.clearSourceSections()
+					}
+				}
 				if s.RepositoriesLoaded {
 					// Initial discovery must retain an explicitly restored repository.
 					s.FollowPath = ""
@@ -499,6 +513,7 @@ func (m *workspaceModel) pollSourceResult(s *pencodeSourceControl, project *penc
 				s.applySourceSnapshot(snapshot, result.StatusOnly)
 			}
 		}
+		s.updateSourceSections(result.TreeFiles, result.Snapshot)
 		if project != nil && (result.Repositories != nil || result.TreeFiles != nil || result.Snapshot != nil) {
 			project.treeGit.update(project.Path, s.Repositories, result.TreeFiles, result.Snapshot)
 		}
@@ -621,7 +636,7 @@ func (s *pencodeSourceControl) applySourceSnapshot(snapshot *sourceSnapshot, sta
 		next = s.Snapshot
 		next.Repository, next.Files, next.Groups = snapshot.Repository, snapshot.Files, snapshot.Groups
 		next.Branch, next.MergeMessage = snapshot.Branch, snapshot.MergeMessage
-		next.Rebasing, next.Sync = snapshot.Rebasing, snapshot.Sync
+		next.Rebasing, next.Sync, next.HasHead = snapshot.Rebasing, snapshot.Sync, snapshot.HasHead
 	}
 	next.Repository.Context = s.Context
 	if slices.Equal(next.Branches, s.Snapshot.Branches) {
@@ -666,6 +681,9 @@ func (m *workspaceModel) updateSourceControl(world *module.Content, state *input
 	s := m.sourceState()
 	if h := &s.history; h.menu && (m.bottom.active != pencodePanelSourceControl || s.modal()) {
 		h.menu = false
+		changed = true
+	}
+	if m.bottom.active == pencodePanelSourceControl && len(s.changeSections) > 0 && m.updateSourceLineStats(s) {
 		changed = true
 	}
 	if m.bottom.active == pencodePanelSourceControl && s.history.expanded && s.history.refresh && s.history.loading == nil && !s.history.menu {
@@ -730,31 +748,49 @@ func (m *workspaceModel) updateSourceControl(world *module.Content, state *input
 	}
 	if !s.modal() && !s.busy() && m.bottom.active == pencodePanelSourceControl && state.MousePressed(input.MouseRight) &&
 		m.pointerInsideRefs(world, x, y, []string{"sc-changes-list"}) {
-		rows, window := s.changeTrees[0].rows, s.panelKey.Changes[0]
-		for _, row := range rows[min(window.First, len(rows)):min(window.End, len(rows))] {
-			target := row.Path
-			var id string
-			if row.File == nil {
-				id, target = "sc-folder:merge:"+row.Path, target+"/"
-			} else {
-				id = "sc-open:merge:" + url.PathEscape(row.Path)
+		openMenu := func(section *sourceChangeSection) bool {
+			rows, window, prefix := s.changeTrees[0].rows, s.panelKey.Changes[0], ""
+			if section != nil {
+				rows, window, prefix = section.trees[0].rows, section.windows[0], section.prefix
 			}
-			node, ok := world.HTMLNode(m.surface, id)
-			if !ok {
-				continue
+			for _, row := range rows[min(window.First, len(rows)):min(window.End, len(rows))] {
+				target := row.Path
+				var id string
+				if row.File == nil {
+					id, target = "sc-folder:merge:"+row.Path, target+"/"
+				} else {
+					id = "sc-open:merge:" + url.PathEscape(row.Path)
+				}
+				node, ok := world.HTMLNode(m.surface, prefix+id)
+				if !ok {
+					continue
+				}
+				bounds, ok := node.Bounds()
+				bounds.Y -= s.changesPosition
+				if !ok || !languageRectContains(bounds, x, y) {
+					continue
+				}
+				if section != nil && !m.activateSourceSection(section) {
+					return false
+				}
+				root, _ := world.HTMLNode(m.surface, "pencode-root")
+				area, _ := root.Bounds()
+				s.MenuPath, s.MenuHash, s.MenuOpen = target, "", true
+				s.BranchMenuOpen = false
+				s.MenuX, s.MenuY = max(0, min(x-area.X, area.Width-270)), max(0, min(y-area.Y, area.Height-80))
+				return true
 			}
-			bounds, ok := node.Bounds()
-			bounds.Y -= s.changesPosition
-			if !ok || !languageRectContains(bounds, x, y) {
-				continue
+			return false
+		}
+		if len(s.changeSections) == 0 {
+			changed = openMenu(nil) || changed
+		} else {
+			for _, section := range s.changeSections {
+				if !section.folded && openMenu(section) {
+					changed = true
+					break
+				}
 			}
-			root, _ := world.HTMLNode(m.surface, "pencode-root")
-			area, _ := root.Bounds()
-			s.MenuPath, s.MenuHash, s.MenuOpen = target, "", true
-			s.BranchMenuOpen = false
-			s.MenuX, s.MenuY = max(0, min(x-area.X, area.Width-270)), max(0, min(y-area.Y, area.Height-80))
-			changed = true
-			break
 		}
 	}
 	if !s.modal() && m.bottom.active == pencodePanelSourceControl && state.MousePressed(input.MouseRight) && m.pointerInsideRefs(world, x, y, []string{"sc-graph"}) {
@@ -958,7 +994,7 @@ func (m *workspaceModel) syncSourceChangesScroll(world *module.Content) bool {
 		return false
 	}
 	s.changesPosition, s.changesHeight = max(-scroll.Position.Y(), 0), scroll.ViewportSize.Y()
-	return s.changeRanges() != s.panelKey.Changes
+	return s.changeRanges() != s.panelKey.Changes || s.changeRevision != s.panelKey.ChangeRevision
 }
 
 func (m *workspaceModel) bindSourceControls(world *module.Content) {

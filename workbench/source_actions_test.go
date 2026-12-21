@@ -49,7 +49,7 @@ func TestSourceControlStageFolder(t *testing.T) {
 			var view sourceVNodeView
 			view.reset()
 			window := s.changeRanges()[2]
-			m.sourceFileTree(&view, "changes", "Changes", s.changeTrees[2].rows, window, 14)
+			m.sourceFileTree(&view, sourceTreeScope{collapsed: s.Collapsed}, "changes", "Changes", s.changeTrees[2].rows, window, 14)
 			for _, id := range []string{"sc-stage-folder:" + url.PathEscape(folder), "sc-discard-folder:changes:" + url.PathEscape(folder)} {
 				if !slices.Contains(view.clicks, id) {
 					t.Fatalf("collapsed folder is missing action %q", id)

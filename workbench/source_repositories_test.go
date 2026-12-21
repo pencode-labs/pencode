@@ -654,3 +654,175 @@ func TestSourceControlRepositoryListAndAutomaticSelection(t *testing.T) {
 		t.Fatal("keyboard selection did not restore the parent repository")
 	}
 }
+
+func TestSourceControlRepositoryMultiSelection(t *testing.T) {
+	seed := sourceTestRepository(t)
+	const name = "main.go"
+	sourceTestWrite(t, seed, name, "package original\n")
+	sourceTestGit(t, seed, "add", name)
+	sourceTestGit(t, seed, "commit", "-m", "base")
+	project, err := seed.Backend.OpenWorkspace(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var repos [3]sourceRepository
+	for i, dir := range []string{"a", "b", "c + space"} {
+		repos[i] = sourceRepository{Root: filepath.ToSlash(filepath.Join(project.Path, dir)), Backend: seed.Backend}
+		sourceTestGit(t, seed, "clone", seed.Root, repos[i].Root)
+	}
+	if _, err := seed.Backend.GitRepositories(t.Context(), project.Path); err != nil {
+		t.Fatal(err)
+	}
+	first, clean, last := repos[0], repos[1], repos[2]
+	sourceTestWrite(t, first, name, "package first\n")
+	sourceTestWrite(t, last, name, "package last\n")
+	sourceTestGit(t, last, "add", name)
+	t.Setenv("ONIX_PENCODE_PROFILE_PROJECT", project.Path)
+	t.Setenv("ONIX_PENCODE_PROFILE_FILE", "a/main.go")
+	app, m, _, state := languageInteractionFixture(t)
+	m.languages = nil
+	editorContextClick(t, app, m, state, "status-source-control")
+	sourceWait(t, app, m)
+	s := m.sourceState()
+	toggle := input.KeyLeftControl
+	if runtime.GOOS == "darwin" {
+		toggle = input.KeyLeftSuper
+	}
+	click := func(key input.KeyCode, r sourceRepository) {
+		t.Helper()
+		if key != 0 {
+			state.Enqueue(input.Event{Kind: input.EventKeyDown, Key: key})
+		}
+		editorContextClick(t, app, m, state, "sc-repository:"+r.Root)
+		if key != 0 {
+			state.Enqueue(input.Event{Kind: input.EventKeyUp, Key: key})
+			languageInteractionStep(t, app)
+		}
+	}
+	prefix := func(r sourceRepository) string { return "sc-in:" + url.QueryEscape(r.Root) + ":" }
+	assertSections := func(want ...sourceRepository) {
+		t.Helper()
+		if len(s.changeSections) != len(want) {
+			t.Fatalf("got %d groups, want %d, roots %v", len(s.changeSections), len(want), s.Repositories)
+		}
+		for i, r := range want {
+			node, ok := m.fontResources.HTMLNode(m.surface, "sc-repository:"+r.Root)
+			if !ok || s.changeSections[i].root != r.Root {
+				t.Fatalf("missing or misordered repository %s", r.Root)
+			}
+			if pressed, _ := node.Attribute("aria-pressed"); pressed != "true" {
+				t.Fatalf("repository %s is not highlighted", r.Root)
+			}
+			node, ok = m.fontResources.HTMLNode(m.surface, prefix(r)+"toggle")
+			if !ok {
+				t.Fatalf("missing group for %s", r.Root)
+			}
+			if expanded, _ := node.Attribute("aria-expanded"); expanded != "true" {
+				t.Fatalf("repository %s is not expanded", r.Root)
+			}
+		}
+	}
+	waitStats := func() {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for s.statsDirty || s.statsDone != nil {
+			if time.Now().After(deadline) {
+				t.Fatal("repository line counts did not finish")
+			}
+			languageInteractionStep(t, app)
+			time.Sleep(time.Millisecond)
+		}
+	}
+	click(toggle, last)
+	assertSections(first, last)
+	click(toggle, last)
+	assertSections()
+	click(input.KeyLeftShift, last)
+	assertSections(first, clean, last)
+	waitStats()
+	for _, i := range []int{0, 2} {
+		if sec := s.changeSections[i]; sec.added != "+1" || sec.deleted != "-1" {
+			t.Fatalf("incorrect initial line counts for %s: %q %q", sec.root, sec.added, sec.deleted)
+		}
+	}
+	// The right edge over the line counts must be part of the same button.
+	header := editorContextBounds(t, m, prefix(clean)+"toggle")
+	list := editorContextBounds(t, m, "sc-changes-list")
+	pane := editorContextBounds(t, m, "sc-changes")
+	if list.X+list.Width != pane.X+pane.Width-1 {
+		t.Fatalf("changes scrollbar must reach the pane border: list=%+v pane=%+v", list, pane)
+	}
+	for _, id := range []string{"sc-message", "sc-create-commit"} {
+		control := editorContextBounds(t, m, id)
+		if header.X != control.X || header.Width != control.Width {
+			t.Fatalf("repository header must align with %s: header=%+v control=%+v", id, header, control)
+		}
+	}
+	scale := float64(m.settings.Zoom) / 100
+	x, y := float64(header.X+header.Width-12)*scale, float64(header.Y+header.Height/2)*scale
+	state.Enqueue(input.Event{Kind: input.EventMouseDown, Button: input.MouseLeft, X: x, Y: y})
+	state.Enqueue(input.Event{Kind: input.EventMouseUp, Button: input.MouseLeft, X: x, Y: y})
+	languageInteractionStep(t, app)
+	if !s.changeSections[1].folded {
+		t.Fatal("clicking the count did not collapse the empty repository")
+	}
+	editorContextClick(t, app, m, state, prefix(clean)+"toggle")
+	sourceWait(t, app, m)
+	if s.changeSections[1].folded || s.Snapshot.Repository.Root != clean.Root {
+		t.Fatal("clicking the row did not expand and focus its repository")
+	}
+	editorContextClick(t, app, m, state, prefix(first)+"toggle")
+	editorContextClick(t, app, m, state, prefix(first)+"toggle")
+	sourceWait(t, app, m)
+	if len(s.changeSections[1].files) != 0 || !slices.Contains(s.panelView.clicks, prefix(first)+"sc-open:changes:main.go") || !slices.Contains(s.panelView.clicks, prefix(last)+"sc-open:staged:main.go") {
+		t.Fatal("working, empty and staged sections were not rendered independently")
+	}
+	if n := testing.AllocsPerRun(100, func() { m.renderSourceControl(&s.panelView) }); n != 0 {
+		t.Fatalf("unchanged multi-repository panel allocated %g times", n)
+	}
+	editorContextClick(t, app, m, state, prefix(first)+"toggle")
+	if !s.changeSections[0].folded || slices.Contains(s.panelView.clicks, prefix(first)+"sc-open:changes:main.go") {
+		t.Fatal("folded repository retained its files")
+	}
+	s.CommitMessage = "first draft"
+	m.sourceAction(prefix(last) + "sc-unstage-all")
+	sourceWait(t, app, m)
+	if s.Snapshot.Repository.Root != last.Root || s.CommitMessage != "" || sourceTestGit(t, last, "status", "--porcelain") != "M main.go" || sourceTestGit(t, last, "diff", "--cached", "--name-only") != "" {
+		t.Fatal("unstaging in the other repository lost its HEAD or used the wrong repository")
+	}
+	m.sourceAction(prefix(last) + "sc-stage:main.go")
+	sourceWait(t, app, m)
+	if sourceTestGit(t, first, "diff", "--cached", "--name-only") != "" || sourceTestGit(t, last, "diff", "--cached", "--name-only") != name {
+		t.Fatal("staging targeted the wrong repository")
+	}
+	editorContextClick(t, app, m, state, prefix(first)+"toggle")
+	editorContextClick(t, app, m, state, prefix(first)+"sc-open:changes:main.go")
+	sourceWait(t, app, m)
+	if s.Snapshot.Repository.Root != first.Root || s.CommitMessage != "first draft" || s.activeTab() == nil || s.activeTab().Result != "package first\n" {
+		t.Fatalf("opening a grouped diff failed to restore the owning repository and draft: %s, %q, %v", s.Snapshot.Repository.Root, s.CommitMessage, s.activeTab())
+	}
+	sourceTestWrite(t, clean, name, "package middle\n")
+	sourceTestWrite(t, last, name, "package last\n// extra line\n")
+	sourceTestGit(t, last, "add", name)
+	m.sourceAction("sc-refresh")
+	sourceWait(t, app, m)
+	waitStats()
+	assertSections(first, clean, last)
+	if s.changeSections[1].added != "+1" || s.changeSections[2].added != "+2" || s.changeSections[2].deleted != "-1" {
+		t.Fatal("inactive repository counts did not refresh after editing an already staged file")
+	}
+	if !slices.Contains(s.panelView.clicks, prefix(clean)+"sc-open:changes:main.go") {
+		t.Fatal("refresh did not update a previously clean repository")
+	}
+	click(toggle, first)
+	sourceWait(t, app, m)
+	assertSections(clean, last)
+	if s.Snapshot.Repository.Root != clean.Root {
+		t.Fatal("deselecting the current repository did not activate a remaining one")
+	}
+	click(0, clean)
+	assertSections()
+	if !slices.Contains(s.panelView.clicks, "sc-open:changes:main.go") {
+		t.Fatal("plain click did not restore the single-repository tree")
+	}
+}

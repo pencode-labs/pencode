@@ -48,18 +48,33 @@ func (tree *sourceTreeCache) update(kind string, files []sourceFile, collapsed m
 	return tree.rows
 }
 
-// Row indexes are rebuilt only when files or folding change. Scrolling visits
-// three groups, regardless of how many files the repository contains.
+// Index each group only when its files or folding change. All repositories
+// share one scroll viewport, including the headings of empty repositories.
+func sourceTreeHeight(trees *[3]sourceTreeCache, groups *[3][]sourceFile, collapsed map[string]bool, revision uint64) int {
+	total := 0
+	for i, group := range sourceChangeGroups {
+		rows := trees[i].update(group.Kind, groups[i], collapsed, revision)
+		if len(groups[i]) != 0 {
+			total += sourceChangeGroupHeight + len(rows)*sourceChangeRowHeight
+		}
+	}
+	return total
+}
+
 func (s *pencodeSourceControl) changeRanges() (windows [3]sourceRowRange) {
 	height := s.changesHeight
 	if height <= 0 {
 		height = 400
 	}
 	total := 0
-	for i, group := range sourceChangeGroups {
-		rows := s.changeTrees[i].update(group.Kind, s.Snapshot.Groups[i], s.Collapsed, s.TreeRevision)
-		if len(s.Snapshot.Groups[i]) != 0 {
-			total += sourceChangeGroupHeight + len(rows)*sourceChangeRowHeight
+	if len(s.changeSections) == 0 {
+		total = sourceTreeHeight(&s.changeTrees, &s.Snapshot.Groups, s.Collapsed, s.TreeRevision)
+	} else {
+		for _, section := range s.changeSections {
+			total += sourceChangeGroupHeight
+			if !section.folded {
+				total += sourceTreeHeight(&section.trees, &section.groups, section.collapsed, section.revision)
+			}
 		}
 	}
 	position := min(s.changesPosition, max(0, float32(total)-height))
@@ -67,16 +82,31 @@ func (s *pencodeSourceControl) changeRanges() (windows [3]sourceRowRange) {
 	// reuse native transforms without reconciling the panel again.
 	position = float32(int(position) / (sourceChangeRowHeight * sourceChangeOverscan) * (sourceChangeRowHeight * sourceChangeOverscan))
 	top := 0
-	for i := range sourceChangeGroups {
-		if len(s.Snapshot.Groups[i]) == 0 {
-			continue
+	ranges := func(trees *[3]sourceTreeCache) (ranges [3]sourceRowRange) {
+		for i := range trees {
+			if trees[i].count == 0 {
+				continue
+			}
+			top += sourceChangeGroupHeight
+			count := len(trees[i].rows)
+			first := min(count, max(0, int(position-float32(top))/sourceChangeRowHeight-sourceChangeOverscan))
+			end := min(count, max(first, int(position+height-float32(top))/sourceChangeRowHeight+2*sourceChangeOverscan+1))
+			ranges[i] = sourceRowRange{First: first, End: end}
+			top += count * sourceChangeRowHeight
 		}
+		return
+	}
+	if len(s.changeSections) == 0 {
+		return ranges(&s.changeTrees)
+	}
+	for _, section := range s.changeSections {
 		top += sourceChangeGroupHeight
-		count := len(s.changeTrees[i].rows)
-		first := min(count, max(0, int(position-float32(top))/sourceChangeRowHeight-sourceChangeOverscan))
-		end := min(count, max(first, int(position+height-float32(top))/sourceChangeRowHeight+2*sourceChangeOverscan+1))
-		windows[i] = sourceRowRange{First: first, End: end}
-		top += count * sourceChangeRowHeight
+		if !section.folded {
+			if next := ranges(&section.trees); next != section.windows {
+				section.windows = next
+				s.changeRevision++
+			}
+		}
 	}
 	return
 }

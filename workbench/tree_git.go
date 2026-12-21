@@ -97,7 +97,7 @@ func treeGitFileStatus(file sourceFile) treeGitStatus {
 }
 
 type pencodeTreeGit struct {
-	files map[string][]sourceFile
+	files map[string]sourceRepositoryFiles
 	names map[string]treeGitStatus
 }
 
@@ -105,9 +105,9 @@ type pencodeTreeGit struct {
 // selection. The selected repository's status is already in the job result.
 // Rebuild only on Git results. Rendering uses one map lookup per visible row,
 // independent of folding, the number of descendants, and directory scans.
-func (git *pencodeTreeGit) update(project string, roots []string, files map[string][]sourceFile, snapshot *sourceSnapshot) {
+func (git *pencodeTreeGit) update(project string, roots []string, files map[string]sourceRepositoryFiles, snapshot *sourceSnapshot) {
 	if git.files == nil {
-		git.files = make(map[string][]sourceFile)
+		git.files = make(map[string]sourceRepositoryFiles)
 		git.names = make(map[string]treeGitStatus)
 	}
 	for root := range git.files {
@@ -119,11 +119,11 @@ func (git *pencodeTreeGit) update(project string, roots []string, files map[stri
 		git.files[root] = changes
 	}
 	if snapshot != nil && snapshot.Repository.Root != "" {
-		git.files[snapshot.Repository.Root] = snapshot.Files
+		git.files[snapshot.Repository.Root] = snapshot.repositoryFiles()
 	}
 	clear(git.names)
 	for root, changes := range git.files {
-		for _, file := range changes {
+		for _, file := range changes.files {
 			name := strings.TrimRight(root, "/") + "/" + file.Path
 			// Nested repositories own their contents; a parent may report the
 			// repository directory itself as modified or untracked.

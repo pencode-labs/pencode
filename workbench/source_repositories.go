@@ -86,9 +86,9 @@ func (r sourceRepository) readRepositories(roots []string, result *sourceResult,
 		if withFiles {
 			if snapshot, err := repository.fileStatus(); err == nil {
 				if result.TreeFiles == nil {
-					result.TreeFiles = make(map[string][]sourceFile)
+					result.TreeFiles = make(map[string]sourceRepositoryFiles)
 				}
-				result.TreeFiles[root] = snapshot.Files
+				result.TreeFiles[root] = snapshot.repositoryFiles()
 				refs[i], counts[i] = snapshot.Branch, snapshot.Sync
 				if refs[i] == "" {
 					refs[i] = repository.headLabel()
@@ -199,6 +199,7 @@ func (m *workspaceModel) applySourceRepositoryResult(s *pencodeSourceControl, pr
 		} else {
 			s.cacheRepositorySnapshot(root, snapshot)
 		}
+		s.updateSourceSections(nil, snapshot)
 		if project != nil {
 			project.treeGit.update(project.Path, s.Repositories, nil, snapshot)
 		}
@@ -287,6 +288,12 @@ func (s *pencodeSourceControl) selectRepository(repository sourceRepository) {
 	s.RestoreMessage = true
 	s.RepositoryError, s.SelectedHash, s.FocusedTab = "", "", ""
 	s.CommitFiles, s.Collapsed = nil, nil
+	if section := s.selectedRepositories[repository.Root]; section != nil {
+		s.Snapshot.Files, s.Snapshot.Groups, s.Snapshot.HasHead = section.files, section.groups, section.hasHead
+		s.Collapsed = section.collapsed
+	} else {
+		s.clearSourceSections()
+	}
 	s.TreeRevision++
 	s.GraphFirst, s.GraphScrollY, s.RestoreGraph = 0, 0, true
 	s.MenuOpen, s.BranchMenuOpen = false, false
@@ -397,6 +404,7 @@ func (m *workspaceModel) renderSourceRepositories(panel *sourceVNodeView, key so
 		}
 		for i, root := range roots {
 			active := root == key.Current
+			selected := active || s.selectedRepositories[root] != nil
 			ref := ""
 			var counts sourceSyncStatus
 			if i < len(s.RepositoryRefs) {
@@ -410,8 +418,8 @@ func (m *workspaceModel) renderSourceRepositories(panel *sourceVNodeView, key so
 			if active && key.Branch != "" {
 				ref = key.Branch
 			}
-			b.open("div", root, "class", "sc-repository-row", "data-active", strconv.FormatBool(active))
-			b.open("button", root, "id", "sc-repository:"+root, "type", "button", "class", "sc-repository-button", "title", root, "aria-pressed", strconv.FormatBool(active), "aria-controls", "sc-main")
+			b.open("div", root, "class", "sc-repository-row", "data-active", strconv.FormatBool(selected))
+			b.open("button", root, "id", "sc-repository:"+root, "type", "button", "class", "sc-repository-button", "title", root, "aria-pressed", strconv.FormatBool(selected), "aria-controls", "sc-main")
 			if key.Busy {
 				b.attr("disabled", "")
 			}

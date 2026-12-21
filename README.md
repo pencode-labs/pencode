@@ -45,7 +45,7 @@ UI languages: change **Settings → Appearance → Display language** for Chines
 | Terminal | Multiple shell sessions, Linux/macOS PTY, Windows ConPTY, Unicode, true color, and scrollback |
 | Debugger | DAP launchers for Go, PHP, Python, Dart, C#, C, C++, Objective-C, Objective-C++, Rust, Zig, Swift, Bash, JavaScript and TypeScript in Firefox, and Ruby via rdbg attach. Supports breakpoints, stepping, call stacks, variables, and expression evaluation in local and SSH workspaces |
 | Local history | Right-click a file or folder in the explorer to view its history in Source Control. Click a version to compare it with the current file, including unsaved edits, or right-click it to restore. Changes written directly by external tools do not create entries. By default the workspace host records saves up to 256 KiB, merges saves from the same source within 10 seconds, and keeps the latest 50 entries per file. File and folder moves carry existing history to the new path. The host’s `settings.json` supports `workbench.localHistory.enabled`, `maxFileSize` (KiB), `maxFileEntries`, `mergeWindow` (seconds), and `exclude` (for example, `"workbench.localHistory.exclude": {"**/dist/**": true}`). All five keys use the `workbench.localHistory.` prefix. |
-| Git | Staging, commits, branch and history views, file comparisons, and a three-way merge editor |
+| Git | Staging, commits, branch and history views, file comparisons, and a three-way merge editor. In Source Control, Ctrl-click (Cmd-click on macOS) to select multiple repositories or Shift-click to select a range. Each repository shows its own changes and line counts. |
 | Remote work | System OpenSSH or token-authenticated WebSocket connections, with file operations, terminals, language servers, and extensions running on the workspace host |
 | Customization | System fonts, VS Code JSON/JSONC color themes, file icon themes, and syntax capture mappings |
 | Extensions | Executable extensions for custom editors, language servers, fonts, themes, icons, actions, dialogs, menus, and panels |
@@ -83,7 +83,7 @@ cd pencode
 go mod tidy
 ```
 
-Use Onix v0.17.0 to match the release builds. Pencode uses `project.CompiledProject`, `piecetree.Snapshot` for `scene.Text2D.Value`, and `"exitPolicy": "retain"` to preserve the launcher and workspace state when switching between them. Build Pencode from the repository root.
+Use Onix v0.23.0 to match the release builds. Pencode uses `project.CompiledProject`, `piecetree.Snapshot` for `scene.Text2D.Value`, and `"exitPolicy": "retain"` to preserve the launcher and workspace state when switching between them. Build Pencode from the repository root.
 
 ```sh
 go build ./...

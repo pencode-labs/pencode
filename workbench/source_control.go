@@ -209,8 +209,25 @@ func (r sourceRepository) fileStatus() (sourceSnapshot, error) {
 	if s.Branch, s.Sync, err = parseStatusBranch(string(header)); err != nil {
 		return s, err
 	}
+	s.HasHead = !bytes.HasPrefix(header, []byte("## No commits yet on "))
 	s.Files, err = parseSourceStatus(files)
 	return s, err
+}
+
+func sourceFileGroups(files []sourceFile) (groups [3][]sourceFile) {
+	for _, f := range files {
+		if f.Conflict {
+			groups[0] = append(groups[0], f)
+			continue
+		}
+		if f.Index != ' ' && f.Index != '?' {
+			groups[1] = append(groups[1], f)
+		}
+		if f.Work != ' ' || f.Index == '?' {
+			groups[2] = append(groups[2], f)
+		}
+	}
+	return groups
 }
 
 func (r sourceRepository) statusSnapshot() (sourceSnapshot, error) {
@@ -218,18 +235,7 @@ func (r sourceRepository) statusSnapshot() (sourceSnapshot, error) {
 	if err != nil {
 		return s, err
 	}
-	for _, f := range s.Files {
-		if f.Conflict {
-			s.Groups[0] = append(s.Groups[0], f)
-			continue
-		}
-		if f.Index != ' ' && f.Index != '?' {
-			s.Groups[1] = append(s.Groups[1], f)
-		}
-		if f.Work != ' ' || f.Index == '?' {
-			s.Groups[2] = append(s.Groups[2], f)
-		}
-	}
+	s.Groups = sourceFileGroups(s.Files)
 	if head, err := r.command("rev-parse", "--verify", "--quiet", "MERGE_HEAD"); err == nil {
 		name := strings.TrimSpace(string(head))
 		if ref, err := r.command("name-rev", "--name-only", "--no-undefined", name); err == nil {

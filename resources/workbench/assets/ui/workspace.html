@@ -299,27 +299,34 @@
   
 
   <section id="workspace" data-ref="workspace" class="pencode-workspace" aria-label="项目工作区">
-    <aside id="sidebar" data-ref="sidebar" class="pencode-sidebar">
-      <div id="sidebar-actions" class="pencode-sidebar-actions" tabindex="0" role="group" aria-label="项目操作">
-        <button data-ref="collapse-directories" class="pencode-icon-button" type="button" title="折叠所有目录"
-          aria-label="折叠所有目录">
-          <img data-ref="collapse-directories-icon" src="icons/list-collapse.svg" alt="">
-        </button>
-        <button data-ref="reveal-active-file" class="pencode-icon-button" type="button" title="定位当前文件"
-          aria-label="定位当前文件">
-          <img data-ref="reveal-active-file-icon" src="icons/locate-fixed.svg" alt="">
-        </button>
-        <button data-ref="reload-from-disk" class="pencode-icon-button" type="button" title="从磁盘重新加载"
-          aria-label="从磁盘重新加载">
-          <img data-ref="reload-from-disk-icon" src="icons/refresh-cw.svg" alt="">
-        </button>
-        <button id="sidebar-collapse" data-ref="sidebar-collapse" class="pencode-icon-button" type="button" title="收起侧栏" aria-label="收起侧栏" aria-controls="sidebar" aria-expanded="true"><img data-ref="sidebar-collapse-icon" src="icons/chevron-right.svg" class="pencode-sidebar-collapse-icon" alt=""></button>
-      </div>
-      <nav data-ref="project-tree" class="pencode-explorer" aria-label="项目目录"></nav>
-    </aside>
-    <div id="sidebar-resize" data-ref="sidebar-resize" class="pencode-sidebar-resize" role="separator" aria-orientation="vertical" aria-label="拖动调整侧栏宽度"></div>
+    <div class="pencode-sidebar-group">
+      <aside id="sidebar" data-ref="sidebar" class="pencode-sidebar">
+        <div id="sidebar-actions" class="pencode-sidebar-actions" tabindex="0" role="group" aria-label="项目操作">
+          <button id="sidebar-code-graph" data-ref="sidebar-code-graph" class="pencode-icon-button" type="button" title="代码图谱" aria-label="代码图谱" aria-controls="source-content"><img data-ref="sidebar-code-graph-icon" src="icons/code-graph.svg" alt=""></button>
+          <button data-ref="collapse-directories" class="pencode-icon-button" type="button" title="折叠所有目录"
+            aria-label="折叠所有目录">
+            <img data-ref="collapse-directories-icon" src="icons/list-collapse.svg" alt="">
+          </button>
+          <button data-ref="reveal-active-file" class="pencode-icon-button" type="button" title="定位当前文件"
+            aria-label="定位当前文件">
+            <img data-ref="reveal-active-file-icon" src="icons/locate-fixed.svg" alt="">
+          </button>
+          <button data-ref="reload-from-disk" class="pencode-icon-button" type="button" title="从磁盘重新加载"
+            aria-label="从磁盘重新加载">
+            <img data-ref="reload-from-disk-icon" src="icons/refresh-cw.svg" alt="">
+          </button>
+          <button id="sidebar-collapse" data-ref="sidebar-collapse" class="pencode-icon-button" type="button" title="收起侧栏" aria-label="收起侧栏" aria-controls="sidebar" aria-expanded="true"><img id="sidebar-collapse-icon" data-ref="sidebar-collapse-icon" src="icons/chevron-right.svg" class="pencode-sidebar-collapse-icon" alt=""></button>
+        </div>
+        <nav data-ref="project-tree" class="pencode-explorer" aria-label="项目目录"></nav>
+      </aside>
+      <div id="sidebar-resize" data-ref="sidebar-resize" class="pencode-sidebar-resize" role="separator" aria-orientation="vertical" aria-label="拖动调整侧栏宽度"></div>
+      <div class="pencode-sidebar-capture" aria-hidden="true"></div>
+    </div>
 
-    <div id="sidebar-collapsed" data-ref="sidebar-collapsed" class="pencode-sidebar-collapsed" hidden><button id="sidebar-expand" data-ref="sidebar-expand" class="pencode-icon-button" type="button" title="展开侧栏" aria-label="展开侧栏" aria-controls="sidebar" aria-expanded="false"><img data-ref="sidebar-expand-icon" src="icons/chevron-right.svg" alt=""></button></div>
+    <div id="sidebar-collapsed" data-ref="sidebar-collapsed" class="pencode-sidebar-collapsed" hidden>
+      <button id="sidebar-expand" data-ref="sidebar-expand" class="pencode-icon-button" type="button" title="展开侧栏" aria-label="展开侧栏" aria-controls="sidebar" aria-expanded="false"><img id="sidebar-expand-icon" data-ref="sidebar-expand-icon" src="icons/folders.svg" alt=""></button>
+      <button id="code-graph" data-ref="code-graph" class="pencode-icon-button" type="button" title="代码图谱" aria-label="代码图谱" aria-controls="source-content"><img data-ref="code-graph-icon" src="icons/code-graph.svg" alt=""></button>
+    </div>
     <main class="pencode-editor-shell">
       <div id="editor-panel" class="pencode-editor-panel">
         <div id="tabs" data-ref="tabs" class="pencode-tabs" role="tablist" aria-label="打开的文件"></div>
@@ -598,6 +605,7 @@
     <div class="pencode-context-separator" role="separator"></div>
     <button id="tab-context-copy-path" data-ref="tab-context-copy-path" type="button" role="menuitem" tabindex="-1">复制路径</button>
     <button id="tab-context-copy-relative" data-ref="tab-context-copy-relative" type="button" role="menuitem" tabindex="-1">复制相对路径</button>
+    <button id="tab-context-code-graph" data-ref="tab-context-code-graph" type="button" role="menuitem" tabindex="-1">查看代码图谱</button>
   </div>
   <div id="terminal-context" data-ref="terminal-context" class="pencode-editor-context pencode-terminal-context" role="menu" aria-label="终端操作" hidden>
     <button id="terminal-copy" data-ref="terminal-copy" type="button" role="menuitem" tabindex="-1"><span>复制</span><span data-ref="terminal-copy-shortcut" class="pencode-context-hint">Ctrl+Shift+C</span></button>
@@ -612,6 +620,7 @@
     <button id="file-context-find" data-ref="file-context-find" type="button" role="menuitem" tabindex="-1"><span>Find in Folder...</span><span id="file-context-find-shortcut" data-ref="file-context-find-shortcut" class="pencode-context-hint">Ctrl+Shift+F</span></button>
     <button id="file-context-history" data-ref="file-context-history" type="button" role="menuitem" tabindex="-1"><span id="file-context-history-label" data-ref="file-context-history-label">查看本地历史</span><span id="file-context-history-shortcut" data-ref="file-context-history-shortcut" class="pencode-context-hint"></span></button>
     <button id="file-context-git-history" data-ref="file-context-git-history" type="button" role="menuitem" tabindex="-1"><span>Git History</span><span id="file-context-git-history-shortcut" data-ref="file-context-git-history-shortcut" class="pencode-context-hint"></span></button>
+    <button id="file-context-code-graph" data-ref="file-context-code-graph" type="button" role="menuitem" tabindex="-1"><span>查看代码图谱</span><span id="file-context-code-graph-shortcut" data-ref="file-context-code-graph-shortcut" class="pencode-context-hint"></span></button>
     <button id="file-context-reveal" data-ref="file-context-reveal" type="button" role="menuitem" tabindex="-1"><span id="file-context-reveal-label" data-ref="file-context-reveal-label">在文件管理器中显示</span><span id="file-context-reveal-shortcut" data-ref="file-context-reveal-shortcut" class="pencode-context-hint">Shift+Alt+R</span></button>
     <div class="pencode-context-separator" role="separator"></div>
     <button id="file-context-cut" data-ref="file-context-cut" type="button" role="menuitem" tabindex="-1"><span>剪切</span><span id="file-context-cut-shortcut" data-ref="file-context-cut-shortcut" class="pencode-context-hint">Ctrl+X</span></button>

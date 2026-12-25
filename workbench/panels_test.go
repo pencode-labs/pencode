@@ -367,6 +367,37 @@ func TestPencodeProblemNavigationPreservesScroll(t *testing.T) {
 	}
 }
 
+func TestPencodeOutputScrollbars(t *testing.T) {
+	app, model, _, state := languageInteractionFixture(t)
+	const source = "Extension: codex"
+	model.logOutput(source, strings.Repeat("long log line ", 50)+strings.Repeat("\nline", 50))
+	model.bottom.source = model.outputStore().Channel(source)
+	editorContextClick(t, app, model, state, "status-output")
+	languageInteractionStep(t, app)
+
+	pane := editorContextBounds(t, model, "output-pane")
+	content := editorContextBounds(t, model, "output-content")
+	for _, ref := range []string{"output-pane", "output-content"} {
+		node, _ := model.fontResources.HTMLNode(model.surface, ref)
+		if _, ok := node.ScrollContainer(); ok {
+			t.Errorf("%s adds a second scroll container over the native textarea", ref)
+		}
+	}
+	if !engineui.TextareaScrollBarAt(app.World, pane.X+pane.Width/2, pane.Y+pane.Height-2) {
+		t.Error("missing horizontal textarea scrollbar at the bottom of the output pane")
+	}
+	if !engineui.TextareaScrollBarAt(app.World, content.X+content.Width-2, content.Y+content.Height/2) {
+		t.Error("missing vertical textarea scrollbar")
+	}
+	state.MoveMouse(float64(content.X+content.Width/2), float64(content.Y+content.Height/2))
+	state.ScrollMouse(-1, -1)
+	languageInteractionStep(t, app)
+	control, _ := model.fontResources.HTMLControl(model.surface, "output-content")
+	if area := model.fontResources.Ref[engineui.Textarea](control); area == nil || area.ScrollX <= 0 || area.ScrollY <= 0 {
+		t.Error("wheel input did not scroll the output textarea on both axes")
+	}
+}
+
 func TestPencodeBottomPanelsDiagnosticsAndOutput(t *testing.T) {
 	// Retained HTML and native control events only; no window or screenshot.
 	app, model, provider, state := languageInteractionFixture(t)
@@ -512,6 +543,12 @@ func TestPencodeBottomPanelsDiagnosticsAndOutput(t *testing.T) {
 	event("output-clear", "")
 	if got := readOutput(); got != "" {
 		t.Fatalf("clear output %q", got)
+	}
+	selectSource("extensions")
+	_, _ = model.session.Output.Channel("extensions").Write([]byte("[sample] panic: stopped\n"))
+	languageInteractionStep(t, app)
+	if got := readOutput(); !strings.Contains(got, "[sample] panic: stopped") {
+		t.Fatalf("missing window-wide extension stderr %q", got)
 	}
 	selectSource("pencode")
 	if got := readOutput(); !strings.Contains(got, "host output") {

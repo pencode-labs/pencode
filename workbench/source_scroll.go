@@ -39,17 +39,21 @@ func (tab *sourceTab) applyDiffView(view sourceDiffView) {
 	tab.DiffContent = tab.sourceText(1)
 }
 
+func sourceNextColumn(column int, ch rune) int {
+	switch {
+	case ch == '\t':
+		return column + 4 - column%4
+	case ch >= 0x1100:
+		return column + 2
+	default:
+		return column + 1
+	}
+}
+
 func sourceCodeColumns(text string) int {
 	columns := 0
 	for _, ch := range text {
-		switch {
-		case ch == '\t':
-			columns += 4 - columns%4
-		case ch >= 0x1100:
-			columns += 2
-		default:
-			columns++
-		}
+		columns = sourceNextColumn(columns, ch)
 	}
 	return columns
 }

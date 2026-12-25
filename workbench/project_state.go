@@ -165,7 +165,10 @@ func (m *workspaceModel) applyProjectState(p *pencodeProject, state *pencodeProj
 	p.sourceControl.HistoryWidthStyle = state.SourceHistoryWidth
 	p.sourceControl.RepositoriesCollapsed = state.SourceRepositoriesCollapsed
 	p.sidebarCollapsed = !p.Loose && state.SidebarHidden
-	m.sidebarWidthStyle = state.SidebarWidth
+	m.sidebarWidthStyle = ""
+	if width := paneWidth(state.SidebarWidth); width > 0 {
+		m.sidebarWidthStyle = paneSizeStyle(state.SidebarWidth, "width:", int(width), "px;")
+	}
 	m.bottom.heightStyle, m.sourceChangesWidthStyle = state.PanelHeight, state.SourceChangesWidth
 	m.bottom.active, m.bottom.source = pencodePanelClosed, nil
 	if state.Panel <= pencodePanelDebug && state.Panel != pencodePanelExtension {

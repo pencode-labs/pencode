@@ -124,3 +124,19 @@ func (c *Client) CheckGitIgnore(ctx context.Context, root string, paths []string
 	}
 	return dst, d.Done()
 }
+
+func (c *Client) OpenGitSnapshot(ctx context.Context, root, revision string) (string, error) {
+	e := service(protocol.GitSnapshotOpen, root)
+	e.String(revision)
+	d, err := c.execute(ctx, &e)
+	if err != nil {
+		return "", err
+	}
+	return d.String(), d.Done()
+}
+
+func (c *Client) CloseGitSnapshot(ctx context.Context, directory string) error {
+	e := service(protocol.GitSnapshotClose, directory)
+	_, err := c.execute(ctx, &e)
+	return err
+}

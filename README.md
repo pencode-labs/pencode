@@ -83,7 +83,7 @@ cd pencode
 go mod tidy
 ```
 
-Use Onix v0.23.0 to match the release builds. Pencode uses `project.CompiledProject`, `piecetree.Snapshot` for `scene.Text2D.Value`, and `"exitPolicy": "retain"` to preserve the launcher and workspace state when switching between them. Build Pencode from the repository root.
+Use Onix v0.25.1 to match the release builds. Pencode uses `project.CompiledProject`, `piecetree.Snapshot` for `scene.Text2D.Value`, and `"exitPolicy": "retain"` to preserve the launcher and workspace state when switching between them. Build Pencode from the repository root.
 
 ```sh
 go build ./...
@@ -186,7 +186,9 @@ For remote workspaces, settings and extensions belong to the workspace host; sys
 
 ## Extensions
 
-Extensions are native executables or JavaScript bundles compiled from TypeScript, communicating with the server through **peb v20**, a binary protocol over stdin/stdout. Within each project, one process per extension serves its workbench actions and document views. Closing a view releases its session. Closing the project, closing the connection, or revoking the extension releases the process. Logs go to stderr. They run with the server user's permissions, including on remote workspace hosts.
+Extensions are native executables or JavaScript bundles compiled from TypeScript, communicating with the server through **peb v20**, a binary protocol over stdin/stdout. Within each project, one process per extension serves its workbench actions and document views. Closing a view releases its session. Closing the project, closing the connection, or revoking the extension releases the process. Extensions run with the server user's permissions, including on remote workspace hosts.
+
+**Output → extensions** collects stderr from extension registration and runtime processes across the window. Each line starts with `[extension ID]`. The latest 64 KiB remain available in memory after an extension exits. Copy any crash diagnostics before closing the window.
 
 Download prebuilt extension packages from their releases and extract them directly into the workspace server's `~/.pencode/extensions/` directory. See [extension releases](extensions/README.md) for the fixed package format, platform support and download links.
 

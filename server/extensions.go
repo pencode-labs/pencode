@@ -40,6 +40,7 @@ type extensionService struct {
 	owner         *services
 	entries       map[uint64]*extensionEntry
 	directory     string
+	stderr        extensionStderr
 	next          uint64
 	resourceBytes int
 	mu            sync.Mutex
@@ -122,7 +123,7 @@ func (s *extensionService) encode(id uint64, entry *extensionEntry, e *protocol.
 }
 
 func (s *extensionService) register(ctx context.Context, directory, id string, enable bool) (*extensionEntry, error) {
-	r, err := extensionhost.Register(ctx, directory, id, enable)
+	r, err := extensionhost.Register(ctx, directory, id, enable, s.stderr.writer(id))
 	if err != nil {
 		return nil, err
 	}
@@ -144,6 +145,19 @@ func (s *extensionService) dispatch(ctx context.Context, op protocol.Operation, 
 	defer s.mu.Unlock()
 	if s.closed || ctx.Err() != nil {
 		return context.Canceled
+	}
+	if op == protocol.ExtensionStderr {
+		if root != "" || d.Done() != nil {
+			return protocol.ErrProtocol
+		}
+		s.owner.mu.Lock()
+		defer s.owner.mu.Unlock()
+		if len(s.owner.streams) >= 2*peb.MaxSessions+16 {
+			return &protocol.Error{Code: protocol.Busy, Message: "stream budget exceeded"}
+		}
+		reader := &extensionLogReader{logs: &s.stderr.extensionLogs}
+		s.owner.attachProcess(readOnlyStream{reader}, nil, "", 0, e)
+		return nil
 	}
 	if s.directory == "" {
 		var err error
@@ -300,7 +314,7 @@ func (s *extensionService) dispatch(ctx context.Context, op protocol.Operation, 
 			defer stop()
 			defer cancel()
 			var err error
-			r, err = upload.Prepare(prepareCtx)
+			r, err = upload.Prepare(prepareCtx, s.stderr.writer)
 			return err
 		})
 		if err != nil {
@@ -502,7 +516,7 @@ func (s *extensionService) openProcess(ctx context.Context, id uint64, entry *ex
 				logs.Close()
 				return err
 			}
-			runtime = newExtensionRuntime(p, logs)
+			runtime = newExtensionRuntime(p, logs, s.stderr.writer(entry.registration.Info.ID))
 			if entry.runtimes == nil {
 				entry.runtimes = make(map[string]*extensionRuntime)
 			}

@@ -1,4 +1,6 @@
-# Pencode CS v32
+# Pencode CS v33
+
+v33 增加 GitSnapshotOpen 和 GitSnapshotClose，供历史代码图谱在工作区主机上分析指定提交。客户端和服务端需同时更新。
 
 v32 为 TextSearch 增加文件后缀过滤。客户端和服务端需同时更新。
 
@@ -98,6 +100,8 @@ IndexOpen 的 full=1 或 previous=0 强制完整扫描；full=0 且 previous 非
 | SettingsSave | data:bytes（JSON object） | 空 |
 | DiskStorage | clean:u32（分类位掩码，0 表示仅统计） | host:string, problem:string, removedBytes:u64, removedFiles:u64, {bytes:u64, files:u64}[8] |
 | GitCommand | args:string[] | output:bytes |
+| GitSnapshotOpen | revision:string（完整提交哈希） | root:string（临时分析目录） |
+| GitSnapshotClose | 以临时分析目录为请求根目录 | 无 |
 | GitBlame | path:string, content:bytes | output:bytes |
 | GitRepositories | index:u64（0 表示实时扫描） | count:u32, {root:string}[]（项目及其子目录内的仓库） |
 | GitRebasing | 空 | rebasing:u32（0 或 1） |

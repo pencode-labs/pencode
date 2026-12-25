@@ -422,9 +422,6 @@ func handleProblemEvent(c *module.ContentEventContext[pencodeProblemProps, struc
 func (model *workspaceModel) renderBottomPanel(view *htmlui.View, definition *htmlui.Definition[pencodeProblemGroupProps, pencodeProblemGroupState]) {
 	model.captureOutputStatus()
 	model.renderTerminal(view)
-	if model.bottom.heightStyle != "" {
-		view.Attr("bottom-panel", "style", model.bottom.heightStyle)
-	}
 	model.syncProblems()
 	p := &model.bottom
 	view.Text("status-problem-count", p.count)

@@ -48,17 +48,11 @@ func (tree *sourceTreeCache) update(kind string, files []sourceFile, collapsed m
 	return tree.rows
 }
 
-// Index each group only when its files or folding change. All repositories
-// share one scroll viewport, including the headings of empty repositories.
-func sourceTreeHeight(trees *[3]sourceTreeCache, groups *[3][]sourceFile, collapsed map[string]bool, revision uint64) int {
-	total := 0
-	for i, group := range sourceChangeGroups {
-		rows := trees[i].update(group.Kind, groups[i], collapsed, revision)
-		if len(groups[i]) != 0 {
-			total += sourceChangeGroupHeight + len(rows)*sourceChangeRowHeight
-		}
+func (tree *sourceTreeCache) height() int {
+	if tree.count == 0 {
+		return 0
 	}
-	return total
+	return sourceChangeGroupHeight + len(tree.rows)*sourceChangeRowHeight
 }
 
 func (s *pencodeSourceControl) changeRanges() (windows [3]sourceRowRange) {
@@ -66,18 +60,38 @@ func (s *pencodeSourceControl) changeRanges() (windows [3]sourceRowRange) {
 	if height <= 0 {
 		height = 400
 	}
+	// All selected repositories share one viewport. Measure the visible rows
+	// above Changes before and after staging, including folded group headings.
 	total := 0
+	measure := func(trees *[3]sourceTreeCache, groups *[3][]sourceFile, collapsed map[string]bool, revision uint64, restore bool) {
+		anchor := restore && len(groups[2]) > 0 && len(groups[2]) < trees[2].count
+		oldTop := 0
+		if anchor {
+			oldTop = total + trees[0].height() + trees[1].height()
+			anchor = float32(oldTop) < s.changesPosition+height && float32(oldTop+trees[2].height()) > s.changesPosition
+		}
+		for i, group := range sourceChangeGroups {
+			if anchor && i == 2 {
+				s.changesPosition = max(0, s.changesPosition+float32(total-oldTop))
+			}
+			trees[i].update(group.Kind, groups[i], collapsed, revision)
+			total += trees[i].height()
+		}
+	}
 	if len(s.changeSections) == 0 {
-		total = sourceTreeHeight(&s.changeTrees, &s.Snapshot.Groups, s.Collapsed, s.TreeRevision)
+		measure(&s.changeTrees, &s.Snapshot.Groups, s.Collapsed, s.TreeRevision, s.restoreChanges)
 	} else {
 		for _, section := range s.changeSections {
 			total += sourceChangeGroupHeight
 			if !section.folded {
-				total += sourceTreeHeight(&section.trees, &section.groups, section.collapsed, section.revision)
+				measure(&section.trees, &section.groups, section.collapsed, section.revision, s.restoreChanges && section.root == s.Snapshot.Repository.Root)
 			}
 		}
 	}
 	position := min(s.changesPosition, max(0, float32(total)-height))
+	if s.restoreChanges {
+		s.changesPosition = position
+	}
 	// Keep a whole scroll band mounted; sub-row wheel and momentum updates
 	// reuse native transforms without reconciling the panel again.
 	position = float32(int(position) / (sourceChangeRowHeight * sourceChangeOverscan) * (sourceChangeRowHeight * sourceChangeOverscan))

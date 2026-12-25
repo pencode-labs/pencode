@@ -57,6 +57,35 @@ func TestSourceChangesWindowCache(t *testing.T) {
 	}
 }
 
+func TestSourceChangesFirstStageScroll(t *testing.T) {
+	const bottom = sourceChangeGroupHeight + 42*sourceChangeRowHeight - 200
+	for _, test := range []struct {
+		name          string
+		start, offset float32
+		folded        bool
+	}{
+		{"new group and folder", 120, sourceChangeGroupHeight + 2*sourceChangeRowHeight, false},
+		{"folded group", 120, sourceChangeGroupHeight, true},
+		{"clamped at bottom", bottom, sourceChangeGroupHeight + sourceChangeRowHeight, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			s := &pencodeSourceControl{Snapshot: sourceChangesFixture(40), changesHeight: 200, changesPosition: test.start}
+			s.Collapsed = map[string]bool{"group:staged": test.folded}
+			groups := &s.Snapshot.Groups
+			groups[1] = nil
+			s.changeRanges()
+			groups[1], groups[2] = groups[2][:1], groups[2][1:]
+			s.restoreChanges = true
+			for range 2 {
+				s.changeRanges()
+				if got, want := s.changesPosition, test.start+test.offset; got != want {
+					t.Fatalf("scroll position = %g, want %g", got, want)
+				}
+			}
+		})
+	}
+}
+
 func TestSourceControlHistoryTree(t *testing.T) {
 	m := &workspaceModel{}
 	s := m.sourceState()

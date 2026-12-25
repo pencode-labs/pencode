@@ -62,7 +62,7 @@ func TestPencodeCodexPermissionTextLayout(t *testing.T) {
 		})
 	}
 	styles := pencodeComputedTheme(t, *model.workbenchTheme, `<div class="pencode-root"><span data-ref="label">IDE</span><div class="pencode-extension-content"><span data-ref="text">Extension</span><kbd data-ref="key">Enter</kbd><span data-ref="custom" style="text-box-trim:trim-both">Custom</span></div></div>`)
-	for ref, want := range map[string]string{"label": "trim-both", "text": "none", "key": "none", "custom": "trim-both"} {
+	for ref, want := range map[string]string{"label": "none", "text": "none", "key": "none", "custom": "trim-both"} {
 		if styles[ref] == nil || styles[ref].TextBoxTrim.Keyword != want {
 			t.Fatalf("%s text-box-trim should be %s", ref, want)
 		}

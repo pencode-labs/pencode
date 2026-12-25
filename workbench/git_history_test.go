@@ -47,6 +47,13 @@ func TestGitHistoryTreeMenuAndModeSwitch(t *testing.T) {
 		t.Fatalf("file Git history: %+v", h)
 	}
 	sourceWait(t, app, m)
+	fileContextRightClick(t, app, m, state, h.git.commits[0].id)
+	editorContextClick(t, app, m, state, "sc-op:code-graph")
+	graph := s.activeTab()
+	if graph == nil || graph.graph == nil || graph.Root != h.git.query.root || gitHistoryOpenPrefix+graph.Revision != h.git.commits[0].id || h.menu {
+		t.Fatal("Git history graph did not target the nested repository")
+	}
+	editorContextClick(t, app, m, state, "sc-close-tab:"+graph.Key)
 	editorContextClick(t, app, m, state, h.git.commits[0].id)
 	sourceWait(t, app, m)
 	tab := s.activeTab()

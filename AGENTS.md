@@ -1,5 +1,6 @@
 - Avoid compatibility code. Prefer generics and keep implementations concise.
 - Aim for zero allocations when adding features, especially on warm paths.
+- Set a memory limit when running tests to prevent memory exhaustion from making the host unresponsive.
 - Apply a consistent theme style.
 - All struct type fields must be aligned.(use the `fieldalignment` tool to check).
 - Combine traversals when possible instead of repeating O(n) passes.

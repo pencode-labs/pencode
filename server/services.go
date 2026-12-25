@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -20,6 +21,7 @@ type services struct {
 	roots                  map[string]bool
 	projects               map[uint64]string
 	derived                map[string]string
+	snapshots              map[string]string
 	streams                map[uint64]*serviceStream
 	indexes                map[uint64]*serviceIndex
 	syntax                 map[uint64]*syntaxSession
@@ -35,6 +37,7 @@ type services struct {
 func newServices(ctx context.Context, options Options) *services {
 	s := &services{ctx: ctx, roots: make(map[string]bool), projects: make(map[uint64]string), derived: make(map[string]string), streams: make(map[uint64]*serviceStream), indexes: make(map[uint64]*serviceIndex), syntax: make(map[uint64]*syntaxSession)}
 	s.extensions = &extensionService{owner: s, directory: options.ExtensionDirectory, entries: make(map[uint64]*extensionEntry)}
+	s.extensions.stderr.ready.L = &s.extensions.stderr.mu
 	s.watches = make(map[string]*workspaceWatch)
 	s.configurationDirectory = options.ConfigurationDirectory
 	if directory, err := s.toolConfigurationDirectory(); err == nil {
@@ -54,8 +57,13 @@ func (s *services) close() {
 	for _, p := range s.indexes {
 		p.cancel()
 	}
+	snapshots := s.snapshots
+	s.snapshots = nil
 	s.mu.Unlock()
 	s.background.Wait()
+	for directory := range snapshots {
+		_ = os.RemoveAll(directory)
+	}
 	s.syntaxMu.Lock()
 	for _, p := range s.syntax {
 		p.document.Close()
@@ -167,7 +175,7 @@ func (s *services) dispatch(ctx context.Context, payload []byte, reply *serviceR
 			return err
 		}
 		return browseDirectory(ctx, directory, reply.encoder())
-	case protocol.GitCommand, protocol.GitRepositories, protocol.GitCheckIgnore, protocol.GitRebasing, protocol.FileRead, protocol.FileSave, protocol.FileHistoryList, protocol.FileHistoryRestore, protocol.FileHistoryRead, protocol.ProcessOpen, protocol.TerminalOpen, protocol.IndexOpen, protocol.TextSearch, protocol.WorkspaceWatch:
+	case protocol.GitCommand, protocol.GitSnapshotOpen, protocol.GitSnapshotClose, protocol.GitRepositories, protocol.GitCheckIgnore, protocol.GitRebasing, protocol.FileRead, protocol.FileSave, protocol.FileHistoryList, protocol.FileHistoryRestore, protocol.FileHistoryRead, protocol.ProcessOpen, protocol.TerminalOpen, protocol.IndexOpen, protocol.TextSearch, protocol.WorkspaceWatch:
 		if root == "" {
 			return protocol.ErrProtocol
 		}
@@ -185,6 +193,25 @@ func (s *services) dispatch(ctx context.Context, payload []byte, reply *serviceR
 		return s.openDebugTerminal(ctx, root, &d, reply.encoder())
 	case protocol.TextSearch:
 		return s.searchText(ctx, root, &d, reply.encoder())
+	case protocol.GitSnapshotOpen:
+		revision := d.String()
+		if d.Done() != nil {
+			return protocol.ErrProtocol
+		}
+		return s.openGitSnapshot(ctx, root, revision, reply.encoder())
+	case protocol.GitSnapshotClose:
+		if d.Done() != nil {
+			return protocol.ErrProtocol
+		}
+		s.mu.Lock()
+		if _, ok := s.snapshots[root]; !ok {
+			s.mu.Unlock()
+			return protocol.ErrProtocol
+		}
+		delete(s.snapshots, root)
+		delete(s.roots, root)
+		s.mu.Unlock()
+		return os.RemoveAll(root)
 	case protocol.GitCommand:
 		return s.git(ctx, root, &d, reply.encoder())
 	case protocol.GitBlame:
@@ -210,7 +237,7 @@ func (s *services) dispatch(ctx context.Context, payload []byte, reply *serviceR
 		return s.index(ctx, op, root, &d, reply.encoder())
 	case protocol.SyntaxAnalyze, protocol.SyntaxRelease:
 		return s.analyze(ctx, op, &d, reply.encoder())
-	case protocol.ExtensionList, protocol.ExtensionLoad, protocol.ExtensionResource, protocol.ExtensionResources, protocol.ExtensionProcess, protocol.ExtensionLanguageProcess, protocol.ExtensionBegin, protocol.ExtensionWrite, protocol.ExtensionPrepare, protocol.ExtensionCommit, protocol.ExtensionAbort, protocol.ExtensionEnable, protocol.ExtensionRemove:
+	case protocol.ExtensionStderr, protocol.ExtensionList, protocol.ExtensionLoad, protocol.ExtensionResource, protocol.ExtensionResources, protocol.ExtensionProcess, protocol.ExtensionLanguageProcess, protocol.ExtensionBegin, protocol.ExtensionWrite, protocol.ExtensionPrepare, protocol.ExtensionCommit, protocol.ExtensionAbort, protocol.ExtensionEnable, protocol.ExtensionRemove:
 		return s.extensions.dispatch(ctx, op, root, &d, reply.encoder())
 	default:
 		return protocol.ErrProtocol
@@ -254,6 +281,14 @@ func (s *services) closeWorkspace(id uint64) {
 	}
 	for _, opened := range s.projects {
 		s.roots[opened] = true
+	}
+	for directory, owner := range s.snapshots {
+		if !s.roots[owner] {
+			delete(s.snapshots, directory)
+			delete(s.roots, directory)
+			s.background.Add(1)
+			go func() { defer s.background.Done(); _ = os.RemoveAll(directory) }()
+		}
 	}
 	for key, p := range s.indexes {
 		if p.root == root {

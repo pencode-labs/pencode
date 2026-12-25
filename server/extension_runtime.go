@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"io"
 	"sync"
 
@@ -28,11 +29,15 @@ type extensionRuntime struct {
 	retiring    int
 }
 
-func newExtensionRuntime(peer io.ReadWriteCloser, logs io.ReadCloser) *extensionRuntime {
+func newExtensionRuntime(peer io.ReadWriteCloser, logs io.ReadCloser, stderr io.Writer) *extensionRuntime {
 	r := &extensionRuntime{peer: peer, writer: peb.Writer{Target: peer}, sessions: make(map[uint32]*extensionPipe),
 		done: make(chan struct{}), reaped: make(chan struct{}), readerDone: make(chan struct{}), logsDone: make(chan struct{}), controlDone: make(chan struct{}), closing: make(chan *extensionPipe, peb.MaxSessions)}
 	r.logs.ready.L = &r.logs.mu
-	go func() { defer close(r.logsDone); defer logs.Close(); r.logs.collect(logs) }()
+	go func() {
+		defer close(r.logsDone)
+		defer logs.Close()
+		r.logs.collect(io.TeeReader(logs, stderr))
+	}()
 	go func() {
 		defer close(r.readerDone)
 		reader := peb.Reader{Source: peer}
@@ -305,6 +310,53 @@ func (b *extensionBuffer) finish(err error) {
 
 const extensionLogLimit = 64 << 10
 
+// One feed per connection, before the runtime replays stderr to individual views.
+type extensionStderr struct {
+	partial *extensionLogWriter
+	extensionLogs
+}
+
+type extensionLogWriter struct {
+	sink   *extensionStderr
+	prefix string
+}
+
+func (s *extensionStderr) writer(id string) io.Writer {
+	return &extensionLogWriter{sink: s, prefix: "[" + id + "] "}
+}
+
+// Preserve partial lines across pipe reads. If another process writes first,
+// separate its output so a stack trace always has an identifiable source.
+func (w *extensionLogWriter) Write(p []byte) (int, error) {
+	n := len(p)
+	if n == 0 {
+		return 0, nil
+	}
+	s := w.sink
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.partial != nil && s.partial != w {
+		s.appendLocked([]byte("\n"))
+		s.partial = nil
+	}
+	for len(p) != 0 {
+		if s.partial == nil {
+			s.appendLocked([]byte(w.prefix))
+		}
+		end := bytes.IndexByte(p, '\n') + 1
+		if end == 0 {
+			s.appendLocked(p)
+			s.partial = w
+			break
+		}
+		s.appendLocked(p[:end])
+		p = p[end:]
+		s.partial = nil
+	}
+	s.ready.Broadcast()
+	return n, nil
+}
+
 // Diagnostics are retained once per process. Independent readers replay the
 // bounded tail and then follow it without blocking stderr or other views.
 type extensionLogs struct {
@@ -338,6 +390,12 @@ func (l *extensionLogs) Write(data []byte) (int, error) {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.appendLocked(data)
+	l.ready.Broadcast()
+	return len(data), nil
+}
+
+func (l *extensionLogs) appendLocked(data []byte) {
 	size := len(data)
 	// Until the history fills for the first time its contents start at zero.
 	want := int(min(l.written+uint64(size), uint64(extensionLogLimit)))
@@ -356,8 +414,6 @@ func (l *extensionLogs) Write(data []byte) (int, error) {
 	n := copy(l.data[start:], data)
 	copy(l.data[:], data[n:])
 	l.written += uint64(len(data))
-	l.ready.Broadcast()
-	return size, nil
 }
 func (l *extensionLogs) finish() { l.mu.Lock(); l.closed = true; l.ready.Broadcast(); l.mu.Unlock() }
 

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"html"
 	"os"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -28,7 +30,7 @@ func TestOfficeVirtualGridScrollSearchAndCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	payload := `{"rows":10000,"columns":200,"rowHeight":21,"columnWidth":64,"rowSizes":[[5000,42],[10000,41]],"columnSizes":[[150,180]],"styles":["","text-align:center;vertical-align:middle;","white-space:pre-wrap;overflow-wrap:break-word;","vertical-align:bottom;"],"cells":[[1,1,"repeat",0],[1,3,"alpha  beta",0],[2,2,"copy-end",0],[3,1,"wrapped words across lines",2],[5000,150,"中文🙂 far-target",1],[10000,200,"repeat\nmiddle\nend",3]]}`
+	payload := `{"rows":10000,"columns":200,"rowHeight":21,"columnWidth":64,"rowSizes":[[5000,42],[10000,41]],"columnSizes":[[150,180]],"styles":["","text-align:center;vertical-align:middle;","white-space:pre-wrap;overflow-wrap:break-word;","vertical-align:bottom;"],"cells":[[1,1,"repeat",0],[1,3,"alpha  beta",0],[2,2,"copy-end",0],[3,1,"wrapped words across lines",2],[110,12,"pin-test",0],[5000,150,"中文🙂 far-target",1],[10000,200,"repeat\nmiddle\nend",3]]}`
 	view := &peb.EditorView{HTML: `<section class="office-viewer"><header class="office-toolbar">Sheet</header><article class="office-content workbook" data-ref="office-content" data-pencode-selectable data-pencode-searchable data-pencode-preserve-whitespace><div class="sheet-grid" data-ref="grid" data-pencode-highlight-rows data-pencode-highlight-cells data-pencode-autofit-rows data-pencode-grid="` + html.EscapeString(payload) + `"></div></article></section>`, CSS: string(css)}
 	if err := doc.setView(view); err != nil {
 		t.Fatal(err)
@@ -44,18 +46,19 @@ func TestOfficeVirtualGridScrollSearchAndCopy(t *testing.T) {
 	if g == nil || g.component == 0 || g.area == 0 {
 		t.Fatalf("missing grid: %+v", g)
 	}
-	titlePosition := func() [2]float32 {
+	textPosition := func(label string) [2]float32 {
 		t.Helper()
 		for _, values := range w.Query2[scene.Text2D, scene.UIGlobalTransform]() {
-			if values.A.Ref().Value.String() == "Sheet" {
+			if values.A.Ref().Value.String() == label {
 				matrix := values.B.Ref().Matrix
 				return [2]float32{matrix[12], matrix[13]}
 			}
 		}
-		t.Fatal("worksheet toolbar disappeared")
+		t.Fatalf("missing worksheet text %q", label)
 		return [2]float32{}
 	}
-	title := titlePosition()
+	title := textPosition("Sheet")
+	header := textPosition("10")
 	viewport, ok := w.HTMLNode(m.surface, "custom-editor")
 	if !ok {
 		t.Fatal("missing editor viewport")
@@ -64,11 +67,15 @@ func TestOfficeVirtualGridScrollSearchAndCopy(t *testing.T) {
 	if outerArea == g.area {
 		t.Fatal("worksheet must scroll independently of its toolbar")
 	}
-	for _, position := range [][2]float32{{-640, 0}, {0, -2100}, {-640, -2100}, {0, 0}} {
+	for _, position := range [][2]float32{{-17, 0}, {-640, 0}, {0, -2100}, {-640, -2100}, {0, 0}} {
 		w.Mut[scene.UIScroll](g.area).Position = position
 		step()
-		if got := titlePosition(); got != title {
+		if got := textPosition("Sheet"); got != title {
 			t.Fatalf("scroll %v moved the worksheet toolbar: %v, want %v", position, got, title)
+		}
+		row := 10 + int(-float64(position[1])/g.rows.step)
+		if got := textPosition(fmt.Sprint(row)); got != header {
+			t.Fatalf("scroll %v placed row %d at %v, want %v", position, row, got, header)
 		}
 	}
 	project := m.activeProjectState()
@@ -104,7 +111,7 @@ func TestOfficeVirtualGridScrollSearchAndCopy(t *testing.T) {
 		if scroll.ContentSize[0] < float32(g.columns.offset(g.columns.count)) || scroll.ContentSize[1] < float32(g.rows.offset(g.rows.count)) {
 			t.Fatalf("truncated grid extent: %+v", scroll)
 		}
-		count := (g.endRow - g.firstRow) * (g.endColumn - g.firstColumn)
+		count := len(g.nodes) + len(g.headers) - 1
 		if count <= 0 || count > 2500 {
 			t.Fatalf("window not bounded: %d rows=%d..%d cols=%d..%d", count, g.firstRow, g.endRow, g.firstColumn, g.endColumn)
 		}
@@ -132,7 +139,7 @@ func TestOfficeVirtualGridScrollSearchAndCopy(t *testing.T) {
 	if n := testing.AllocsPerRun(100, func() { m.syncCustomGrid(w) }); n != 0 {
 		t.Fatalf("stable grid allocated %g", n)
 	}
-	clickCell := func(row, column int) {
+	cellPoint := func(row, column int) (float64, float64) {
 		t.Helper()
 		node, ok := w.HTMLNode(m.surface, cellID(row, column))
 		bounds, valid := node.Bounds()
@@ -142,8 +149,16 @@ func TestOfficeVirtualGridScrollSearchAndCopy(t *testing.T) {
 		// Click the padding, away from any cell text.
 		scroll := w.Ref[scene.UIScroll](g.area)
 		zoom := float64(m.settings.Zoom) / 100
-		x := float64(bounds.X+bounds.Width-4+scroll.Position[0]) * zoom
+		x := float64(bounds.X+bounds.Width-4) * zoom
+		if column != 0 {
+			x += float64(scroll.Position[0]) * zoom
+		}
 		y := float64(bounds.Y+bounds.Height/2+scroll.Position[1]) * zoom
+		return x, y
+	}
+	clickCell := func(row, column int) {
+		t.Helper()
+		x, y := cellPoint(row, column)
 		keys.Enqueue(input.Event{Kind: input.EventMouseDown, Button: input.MouseLeft, X: x, Y: y})
 		languageInteractionStep(t, app)
 		keys.Enqueue(input.Event{Kind: input.EventMouseUp, Button: input.MouseLeft, X: x, Y: y})
@@ -151,7 +166,7 @@ func TestOfficeVirtualGridScrollSearchAndCopy(t *testing.T) {
 	}
 	checkRow := func(row, selectedColumn int) {
 		t.Helper()
-		for c := g.firstColumn; c < g.endColumn; c++ {
+		for c := 0; c < g.endColumn; c = max(c+1, g.firstColumn) {
 			node, ok := w.HTMLNode(m.surface, cellID(row, c))
 			value, _ := node.Attribute("aria-selected")
 			selected := selectedColumn == 0 || c == selectedColumn
@@ -160,7 +175,40 @@ func TestOfficeVirtualGridScrollSearchAndCopy(t *testing.T) {
 			}
 		}
 	}
+	primary := input.KeyLeftControl
+	if runtime.GOOS == "darwin" {
+		primary = input.KeyLeftSuper
+	}
+	modifiedRow := func(modifier input.KeyCode, row int) {
+		keys.Enqueue(input.Event{Kind: input.EventKeyDown, Key: modifier})
+		clickCell(row, 0)
+		keys.Enqueue(input.Event{Kind: input.EventKeyUp, Key: modifier})
+		languageInteractionStep(t, app)
+	}
 	clickCell(3, 0)
+	modifiedRow(input.KeyLeftShift, 1)
+	checkRow(1, 0)
+	checkRow(2, 0)
+	checkRow(3, 0)
+	modifiedRow(primary, 2)
+	checkRow(1, 0)
+	checkRow(2, -1)
+	checkRow(3, 0)
+	var copied string
+	keys.SetClipboard(testClipboardWriter(&copied), nil)
+	keys.Enqueue(input.Event{Kind: input.EventKeyDown, Key: primary})
+	keys.Enqueue(input.Event{Kind: input.EventKeyDown, Key: input.KeyC})
+	languageInteractionStep(t, app)
+	keys.Enqueue(input.Event{Kind: input.EventKeyUp, Key: input.KeyC})
+	keys.Enqueue(input.Event{Kind: input.EventKeyUp, Key: primary})
+	languageInteractionStep(t, app)
+	if copied != "repeat\t\talpha  beta\nwrapped words across lines" {
+		t.Fatalf("noncontiguous rows copied %q", copied)
+	}
+	modifiedRow(primary, 2)
+	checkRow(2, 0)
+	clickCell(3, 0)
+	checkRow(1, -1)
 	checkRow(3, 0)
 	clickCell(3, 2)
 	checkRow(3, 2)
@@ -193,15 +241,102 @@ func TestOfficeVirtualGridScrollSearchAndCopy(t *testing.T) {
 	checkRow(10, 0)
 	clickCell(10, 103)
 	checkRow(10, 103)
-	w.Mut[scene.UIScroll](g.area).Position = [2]float32{0, -2100}
+	clickCell(10, 0)
+	checkRow(10, 0)
+	w.Mut[scene.UIScroll](g.area).Position = [2]float32{-640, -2100}
 	originalZoom := m.settings.Zoom
 	m.settings.Zoom = 150
 	markPencodeRootDirtyByModel(w, m)
 	step()
+	modifiedRow(input.KeyLeftShift, 110)
+	checkRow(109, 0)
+	checkRow(110, 0)
+	checkRow(111, -1)
+	if !g.highlight.contains(10) || g.highlight.contains(9) {
+		t.Fatal("scrolling lost the starting row of the selection")
+	}
+	keys.Enqueue(input.Event{Kind: input.EventKeyDown, Key: input.KeyEscape})
+	languageInteractionStep(t, app)
+	keys.Enqueue(input.Event{Kind: input.EventKeyUp, Key: input.KeyEscape})
+	step()
+	checkRow(110, -1)
 	clickCell(110, 0)
 	checkRow(110, 0)
-	clickCell(110, 2)
-	checkRow(110, 2)
+	dragX, dragY := cellPoint(110, 0)
+	togglePin := func() {
+		t.Helper()
+		keys.Enqueue(input.Event{Kind: input.EventMouseDown, Button: input.MouseRight, X: dragX, Y: dragY})
+		keys.Enqueue(input.Event{Kind: input.EventMouseUp, Button: input.MouseRight, X: dragX, Y: dragY})
+		step()
+		if !m.inputContext.open || m.inputContext.pinRow != 110 {
+			t.Fatalf("missing pin action: %+v", m.inputContext)
+		}
+		editorContextClick(t, app, m, keys, "input-context-pin-row")
+		step()
+	}
+	headerPos, cellPos := textPosition("110"), textPosition("pin-test")
+	nextPos := textPosition("111")
+	togglePin()
+	if got := textPosition("111"); got != nextPos {
+		t.Fatalf("pin shifted the following row from %v to %v", nextPos, got)
+	}
+	for _, position := range [][2]float32{{-640, -2100}, {-640, -2110}, {-640, -8400}, {-640, 0}, {-3200, -8400}} {
+		w.Mut[scene.UIScroll](g.area).Position = position
+		step()
+		if got := textPosition("110"); got != headerPos {
+			t.Fatalf("scroll %v moved pinned header to %v, want %v", position, got, headerPos)
+		}
+		if position[0] == -640 {
+			if got := textPosition("pin-test"); got != cellPos {
+				t.Fatalf("scroll %v moved pinned cell to %v, want %v", position, got, cellPos)
+			}
+			doc.find.bind(w, m)
+			if !slices.ContainsFunc(doc.find.text.spans, func(span pencodeExtensionTextSpan) bool {
+				return span.value == "pin-test" && span.offset == strings.Index(g.content, "pin-test")
+			}) {
+				t.Fatalf("search lost pinned text: %+v", doc.find.text.spans)
+			}
+		}
+		checkRow(110, 0)
+	}
+	if !g.reveal(w, strings.Index(g.content, "pin-test")) {
+		t.Fatal("search did not bring the pinned column back into view")
+	}
+	step()
+	if scroll := w.Ref[scene.UIScroll](g.area); scroll.Position[1] != -8400 {
+		t.Fatal("searching the pinned row moved the vertical viewport")
+	}
+	clickCell(411, 0)
+	checkRow(110, -1)
+	keys.Enqueue(input.Event{Kind: input.EventMouseDown, Button: input.MouseLeft, X: dragX, Y: dragY})
+	keys.Enqueue(input.Event{Kind: input.EventMouseUp, Button: input.MouseLeft, X: dragX, Y: dragY})
+	step()
+	checkRow(110, 0)
+	m.actions.ui.selection.copy(keys)
+	if copied != strings.Repeat("\t", 11)+"pin-test" {
+		t.Fatalf("copying a pinned row returned %q", copied)
+	}
+	if n := testing.AllocsPerRun(100, func() { m.syncCustomGrid(w) }); n != 0 {
+		t.Fatalf("stable pinned grid allocated %g", n)
+	}
+	togglePin()
+	if _, ok := w.HTMLNode(m.surface, cellID(110, 0)); ok || g.pinnedRow != 0 {
+		t.Fatal("unpin did not evict the offscreen row")
+	}
+	w.Mut[scene.UIScroll](g.area).Position = [2]float32{-640, -2100}
+	step()
+	keys.Enqueue(input.Event{Kind: input.EventMouseDown, Button: input.MouseLeft, X: dragX, Y: dragY})
+	languageInteractionStep(t, app)
+	dragX, dragY = cellPoint(112, 0)
+	keys.Enqueue(input.Event{Kind: input.EventMouseMove, X: dragX, Y: dragY})
+	step()
+	checkRow(111, 0)
+	checkRow(112, 0)
+	keys.Enqueue(input.Event{Kind: input.EventMouseUp, Button: input.MouseLeft, X: dragX, Y: dragY})
+	step()
+	clickCell(110, 12)
+	checkRow(110, 12)
+	checkRow(111, -1)
 	m.settings.Zoom = originalZoom
 	markPencodeRootDirtyByModel(w, m)
 	w.Mut[scene.UIScroll](g.area).Position = [2]float32{}
@@ -359,7 +494,7 @@ func TestOfficeVirtualGridScrollSearchAndCopy(t *testing.T) {
 	if selection.surface == nil || selection.grid != doc.grid || !selection.all {
 		t.Fatal("style refresh lost virtual selection")
 	}
-	if doc.grid.highlightedRow != 1 || doc.grid.highlightedColumn != 1 {
+	if doc.grid.highlight.anchor != 1 || doc.grid.highlight.column != 1 {
 		t.Fatal("style refresh lost the highlighted cell")
 	}
 	replacement := next
@@ -372,8 +507,41 @@ func TestOfficeVirtualGridScrollSearchAndCopy(t *testing.T) {
 	if selection.surface != nil || selection.grid != nil {
 		t.Fatal("replacing grid retained old selection/data")
 	}
-	if doc.grid.highlightedRow != 0 || doc.grid.highlightedColumn != 0 {
+	if doc.grid.highlight.anchor != 0 || doc.grid.highlight.column != 0 {
 		t.Fatal("replacing grid retained the highlighted cell")
+	}
+}
+
+func TestGridRowRanges(t *testing.T) {
+	var h pencodeGridHighlight
+	check := func(want ...int) {
+		t.Helper()
+		if !slices.Equal(h.rows, want) {
+			t.Fatalf("row boundaries = %v, want %v", h.rows, want)
+		}
+	}
+	h.begin(1, 0, false, false)
+	h.begin(1048576, 0, false, true)
+	check(1, 1048577)
+	h.begin(100, 0, true, false)
+	h.extend(200)
+	check(1, 100, 201, 1048577)
+	h.extend(90)
+	check(1, 90, 101, 1048577)
+	h.begin(95, 0, true, false)
+	check(1, 90, 95, 96, 101, 1048577)
+	h.begin(102, 0, true, true)
+	check(1, 90, 95, 1048577)
+	h.begin(1, 0, false, false)
+	h.begin(1, 0, true, false)
+	check()
+	if n := testing.AllocsPerRun(100, func() {
+		h.begin(1, 0, false, false)
+		h.extend(1048576)
+		h.begin(100, 0, true, false)
+		h.extend(200)
+	}); n != 0 {
+		t.Fatalf("warm range selection allocated %g", n)
 	}
 }
 
@@ -417,5 +585,10 @@ func TestOfficeVirtualGridCopyUsedColumns(t *testing.T) {
 	}
 	if got := grid.copyText(1, len(grid.content)-2, false); got != "eft\n\t🙂 value\t\trig" {
 		t.Fatalf("partial range lost: %q", got)
+	}
+	grid.highlight.begin(4, 0, false, false)
+	grid.highlight.begin(2, 0, false, true)
+	if got := grid.copyRows(); got != "\n\t\tleft\n\t🙂 value\t\tright" {
+		t.Fatalf("selected blank row or empty columns lost: %q", got)
 	}
 }

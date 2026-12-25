@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 )
 
@@ -19,9 +20,6 @@ func renderSourceGraphLanes(b *sourceVNodeView, c sourceCommit) int {
 	x := c.Lane*sourceGraphLaneWidth + 12
 	width := x + 6
 	b.open("span", "graph", "class", "sc-lanes"+sourceGraphColorClasses[c.Color], "aria-hidden", "true")
-	if c.Incoming {
-		b.text("span", "incoming", "", "class", "sc-edge sc-edge-incoming", "style", fmt.Sprintf("left:%dpx", x-1))
-	}
 	for i, join := range c.Joins {
 		x1, x2 := join.From*sourceGraphLaneWidth+12, join.To*sourceGraphLaneWidth+12
 		width = max(width, max(x1, x2)+6)
@@ -31,6 +29,7 @@ func renderSourceGraphLanes(b *sourceVNodeView, c sourceCommit) int {
 		}
 		b.text("span", "join:"+strconv.Itoa(i), "", "class", "sc-edge-arc sc-edge-join-"+direction+sourceGraphColorClasses[join.Color], "style", fmt.Sprintf("left:%dpx;width:%dpx", min(x1, x2)-1, max(x1, x2)-min(x1, x2)+2))
 	}
+	incoming := c.Incoming
 	for j, edge := range c.Edges {
 		if edge.To < 0 {
 			continue
@@ -40,9 +39,13 @@ func renderSourceGraphLanes(b *sourceVNodeView, c sourceCommit) int {
 		key := strconv.Itoa(j)
 		colorClass := sourceGraphColorClasses[edge.Color]
 		if x1 == x2 {
-			class := "sc-edge sc-edge-outgoing"
-			if edge.From != c.Lane {
-				class = "sc-edge sc-edge-through"
+			// A straight parent edge can also draw the incoming half.
+			class := "sc-edge sc-edge-through"
+			if edge.From == c.Lane {
+				if !incoming {
+					class = "sc-edge sc-edge-outgoing"
+				}
+				incoming = false
 			}
 			b.text("span", "edge:"+key, "", "class", class+colorClass, "style", fmt.Sprintf("left:%dpx", x1-1))
 			continue
@@ -66,6 +69,9 @@ func renderSourceGraphLanes(b *sourceVNodeView, c sourceCommit) int {
 		curveWidth := (max(x1, x2)-min(x1, x2))/2 + 2
 		b.text("span", "start:"+key, "", "class", "sc-edge-curve sc-edge-start-"+direction+colorClass, "style", fmt.Sprintf("left:%dpx;width:%dpx", start, curveWidth))
 		b.text("span", "end:"+key, "", "class", "sc-edge-curve sc-edge-end-"+direction+colorClass, "style", fmt.Sprintf("left:%dpx;width:%dpx", end, curveWidth))
+	}
+	if incoming {
+		b.text("span", "incoming", "", "class", "sc-edge sc-edge-incoming", "style", fmt.Sprintf("left:%dpx", x-1))
 	}
 	b.attr("style", fmt.Sprintf("width:%dpx", width))
 	// The filled dot overlaps the path without a background-colored halo.
@@ -111,6 +117,31 @@ func (s *pencodeSourceControl) graphCommitAt(offset int) int {
 		}
 	}
 	return max(0, offset/sourceGraphRowHeight)
+}
+
+// Keep the mounted rows while they cover the viewport, including partially
+// visible commits. For small steps, buffer ahead in the direction of travel.
+// Large jumps skip that buffer because the next step would discard it.
+func (s *pencodeSourceControl) updateGraphWindow(y, height float32) bool {
+	const buffer = 8
+	delta := s.GraphScrollY - y
+	s.GraphScrollY = y
+	count := int(math.Ceil(float64(height)/sourceGraphRowHeight)) + 1
+	first := min(s.graphCommitAt(int(-y)), max(0, len(s.Snapshot.Commits)-count))
+	if first >= s.GraphFirst && first+count <= s.GraphFirst+s.GraphVisible && s.GraphVisible <= count+buffer {
+		return false
+	}
+	if math.Abs(float64(delta)) < buffer*sourceGraphRowHeight {
+		count += buffer
+		if first < s.GraphFirst {
+			first -= buffer - 1
+		} else {
+			first--
+		}
+		first = max(0, min(first, len(s.Snapshot.Commits)-count))
+	}
+	s.GraphFirst, s.GraphVisible = first, count
+	return true
 }
 
 // Preserve the visible commit when a file list above the viewport changes size.

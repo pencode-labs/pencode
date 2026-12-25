@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -89,6 +90,8 @@ type sourceDiffBlock struct {
 	LeftStart, LeftEnd, RightStart, RightEnd int
 }
 type sourceTab struct {
+	graph                     *codeGraph
+	branches                  *sourceBranchComparison
 	merge                     *sourceMergeSelection
 	comparison                *sourceComparison
 	languageFiles             [2]*openFile
@@ -112,6 +115,12 @@ type sourceTab struct {
 	ScrollX, ScrollY float32
 	Preview          bool
 	Binary           bool
+}
+
+func (t *sourceTab) overviewTab() bool { return t.branches != nil || t.graph != nil }
+
+func (t *sourceTab) textDiff() bool {
+	return t != nil && !t.overviewTab() && !t.Binary && t.SubmoduleSummary == "" && t.Kind != "merge"
 }
 
 func (t *sourceTab) editable() bool {
@@ -809,6 +818,39 @@ func sourceLines(value string) []sourceLine {
 	return lines
 }
 
+type sourceHunk struct{ start, count int }
+
+// Git reports one-based ranges, except empty sides which point between lines.
+func sourceHunks(patch string) iter.Seq2[sourceHunk, sourceHunk] {
+	return func(yield func(sourceHunk, sourceHunk) bool) {
+		for line := range strings.SplitSeq(patch, "\n") {
+			if !strings.HasPrefix(line, "@@ -") {
+				continue
+			}
+			leftRange, rest, found := strings.Cut(line[3:], " ")
+			rightRange, _, endRange := strings.Cut(rest, " ")
+			if !found || !endRange {
+				continue
+			}
+			parseRange := func(value string) sourceHunk {
+				a, b, has := strings.Cut(value[1:], ",")
+				start, _ := strconv.Atoi(a)
+				count := 1
+				if has {
+					count, _ = strconv.Atoi(b)
+				}
+				if count > 0 {
+					start--
+				}
+				return sourceHunk{start, count}
+			}
+			if !yield(parseRange(leftRange), parseRange(rightRange)) {
+				return
+			}
+		}
+	}
+}
+
 func alignSourceDiff(left, right, patch string) sourceDiffView {
 	var view sourceDiffView
 	var inline sourceInlineDiffer
@@ -885,29 +927,8 @@ func alignSourceDiffInto(view *sourceDiffView, inline *sourceInlineDiffer, left,
 			view.Blocks = append(view.Blocks, block)
 		}
 	}
-	for line := range strings.SplitSeq(patch, "\n") {
-		if !strings.HasPrefix(line, "@@ -") {
-			continue
-		}
-		leftRange, rest, found := strings.Cut(line[3:], " ")
-		rightRange, _, endRange := strings.Cut(rest, " ")
-		if !found || !endRange {
-			continue
-		}
-		parseRange := func(value string) (int, int) {
-			a, b, has := strings.Cut(value[1:], ",")
-			start, _ := strconv.Atoi(a)
-			count := 1
-			if has {
-				count, _ = strconv.Atoi(b)
-			}
-			if count > 0 {
-				start--
-			}
-			return start, count
-		}
-		ls, lc := parseRange(leftRange)
-		rs, rc := parseRange(rightRange)
+	for leftHunk, rightHunk := range sourceHunks(patch) {
+		ls, lc, rs, rc := leftHunk.start, leftHunk.count, rightHunk.start, rightHunk.count
 		appendRows(max(0, ls-l), max(0, rs-r), false)
 		appendRows(lc, rc, true)
 	}

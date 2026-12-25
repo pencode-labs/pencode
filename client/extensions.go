@@ -27,6 +27,17 @@ type ExtensionCatalog struct {
 	Items     []protocol.ExtensionInfo
 }
 
+// OpenExtensionStderr follows the connection's extension processes independently
+// of individual action and editor sessions.
+func (c *Client) OpenExtensionStderr(ctx context.Context) (*Process, error) {
+	e := service(protocol.ExtensionStderr, "")
+	d, err := c.execute(ctx, &e)
+	if err != nil {
+		return nil, err
+	}
+	return c.decodeProcess(&d, 0, 0)
+}
+
 func (c *Client) ListExtensions(ctx context.Context) (ExtensionCatalog, error) {
 	e := service(protocol.ExtensionList, "")
 	d, err := c.execute(ctx, &e)

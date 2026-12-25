@@ -32,17 +32,27 @@ func (model *workspaceModel) renderEditorTabs(view *htmlui.View, definition *htm
 		switch {
 		case tab.source != nil:
 			comparison := tab.source
-			name := path.Base(comparison.Path)
 			props.Source, props.Path = comparison, comparison.Path
-			props.Name = name + " · " + comparison.Kind
-			if comparison.Kind == "history" {
-				props.Name += " · " + comparison.Revision[:8]
-			} else if comparison.Kind == "local-history" {
-				props.Name = name + " · " + model.tr("本地历史") + " · " + comparison.Revision
-			}
-			props.Icon = props.Icons.source(name, false)
-			if props.Icon == "" {
-				props.Icon = "icons/file-text.svg"
+			if comparison.graph != nil {
+				props.Name, props.Icon = model.tr("代码图谱"), "icons/code-graph.svg"
+				if comparison.Revision != "" || comparison.graph.scope.fromFiles || comparison.graph.scope.group != "" {
+					props.Name = comparison.Path
+				}
+				props.Path = props.Name
+			} else if comparison.branches != nil {
+				props.Name, props.Icon = comparison.Path, "icons/git-branch.svg"
+			} else {
+				name := path.Base(comparison.Path)
+				props.Name = name + " · " + comparison.Kind
+				if comparison.Kind == "history" {
+					props.Name += " · " + comparison.Revision[:8]
+				} else if comparison.Kind == "local-history" {
+					props.Name = name + " · " + model.tr("本地历史") + " · " + comparison.Revision
+				}
+				props.Icon = props.Icons.source(name, false)
+				if props.Icon == "" {
+					props.Icon = "icons/file-text.svg"
+				}
 			}
 			props.Active, props.Preview = source.Active == comparison.Key, comparison.Preview
 			props.Dirty, props.CloseDisabled = comparison.Result != comparison.Saved, closeBlocked

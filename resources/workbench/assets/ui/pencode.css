@@ -15,9 +15,15 @@ body {
     font-family: ui;
 }
 
-/* Center UI labels on the selected face's cap edge and alphabetic baseline. */
-.pencode-root span,
-.pencode-root kbd {
+/* Cap centering leaves CJK strokes and descenders outside the box.
+   Use it only for compact labels with visible vertical overflow. */
+.pencode-root .pencode-project-tab-icon > span,
+.pencode-root .pencode-project-tab-name,
+.pencode-root .pencode-tab-name,
+.pencode-root .pencode-tree-name,
+.pencode-root .pencode-quick-label,
+.pencode-root .pencode-quick-path,
+.pencode-root .pencode-titlebar-search-shortcut {
     text-box-trim: trim-both;
     text-box-edge: cap alphabetic;
 }
@@ -220,7 +226,6 @@ textarea:focus {
 .pencode-save-file-details span, .pencode-save-naming label {
     font-size: calc(12rem / 14);
     line-height: 1.5;
-    text-box-trim: none;
     color: var(--vscode-descriptionForeground);
 }
 .pencode-save-naming { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; }
@@ -364,6 +369,8 @@ textarea:focus {
     min-width: 0;
     min-height: 0;
     overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--vscode-scrollbarSlider-background) transparent;
     padding: 40px;
 }
 
@@ -492,10 +499,25 @@ textarea:focus {
     background: var(--vscode-editor-background);
 }
 
+.pencode-workspace.sidebar-sliding {
+    overflow: hidden;
+}
+
+.pencode-workspace.sidebar-sliding .pencode-sidebar {
+    pointer-events: none;
+}
+
+/* Keep sibling selector invalidation during a drag inside the sidebar. */
+.pencode-sidebar-group {
+    display: flex;
+    flex: 0 0 auto;
+    min-height: 0;
+}
+
 .pencode-sidebar {
     width: 270px;
     min-width: 220px;
-    flex: 0 0 270px;
+    flex: 0 0 auto;
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -518,6 +540,22 @@ textarea:focus {
 .pencode-sidebar-resize:hover,
 .pencode-sidebar-resize.resizing {
     background: var(--vscode-focusBorder);
+}
+
+/* The pointer can outrun the 6px handle before the next layout. */
+.pencode-sidebar-capture {
+    display: none;
+}
+
+.pencode-sidebar-resize.resizing + .pencode-sidebar-capture {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 6;
+    /* Onix omits the hit target for an unpainted box. */
+    background: currentColor;
+    opacity: 0;
+    cursor: col-resize;
 }
 
 .pencode-sidebar-actions {
@@ -884,7 +922,7 @@ textarea:focus {
 }
 
 .pencode-tab[data-extension="codex"] .pencode-tab-name {
-    overflow: hidden;
+    overflow: clip visible;
     text-overflow: ellipsis;
 }
 
@@ -936,7 +974,8 @@ textarea:focus {
     pointer-events: none;
 }
 
-.pencode-tab-busy-icon {
+.pencode-tab-busy-icon,
+.pencode-tab-busy-background {
     position: relative;
     display: block;
     pointer-events: none;
@@ -945,11 +984,20 @@ textarea:focus {
     color: var(--vscode-textLink-foreground);
 }
 
-.pencode-tab-busy-icon > span {
+.pencode-tab-busy-icon > span,
+.pencode-tab-busy-background > span {
     position: absolute;
     width: 2px;
     height: 2px;
     background: currentColor;
+}
+
+.pencode-tab-busy-background > span { left: 0; top: 0; }
+.pencode-tab-busy-background > :nth-child(2) { opacity: .75; }
+.pencode-tab-busy-background > :nth-child(3) { opacity: .5; }
+.pencode-tab-busy-background > :nth-child(4) { opacity: .25; }
+
+.pencode-tab-busy-icon > span {
     opacity: 0;
     animation: pencode-tab-busy-dots .8s linear infinite;
 }
@@ -1171,7 +1219,6 @@ textarea:focus {
 .pencode-folder-project span { line-height: 18px; }
 .pencode-folder-project span, .pencode-folder-toolbar .pencode-folder-status {
     min-width: 0;
-    text-box-trim: none;
     overflow-x: clip;
     overflow-y: visible;
     white-space: nowrap;
@@ -1222,7 +1269,6 @@ textarea:focus {
 .pencode-folder-path { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .pencode-folder-position { flex-shrink: 0; min-width: 32px; text-align: right; font-family: monospace; font-size: calc(11rem / 14); opacity: .8; }
 .pencode-folder-preview { flex: 1; min-width: 0; font-family: monospace; font-size: calc(13rem / 14); line-height: 1.4; color: var(--vscode-editor-foreground); white-space: pre; overflow: hidden; text-overflow: ellipsis; }
-.pencode-folder-group span { text-box-trim: none; }
 .pencode-folder-location span, .pencode-folder-result span { pointer-events: none; }
 .pencode-folder-location .pencode-folder-arrow { width: 12px; height: 12px; }
 .pencode-folder-location[aria-expanded="true"] .pencode-folder-arrow { transform: rotate(90deg); }
@@ -1465,7 +1511,6 @@ textarea:focus {
 .pencode-lsp-completion-list > button > span {
     min-width: 0;
     line-height: 18px;
-    text-box-trim: none;
     overflow-x: clip;
     overflow-y: visible;
     text-overflow: ellipsis;
@@ -1683,12 +1728,10 @@ textarea:focus {
     min-height: 0;
     padding-left: 8px;
     padding-right: 8px;
-    overflow: auto;
 }
 
 .pencode-lsp-hover,
 .pencode-problems-pane,
-.pencode-output-pane,
 .pencode-output-pane textarea {
     scrollbar-width: thin;
     scrollbar-color: var(--vscode-scrollbarSlider-background) transparent;
@@ -1700,7 +1743,7 @@ textarea:focus {
     color: var(--vscode-descriptionForeground);
 }
 
-.pencode-problems-pane { padding-top: 8px; }
+.pencode-problems-pane { padding-top: 8px; overflow: auto; }
 .pencode-problem-list { padding: 0; }
 .pencode-problem-row {
     display: flex;
@@ -1733,7 +1776,8 @@ textarea:focus {
     height: 16px;
 }
 .pencode-problem-group-items .pencode-problem-row { padding-left: 60px; }
-.pencode-output-pane { display: flex; }
+/* The native textarea handles both scrollbars. */
+.pencode-output-pane { display: flex; overflow: hidden; }
 .pencode-output-pane textarea {
     flex: 1;
     width: 100%;
@@ -1746,7 +1790,6 @@ textarea:focus {
     resize: none;
     white-space: pre;
     overflow-wrap: normal;
-    overflow: auto;
     font-family: ui-monospace, monospace;
     color: inherit;
     background: transparent;
@@ -1925,7 +1968,6 @@ textarea:focus {
     flex: 1;
     min-width: 0;
     margin: 0;
-    text-box-trim: none;
     overflow-x: clip;
     overflow-y: visible;
     white-space: nowrap;
@@ -2278,7 +2320,6 @@ textarea:focus {
 
     .pencode-sidebar {
         width: 230px;
-        flex-basis: 230px;
     }
 }
 
@@ -2467,7 +2508,6 @@ textarea:focus {
     min-width: 0;
     height: 20px;
     line-height: 20px;
-    text-box-trim: none;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
@@ -2817,7 +2857,7 @@ textarea:focus {
     max-width: 60%;
     font-weight: 600;
 }
-.pencode-lsp-reference-file span { text-box-trim: none; line-height: 18px; }
+.pencode-lsp-reference-file span { line-height: 18px; }
 .pencode-lsp-result-path {
     color: var(--vscode-descriptionForeground);
     font-size: calc(12rem / 14);
@@ -2846,10 +2886,6 @@ textarea:focus {
     background: transparent;
     color: var(--vscode-descriptionForeground);
     font-size: calc(11rem / 14);
-}
-.pencode-lsp-reference-location span,
-.pencode-lsp-reference-location mark {
-    text-box-trim: none;
 }
 .pencode-lsp-reference-location mark {
     display: inline-flex;
@@ -2986,6 +3022,9 @@ textarea:focus {
 .sc-repositories-header { display: flex; align-items: center; flex: 0 0 32px; padding: 0 5px; }
 .sc-repositories-header > .sc-heading { flex: 1; min-width: 0; padding: 0 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sc-repositories-header > .pencode-icon-button, .sc-repositories-toggle { flex: 0 0 24px; width: 24px; height: 24px; }
+.sc-panel [data-sliding] { pointer-events: none; }
+.sc-panel [data-sliding] .sc-repositories-toggle { pointer-events: auto; }
+.sc-repositories-toggle .sc-icon { transition: transform 160ms ease-in-out; }
 .sc-repositories-toggle[aria-expanded="true"] .sc-icon { transform: rotate(180deg); }
 .sc-repositories-list, .sc-changes-list, .sc-graph {
     flex: 1;
@@ -3021,8 +3060,78 @@ textarea:focus {
 .sc-sync-up { transform: rotate(-90deg); }
 .sc-history { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; container-type: inline-size; }
 .sc-heading { font-size: calc(12rem / 14); font-weight: 600; margin: 0; padding: 7px; color: var(--vscode-foreground); }
-.sc-commit-row { display: flex; flex-direction: column; width: 100%; min-width: 0; min-height: 32px; overflow: hidden; }
-.sc-commit { display: flex; flex: 0 0 32px; align-items: center; width: 100%; min-width: 0; height: 32px; padding: 0 4px; gap: 8px; text-align: left; border: 0; border-radius: 8px; overflow: hidden; }
+/* Git review graph. Card geometry is shared with the viewport grid in code_graph.go. */
+.cg-editor { background: var(--vscode-editor-background); color: var(--vscode-editor-foreground); }
+.cg-picker { display: flex; flex-direction: column; width: 600px; max-height: 100%; min-height: 0; min-width: 0; padding: 0; overflow: hidden; box-shadow: 0 12px 32px var(--vscode-widget-shadow); }
+.cg-picker > .sc-graph { flex: 0 1 auto; min-height: 90px; max-height: 420px; margin: 8px 6px 8px 12px; }
+.cg-picker > .cg-toolbar { flex-basis: 48px; padding: 0 12px 0 16px; gap: 6px; }
+.cg-picker > .cg-toolbar .cg-title { font-size: 14px; color: var(--vscode-editorWidget-foreground); }
+.cg-picker-actions { display: flex; flex: 0 0 58px; padding: 0 16px 0 8px; gap: 8px; align-items: center; border-top: 1px solid var(--vscode-editorGroup-border); }
+.cg-toggle { flex-shrink: 0; padding: 0 8px; height: 28px; font-size: 13px; white-space: nowrap; border-radius: 4px; color: var(--vscode-editor-foreground); }
+.cg-picker-actions .cg-toggle { margin-right: auto; }
+.cg-toggle:hover { background: var(--vscode-list-hoverBackground); }
+.cg-toggle[aria-pressed="true"] { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
+.cg-apply { color: var(--vscode-button-foreground); background: var(--vscode-button-background); border-color: var(--vscode-button-background); }
+.cg-apply, .cg-cancel { padding: 6px 14px; font-size: 13px; border-radius: 5px; }
+.cg-cancel { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
+.cg-cancel:hover { background: var(--vscode-button-secondaryHoverBackground); }
+.cg-apply:hover { background: var(--vscode-button-hoverBackground); }
+.cg-apply:disabled { opacity: .5; cursor: default; }
+.cg-toolbar { flex: 0 0 38px; display: flex; align-items: center; min-width: 0; gap: 4px; padding: 0 10px; border-bottom: 1px solid var(--vscode-editorGroup-border); }
+.cg-toolbar .cg-title, .cg-help { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cg-title { flex: 1; font-size: 13px; }
+.cg-toolbar > .cg-title { line-height: 20px; margin-left: 4px; color: var(--vscode-descriptionForeground); }
+.cg-reset, .cg-continue { padding: 4px 6px; font-size: 12px; color: var(--vscode-foreground); border-radius: 5px; }
+.cg-next .sc-icon { transform: rotate(180deg); }
+.cg-reset { width: 54px; text-align: center; }
+.cg-continue { color: var(--vscode-textLink-foreground); }
+.cg-reset:hover, .cg-continue:hover { background: var(--vscode-toolbar-hoverBackground); }
+.cg-canvas { position: relative; flex: 1; min-height: 0; overflow: hidden; cursor: grab; user-select: none; }
+.cg-canvas:active { cursor: grabbing; }
+.cg-plane { position: absolute; width: 100%; height: 100%; }
+.cg-empty { position: absolute; top: 42%; width: 100%; text-align: center; color: var(--vscode-descriptionForeground); }
+.cg-hint { display: flex; flex: 0 0 28px; align-items: center; justify-content: center; gap: 14px; padding: 0 12px; white-space: nowrap; font-size: 12px; line-height: 28px; color: var(--vscode-descriptionForeground); }
+.cg-card { position: absolute; border: .05em solid var(--vscode-editorWidget-border); border-radius: .45em; background: var(--vscode-editorWidget-background); color: var(--vscode-editor-foreground); cursor: pointer; }
+.cg-card.changed { border-color: var(--vscode-gitDecoration-modifiedResourceForeground); }
+.cg-card.selected { border-color: var(--vscode-focusBorder); outline: 1px solid var(--vscode-focusBorder); }
+.cg-head { display: flex; align-items: center; gap: .4em; height: 1.5em; padding: .2em .6em 0; }
+.cg-head .sc-icon { width: .8em; height: .8em; }
+.cg-head .cg-title { font-size: .65em; }
+.cg-role { font-size: .6em; color: var(--vscode-textLink-foreground); }
+.cg-card.changed .cg-role { color: var(--vscode-gitDecoration-modifiedResourceForeground); }
+.cg-path { display: flex; height: 1.25em; padding: 0 .6em; color: var(--vscode-descriptionForeground); border-bottom: 1px solid var(--vscode-editorGroup-border); }
+.cg-line { display: flex; height: 1em; min-height: 1em; line-height: 1em; font-family: monospace; white-space: pre; }
+.cg-num { flex: 0 0 4.6em; text-align: right; padding-right: .85em; color: var(--vscode-editorLineNumber-foreground); user-select: none; }
+.cg-text { white-space: pre; tab-size: 4; flex-shrink: 0; }
+.cg-rows { position: absolute; left: 0; right: 0; }
+.cg-num, .cg-text { font-size: .65em; }
+.cg-card .cg-title, .cg-card .cg-path span { min-width: 0; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; }
+.cg-path span { font-size: .6em; }
+.cg-gap { background: var(--vscode-editor-background); }
+.cg-line.hit { background: var(--vscode-list-hoverBackground); }
+.cg-line.hit .cg-num { color: var(--vscode-textLink-foreground); }
+.cg-line.added { background: var(--vscode-diffEditor-insertedLineBackground); }
+.cg-line.deleted { background: var(--vscode-diffEditor-removedLineBackground); }
+.cg-line.added .cg-num { color: var(--vscode-gitDecoration-addedResourceForeground); }
+.cg-line.deleted .cg-num { color: var(--vscode-gitDecoration-deletedResourceForeground); }
+.cg-link, .cg-curve, .cg-horizontal, .cg-vertical { position: absolute; }
+.cg-link { left: 0; top: 0; }
+.cg-incoming { color: var(--vscode-scmGraph-foreground1); }
+.cg-outgoing { color: var(--vscode-scmGraph-foreground3); }
+.cg-reference { color: var(--vscode-gitDecoration-addedResourceForeground); }
+.cg-link[data-faded="true"] { opacity: .25; }
+.cg-horizontal, .cg-vertical { background: currentColor; }
+.cg-horizontal { height: .1em; min-height: 1px; }
+.cg-vertical { width: .1em; min-width: 1px; }
+.cg-endpoint { position: absolute; z-index: 1; width: .5em; height: .5em; border-radius: 50%; background: currentColor; border: .05em solid var(--vscode-editorWidget-background); pointer-events: none; }
+.sc-compare { display: flex; flex: 1; min-width: 0; min-height: 0; background: var(--vscode-editor-background); }
+.sc-compare-pane + .sc-compare-pane { border-left: 1px solid var(--vscode-editorGroup-border); }
+.sc-compare-pane > .sc-heading { padding: 8px 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; background: var(--vscode-editorGroupHeader-tabsBackground); }
+.sc-compare-pane .sc-compare-commit { flex: 0 0 48px; height: 48px; flex-direction: column; align-items: stretch; padding: 5px 12px; gap: 2px; }
+.sc-compare-commit .sc-subject, .sc-compare-meta { display: block; flex: 0 0 18px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sc-compare-meta { color: var(--vscode-descriptionForeground); font-size: calc(12rem / 14); }
+.sc-compare-commit[aria-pressed="true"] .sc-compare-meta { color: var(--vscode-list-activeSelectionForeground); }
+.sc-commit { display: flex; align-items: center; width: 100%; min-width: 0; height: 32px; padding: 0 4px; gap: 8px; text-align: left; border: 0; border-radius: 8px; overflow: hidden; }
 .sc-commit[aria-pressed="true"] { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
 .sc-lanes { position: relative; height: 32px; flex: 0 0 auto; pointer-events: none; }
 .sc-graph-color-0 { color: var(--vscode-scmGraph-foreground1); }
@@ -3050,7 +3159,7 @@ textarea:focus {
 .sc-subject { display: block; flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .sc-refs { display: block; flex: 0 1 auto; min-width: 0; max-width: 25%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; border: 1px solid var(--vscode-focusBorder); border-radius: 3px; padding: 2px 4px; }
 .sc-meta { display: block; flex: 0 1 auto; min-width: 0; max-width: 40%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--vscode-descriptionForeground); font-size: calc(11rem / 14); }
-.sc-commit-details { position: relative; display: flex; flex: 0 0 auto; width: 100%; min-width: 0; }
+.sc-commit-details { position: relative; display: flex; width: 100%; min-width: 0; }
 .sc-lanes-continuation { position: absolute; top: 0; left: 4px; height: 100%; z-index: 1; }
 .sc-lanes-continuation .sc-edge { top: 0; height: 100%; }
 .sc-commit-files { flex: 1 1 0; min-width: 0; height: 100%; background: transparent; }
@@ -3171,10 +3280,10 @@ textarea:focus {
 .sc-notice .sc-notice-file { display: flex; width: 100%; min-width: 0; align-items: center; gap: 9px; padding: 6px 8px; text-align: left; }
 .sc-notice-file:hover, .sc-notice-file:focus-visible { background: var(--vscode-list-hoverBackground); }
 .sc-notice-details { display: flex; flex: 1; flex-direction: column; min-width: 0; gap: 1px; }
-.sc-notice-details strong, .sc-notice-details span { line-height: 18px; text-box-trim: none; overflow-wrap: anywhere; }
+.sc-notice-details strong, .sc-notice-details span { line-height: 18px; overflow-wrap: anywhere; }
 .sc-notice-details span { font-size: calc(12rem / 14); color: var(--vscode-descriptionForeground); }
 .sc-context-menu { position: absolute; z-index: 42; width: 266px; padding: 5px; }
-.sc-context-menu[data-merge-menu] { width: auto; }
+.sc-context-menu[data-file-menu] { width: auto; }
 .sc-context-menu button { min-height: 27px; }
 .sc-backdrop { z-index: 45; }
 .sc-prompt { display: flex; flex-direction: column; width: 380px; min-width: 0; max-height: 100%; padding: 12px; border-radius: 12px; font-family: ui; font-size: calc(13rem / 14); }
@@ -3542,9 +3651,6 @@ textarea:focus {
 .pencode-extension-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; }
 .pencode-extension-header button { flex-shrink: 0; min-width: 24px; }
 .pencode-extension-content { min-width: 0; min-height: 0; padding: 12px; overflow: auto; }
-/* Extension text keeps normal line boxes instead of the IDE label cap trim. */
-.pencode-extension-content span,
-.pencode-extension-content kbd { text-box-trim: none; }
 .pencode-extension-menu .pencode-extension-content { padding: 0; }
 .pencode-extension-menu[id$="/web-server/bindings/surface"],
 .pencode-extension-menu[id$="/web-server/bindings/surface"] > .pencode-extension-content {
@@ -3700,6 +3806,9 @@ textarea:focus {
 }
 
 .pencode-sidebar-collapsed {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
     flex: 0 0 36px;
     width: 36px;
     padding-top: 6px;
@@ -3832,7 +3941,7 @@ textarea:focus {
 
 .pencode-project-tab-name {
     min-width: 0;
-    overflow: hidden;
+    overflow: clip visible;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
@@ -3901,7 +4010,7 @@ textarea:focus {
     border-right: 1px solid var(--vscode-editorGroup-border);
     background: var(--vscode-sideBar-background);
 }
-.sc-local-history[style] { max-width: 40%; }
+.sc-local-history[data-resized] { max-width: 40%; }
 .sc-local-history[data-collapsed="true"] { width: 36px; min-width: 36px; max-width: 36px; }
 .sc-history-switch {
     flex: 0 1 auto;

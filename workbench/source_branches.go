@@ -197,6 +197,7 @@ var sourceBranchActions = [...]struct{ ID, Label string }{
 	{"sc-branch-tag", "Create Tag…"},
 	{"sc-branch-rename", "Rename…"},
 	{"sc-branch-delete", "Delete…"},
+	{"sc-branch-compare", "Compare with Current"},
 	{"sc-branch-merge", "Merge…"},
 	{"sc-branch-rebase", "Rebase…"},
 }
@@ -211,6 +212,9 @@ func (p sourceBranchPicker) actionEnabled(index, branchIndex int) bool {
 		return branch.Remote || branch.Name != p.Current
 	case "sc-branch-create", "sc-branch-tag":
 		return true
+	case "sc-branch-compare":
+		_, local := p.branch("refs/heads/" + p.Current)
+		return local && (branch.Remote || branch.Name != p.Current)
 	case "sc-branch-rename":
 		return !branch.Remote
 	case "sc-branch-merge", "sc-branch-rebase":

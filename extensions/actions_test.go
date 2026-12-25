@@ -67,6 +67,10 @@ func TestActionHelperProcess(t *testing.T) {
 		},
 		Action: func(c peb.ActionContext) error {
 			fmt.Fprintln(os.Stderr, "action clicked")
+			if c.Path == "/exit-with-stderr" {
+				fmt.Fprint(os.Stderr, strings.Repeat("x", 8192), "\nlast line before exit")
+				os.Exit(2)
+			}
 			action.Text = c.Path
 			if err := publisher.Update(action); err != nil {
 				return err
@@ -282,6 +286,63 @@ func TestActionResourcesAndValidation(t *testing.T) {
 	bundle, err = loadBundle(root.FS(), "test", peb.Contributions{ActionService: true})
 	if err != nil || bundle.Actions == nil {
 		t.Fatal("empty live provider was lost", err)
+	}
+}
+
+func TestExtensionStderrSurvivesProcessExit(t *testing.T) {
+	backend, _ := actionFixture(t)
+	var logs output.Store
+	wake := make(chan struct{}, 1)
+	logs.SetWake(func() {
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
+	})
+	host := Start(backend, nil, &logs)
+	defer host.Close()
+	result := <-host.Results
+	if result.Err != nil || result.Bundle == nil {
+		t.Fatalf("load: %+v", result)
+	}
+	defer result.Bundle.Close()
+	extension := result.Bundle.Actions
+	session := extension.Start("", nil, nil)
+	defer session.Close()
+	if ready := <-session.Results; ready.Err != nil || ready.Change.Action.Text != "Ready" {
+		t.Fatalf("activate: %+v", ready)
+	}
+	// Opening another view replays the runtime history on that view's stream.
+	// The window-wide feed must see the original writes only once.
+	view, err := extension.remote.OpenProcess(t.Context(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer view.Close()
+	if !session.Submit(peb.ActionContext{ID: "run", Path: "/exit-with-stderr"}) {
+		t.Fatal("action rejected")
+	}
+	deadline := time.After(5 * time.Second)
+	select {
+	case <-session.Done:
+	case <-deadline:
+		t.Fatal("extension did not exit")
+	}
+	channel := logs.Channel("extensions")
+	for {
+		text, _ := channel.Snapshot()
+		if strings.HasSuffix(text, "[test] last line before exit") {
+			want := "[test] extension startup\n[test] extension startup\n[test] action activated\n[test] action clicked\n[test] " + strings.Repeat("x", 8192) + "\n[test] last line before exit"
+			if text != want {
+				t.Fatalf("unexpected registration or runtime stderr: %q", text[:min(len(text), 150)])
+			}
+			return
+		}
+		select {
+		case <-wake:
+		case <-deadline:
+			t.Fatalf("lost last stderr bytes, received %d bytes", len(text))
+		}
 	}
 }
 

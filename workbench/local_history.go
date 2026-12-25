@@ -159,6 +159,7 @@ func (m *workspaceModel) localHistoryAction(id string) {
 		return
 	case "sc-local-toggle":
 		h.expanded = !h.expanded
+		m.toggleSourceSlide(pencodeResizeFileHistory)
 		h.menu = false
 		h.refresh = h.expanded
 		if !h.expanded && h.loading != nil {
@@ -275,7 +276,7 @@ func dirtyHistoryTab(root, target string, tabs []*sourceTab) bool {
 	return false
 }
 
-func (m *workspaceModel) renderLocalHistory(b *sourceVNodeView) {
+func (m *workspaceModel) renderLocalHistory(b *sourceVNodeView, width string) {
 	s := m.sourceState()
 	h := &s.history
 	title := m.tr("本地历史")
@@ -283,12 +284,20 @@ func (m *workspaceModel) renderLocalHistory(b *sourceVNodeView) {
 	if h.git != nil {
 		title, switchID, switchLabel = switchLabel, "sc-local-mode", title
 	}
-	b.open("aside", "local-history", "id", "sc-local-history", "class", "sc-local-history", "aria-label", title, "data-collapsed", strconv.FormatBool(!h.expanded))
-	if h.expanded && s.HistoryWidthStyle != "" {
-		b.attr("style", s.HistoryWidthStyle)
+	sliding := m.resize.history.slideDistance != 0
+	visible := h.expanded || sliding
+	b.open("aside", "local-history", "id", "sc-local-history", "class", "sc-local-history", "aria-label", title, "data-collapsed", strconv.FormatBool(!visible))
+	if sliding {
+		b.attr("data-sliding", "")
+	}
+	if visible && width != "" {
+		b.attr("style", width)
+		if s.HistoryWidthStyle != "" {
+			b.attr("data-resized", "")
+		}
 	}
 	b.open("header", "header", "class", "sc-repositories-header")
-	if h.expanded {
+	if visible {
 		b.text("h2", "title", title, "id", "sc-local-title", "class", "sc-heading")
 		b.button(switchID, switchLabel, "class", "sc-history-switch", "title", switchLabel)
 	}
@@ -296,7 +305,7 @@ func (m *workspaceModel) renderLocalHistory(b *sourceVNodeView) {
 	m.sourceIcon(b, "icon", "chevron-right", "")
 	b.close()
 	b.close()
-	if !h.expanded {
+	if !visible {
 		b.text("div", "list", "", "id", "sc-local-list", "hidden", "")
 		b.close()
 		return
@@ -355,6 +364,7 @@ func (m *workspaceModel) renderLocalHistory(b *sourceVNodeView) {
 func (m *workspaceModel) renderFileHistoryRow(b *sourceVNodeView, id, label, clock, detail, tooltip string, selected, commit bool) {
 	b.open("button", id, "id", id, "type", "button", "class", "sc-local-version", "aria-pressed", strconv.FormatBool(selected), "title", tooltip)
 	if commit {
+		b.attr("aria-haspopup", "menu")
 		icon := "git-commit"
 		if m.sourceState().history.isGitCommitToggle(id) {
 			b.attr("aria-expanded", strconv.FormatBool(selected))
@@ -381,15 +391,21 @@ func (m *workspaceModel) renderFileHistoryRow(b *sourceVNodeView, id, label, clo
 
 func (m *workspaceModel) renderLocalHistoryMenu(b *sourceVNodeView) {
 	s := m.sourceState()
-	b.open("div", "local-menu", "id", "sc-local-menu", "class", "pencode-editor-context sc-context-menu", "role", "menu", "aria-label", m.tr("本地历史"), "style", languagePopupStyle(s.MenuX, s.MenuY))
-	b.button("sc-local-restore", m.tr("恢复此版本"), "role", "menuitem")
+	b.open("div", "local-menu", "id", "sc-local-menu", "class", "pencode-editor-context sc-context-menu", "role", "menu", "style", languagePopupStyle(s.MenuX, s.MenuY))
+	if s.history.git != nil {
+		b.attr("aria-label", m.tr("代码图谱"))
+		b.button("sc-op:code-graph", m.tr("查看代码图谱"), "role", "menuitem")
+	} else {
+		b.attr("aria-label", m.tr("本地历史"))
+		b.button("sc-local-restore", m.tr("恢复此版本"), "role", "menuitem")
+	}
 	b.close()
 }
 
 func (m *workspaceModel) updateLocalHistoryMenu(world *module.Content, state *input.State, x, y float32) bool {
 	s := m.sourceState()
 	h := &s.history
-	if !h.expanded || h.git != nil || m.bottom.active != pencodePanelSourceControl || s.modal() || !state.MousePressed(input.MouseRight) && !state.MousePressed(input.MouseLeft) {
+	if !h.expanded || m.bottom.active != pencodePanelSourceControl || s.modal() || !state.MousePressed(input.MouseRight) && !state.MousePressed(input.MouseLeft) {
 		return false
 	}
 	if h.menu && m.pointerInsideRefs(world, x, y, []string{"sc-local-menu"}) {
@@ -407,8 +423,18 @@ func (m *workspaceModel) updateLocalHistoryMenu(world *module.Content, state *in
 			offset = scroll.Position.Y()
 		}
 	}
-	for _, row := range h.rows {
-		node, ok := world.HTMLNode(m.surface, row.id)
+	count := len(h.rows)
+	if h.git != nil {
+		count = len(h.git.commits)
+	}
+	for i := range count {
+		var id string
+		if h.git != nil {
+			id = h.git.commits[i].id
+		} else {
+			id = h.rows[i].id
+		}
+		node, ok := world.HTMLNode(m.surface, id)
 		if !ok {
 			continue
 		}
@@ -419,7 +445,12 @@ func (m *workspaceModel) updateLocalHistoryMenu(world *module.Content, state *in
 			area, _ := root.Bounds()
 			s.MenuX, s.MenuY = max(0, min(x-area.X, area.Width-270)), max(0, min(y-area.Y, area.Height-45))
 			s.MenuOpen, s.BranchMenuOpen = false, false
-			h.menu, h.selected = true, row.version
+			h.menu = true
+			if h.git != nil {
+				s.MenuHash = strings.TrimPrefix(id, gitHistoryOpenPrefix)
+			} else {
+				h.selected = h.rows[i].version
+			}
 			h.revision++
 			return true
 		}

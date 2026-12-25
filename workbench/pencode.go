@@ -10,6 +10,8 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -262,6 +264,7 @@ type workspaceModel struct {
 	folderSearch pencodeFolderSearch
 	actions      pencodeActionState
 
+	resize                 pencodeWorkbenchResize
 	languageUI             pencodeLanguageInteraction
 	editor                 pencodeEditor
 	sourceControl          pencodeSourceControl
@@ -290,7 +293,6 @@ type workspaceModel struct {
 	quickCount                          int
 
 	root           ecs.Entity
-	resize         pencodeWorkbenchResize
 	viewportHeight float32
 	viewportWidth  float32
 
@@ -640,7 +642,11 @@ func newPencodeDefinitions(content *module.Content, page string) (*pencodeDefini
 					view.Attr("close", "title", props.Model.tr("关闭文件"))
 				}
 				if props.Source != nil {
-					view.Attr("close", "title", props.Model.tr("关闭比较"))
+					label := "关闭比较"
+					if props.Source.graph != nil {
+						label = "关闭标签"
+					}
+					view.Attr("close", "title", props.Model.tr(label))
 				} else {
 					closeID := props.Path
 					if props.Project != nil {
@@ -900,6 +906,8 @@ func renderPencodeRoot(context module.ContentRenderContext[appProps, appState], 
 	view.Event("open-project", htmlui.EventClick)
 	view.Event("sidebar-collapse", htmlui.EventClick)
 	view.Event("sidebar-expand", htmlui.EventClick)
+	view.Event("code-graph", htmlui.EventClick)
+	view.Event("sidebar-code-graph", htmlui.EventClick)
 	view.Event("collapse-directories", htmlui.EventClick)
 	view.Event("reveal-active-file", htmlui.EventClick)
 	view.Event("reload-from-disk", htmlui.EventClick)
@@ -1072,17 +1080,6 @@ func renderPencodeRoot(context module.ContentRenderContext[appProps, appState], 
 		view.Attr("open-settings", "aria-expanded", "false")
 	}
 	project := model.activeProjectState()
-	sidebarHidden := model.sidebarHidden()
-	setPanelVisible(view, "sidebar-collapsed", project != nil && !project.Loose && project.sidebarCollapsed)
-	setPanelVisible(view, "sidebar", !sidebarHidden)
-	setPanelVisible(view, "sidebar-resize", !sidebarHidden)
-	if !sidebarHidden {
-		if model.sidebarWidthStyle == "" {
-			view.RemoveAttr("sidebar", "style")
-		} else {
-			view.Attr("sidebar", "style", model.sidebarWidthStyle)
-		}
-	}
 
 	if context.Props.Screen == pencodeWorkspace {
 		renderPencodeHighlight(model)
@@ -1298,6 +1295,9 @@ func handlePencodeRootEvent(context *module.ContentEventContext[appProps, appSta
 		if component, ok := context.World.Get[htmlui.Component[appProps, appState]](context.Component); ok {
 			setPencodeEditorValue(context.World, component.Page, model.activeContent())
 		}
+		markPencodeRootDirty(context, model)
+	case "code-graph", "sidebar-code-graph":
+		model.openCodeGraph(model.sourceState().Snapshot.Repository.Root, "", graphScope{})
 		markPencodeRootDirty(context, model)
 	case "sidebar-collapse", "sidebar-expand":
 		model.toggleSidebar()
@@ -2454,19 +2454,32 @@ func (model *workspaceModel) rebaseHighlight(oldContent, content piecetree.Snaps
 // Keep the edit's color until the debounced parser supplies its final tokens.
 // Insertion at a token boundary continues the token on the left.
 func rebasePencodeSpans(dst, source []sceneapi.TextSpan2D, prefix, oldSuffix, newSuffix int) []sceneapi.TextSpan2D {
+	left := sort.Search(len(source), func(i int) bool { return source[i].End >= prefix })
+	right := sort.Search(len(source), func(i int) bool { return source[i].End > oldSuffix })
+	// Adjacent equal colors are already merged. Only the two spans that
+	// touch the edit can merge again, even when both are the same span.
+	dst = slices.Grow(dst, min(len(source), left+1+len(source)-right))
+	dst = append(dst, source[:left]...)
+	if left < len(source) && source[left].Start <= prefix && source[left].Start < newSuffix {
+		span := source[left]
+		span.End = newSuffix
+		dst = appendPencodeSpan(dst, span)
+	}
+	if right == len(source) {
+		return dst
+	}
 	shift := newSuffix - oldSuffix
-	inserted := false
-	for _, span := range source {
-		if span.Start < prefix {
-			dst = appendPencodeSpan(dst, sceneapi.TextSpan2D{Start: span.Start, End: min(span.End, prefix), Color: span.Color})
-		}
-		if !inserted && newSuffix > prefix && span.Start <= prefix && prefix <= span.End {
-			dst = appendPencodeSpan(dst, sceneapi.TextSpan2D{Start: prefix, End: newSuffix, Color: span.Color})
-			inserted = true
-		}
-		if span.End > oldSuffix {
-			dst = appendPencodeSpan(dst, sceneapi.TextSpan2D{Start: max(span.Start, oldSuffix) + shift, End: span.End + shift, Color: span.Color})
-		}
+	span := source[right]
+	span.Start, span.End = max(span.Start, oldSuffix)+shift, span.End+shift
+	dst = appendPencodeSpan(dst, span)
+	tail := source[right+1:]
+	if shift == 0 {
+		return append(dst, tail...)
+	}
+	for _, span := range tail {
+		span.Start += shift
+		span.End += shift
+		dst = append(dst, span)
 	}
 	return dst
 }
@@ -2491,7 +2504,9 @@ func updatePencodeHighlight(world *module.Content, model *workspaceModel) {
 		changed = true
 	}
 	if changed {
-		if model.sourceState().visible() {
+		if tab := model.sourceState().activeTab(); tab != nil && tab.graph != nil {
+			model.refreshRegion(world, pencodeRefreshCodeGraph)
+		} else if model.sourceState().visible() {
 			markPencodeRootDirtyByModel(world, model)
 		} else {
 			model.refreshRegion(world, pencodeRefreshEditor)
@@ -2607,6 +2622,13 @@ func updatePencodeShortcuts(world *module.Content, model *workspaceModel) {
 	if !ok {
 		return
 	}
+	if model.sourceState().graphDialog() != nil {
+		changed := model.updateSourceControl(world, state)
+		if _, keysChanged := model.sourceShortcut(world, state, runtime.GOOS); changed || keysChanged {
+			markPencodeRootDirtyByModel(world, model)
+		}
+		return
+	}
 	if handled, changed := model.updateInputContext(world, state); handled {
 		if changed {
 			markPencodeRootDirtyByModel(world, model)
@@ -2636,11 +2658,11 @@ func updatePencodeShortcuts(world *module.Content, model *workspaceModel) {
 	model.updateTabWheel(world, state)
 	model.updateFilePageWheel(world, state)
 	model.updateImagePointer(world, state)
-	changed := model.updateWorkbenchResize(world, state)
-	model.updateFoldPointer(world, state)
-	if model.updateDebugPointer(world, state) {
-		changed = true
+	if regions := model.updateWorkbenchResize(world, state); regions != 0 {
+		model.refreshRegion(world, regions)
 	}
+	model.updateFoldPointer(world, state)
+	changed := model.updateDebugPointer(world, state)
 	if model.updateTerminalPointer(world, state) {
 		changed = true
 	}
@@ -2983,7 +3005,12 @@ func (provider *pencodeIconProvider) ResolveHTMLImage(source string, width, heig
 	var data []byte
 	var err error
 	preview := false
-	if strings.HasPrefix(asset, "peb://") {
+	if strings.HasPrefix(asset, graphCurvePrefix) {
+		data = graphCurveSVG(asset)
+		if data == nil {
+			return nil, false
+		}
+	} else if strings.HasPrefix(asset, "peb://") {
 		if provider.model != nil {
 			data = provider.model.extensionImages[asset].data
 			preview = data != nil

@@ -57,7 +57,7 @@ func (model *workspaceModel) syncTooltip(world *module.Content, now time.Time) {
 	var bounds htmlui.Rect
 	var label string
 	zoom := max(float32(model.settings.Zoom)/100, .01)
-	if p.Device == input.PointerDeviceMouse {
+	if p.Device == input.PointerDeviceMouse && !model.sourceState().MenuOpen {
 		for entity, pair := range world.Query2[htmlui.Control, scene.InputState2D]() {
 			c, pointer := pair.A.Get(), pair.B.Get()
 			if c.Owner == model.surface && c.Tag == "button" && c.ID != "" && pointer.Hovered {

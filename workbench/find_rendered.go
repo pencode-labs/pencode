@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -178,20 +179,35 @@ func (f *pencodeRenderedFind) bind(world *module.Content, m *workspaceModel) boo
 }
 
 func (f *pencodeRenderedFind) mapSpans(world *module.Content, m *workspaceModel, selection *pencodeExtensionTextSelection) {
-	cursor, used := 0, 0
+	used := 0
 	content := f.content.String()
+	// Sticky row cells are laid out at the grid origin. Match their painted
+	// positions separately, then restore source order for search and copying.
+	type run struct{ cursor, end, offset int }
+	body, pin := run{end: len(f.chunks)}, run{end: len(f.chunks)}
+	var top, bottom float32
+	if g := f.grid; g != nil && g.pinnedRow != 0 && g.pinnedChunk <= len(f.chunks) {
+		if transform := world.Ref[scene.UIGlobalTransform](g.area); transform != nil {
+			top = transform.Matrix[13] + float32(g.pinnedTop)*transform.Matrix[5]
+			bottom = top + float32(g.pinnedHeight)*transform.Matrix[5]
+			body.end, pin.cursor = g.pinnedChunk, g.pinnedChunk
+		}
+	}
 	for _, span := range selection.spans {
-		for j := cursor; j < len(f.chunks); j++ {
+		r := &body
+		if y := span.y + span.height/2; y >= top && y < bottom {
+			r = &pin
+		}
+		for j := r.cursor; j < r.end; j++ {
 			chunk := &f.chunks[j]
 			bounds, ok := renderedChunkBounds(world, m, chunk.node)
+			if r == &pin {
+				bounds.Y = top
+			}
 			if !ok || span.y+span.height <= bounds.Y || span.y >= bounds.Y+bounds.Height || span.x < bounds.X || span.x >= bounds.X+bounds.Width {
 				continue
 			}
-			start := chunk.start
-			if used > 0 {
-				previous := selection.spans[used-1]
-				start = max(start, previous.offset+len(previous.value))
-			}
+			start := max(chunk.start, r.offset)
 			if start > chunk.end {
 				continue
 			}
@@ -199,13 +215,16 @@ func (f *pencodeRenderedFind) mapSpans(world *module.Content, m *workspaceModel,
 				span.offset = start + index
 				selection.spans[used] = span
 				used++
-				cursor = j
+				r.cursor, r.offset = j, span.offset+len(span.value)
 				break
 			}
 		}
 	}
 	clear(selection.spans[used:])
 	selection.spans = selection.spans[:used]
+	if pin.offset != 0 {
+		slices.SortFunc(selection.spans, func(a, b pencodeExtensionTextSpan) int { return a.offset - b.offset })
+	}
 }
 
 func (f *pencodeRenderedFind) revealChunk(world *module.Content, m *workspaceModel, offset int) bool {
@@ -316,7 +335,7 @@ func (m *workspaceModel) syncRenderedFind(world *module.Content) (changed bool) 
 					span := f.text.spans[point.span]
 					found = match.Start >= span.offset && match.Start < span.offset+len(span.value)
 				}
-				if !found {
+				if !found || f.grid != nil && f.grid.pinnedRow != 0 {
 					f.dirty = f.revealChunk(world, m, match.Start)
 					changed = f.dirty || changed
 				} else {

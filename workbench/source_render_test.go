@@ -70,6 +70,55 @@ func TestSourceControlRepositoryScrollbarClearance(t *testing.T) {
 	}
 }
 
+func TestSourceControlStageKeepsChangesInPlace(t *testing.T) {
+	r := sourceTestRepository(t)
+	for i := range 24 {
+		sourceTestWrite(t, r, fmt.Sprintf("base/%02d.go", i), "base\n")
+	}
+	sourceTestGit(t, r, "add", "--all")
+	for i := range 32 {
+		sourceTestWrite(t, r, fmt.Sprintf("folder/%02d.go", i), "new\n")
+		sourceTestWrite(t, r, fmt.Sprintf("tail/%02d.go", i), "new\n")
+	}
+	t.Setenv("ONIX_PENCODE_PROFILE_PROJECT", r.Root)
+	t.Setenv("ONIX_PENCODE_PROFILE_FILE", "base/00.go")
+	app, m, _, state := languageInteractionFixture(t)
+	editorContextClick(t, app, m, state, "status-source-control")
+	sourceWait(t, app, m)
+	w := m.fontResources
+	list, _ := w.HTMLNode(m.surface, "sc-changes-list")
+	area, _ := list.ScrollContainer()
+	w.Mut[scene.UIScroll](area).Position[1] = -float32(24*sourceChangeRowHeight) - 3.5
+	languageInteractionStep(t, app)
+	screenY := func(id string) float32 {
+		t.Helper()
+		return editorContextBounds(t, m, id).Y + w.Ref[scene.UIScroll](area).Position.Y()
+	}
+	heading := screenY("sc-group:changes")
+	for _, action := range []string{"sc-stage-folder:folder", "sc-stage:" + url.PathEscape("tail/00.go")} {
+		bounds := editorContextBounds(t, m, action)
+		scale := float64(m.settings.Zoom) / 100
+		x, y := float64(bounds.X+bounds.Width/2)*scale, float64(screenY(action)+bounds.Height/2)*scale
+		state.Enqueue(input.Event{Kind: input.EventMouseMove, X: x - 80*scale, Y: y})
+		languageInteractionStep(t, app)
+		state.Enqueue(input.Event{Kind: input.EventMouseMove, X: x, Y: y})
+		languageInteractionStep(t, app)
+		state.Enqueue(input.Event{Kind: input.EventMouseDown, Button: input.MouseLeft, X: x, Y: y})
+		state.Enqueue(input.Event{Kind: input.EventMouseUp, Button: input.MouseLeft, X: x, Y: y})
+		languageInteractionStep(t, app)
+		sourceWait(t, app, m)
+		for range 2 {
+			if y := screenY("sc-group:changes"); y != heading {
+				t.Fatalf("%s moved Changes from %g to %g", action, heading, y)
+			}
+			languageInteractionStep(t, app)
+		}
+	}
+	if got := len(m.sourceState().Snapshot.Groups[2]); got != 31 {
+		t.Fatalf("got %d remaining changes, want 31", got)
+	}
+}
+
 func TestSourceControlChangesVirtualWindow(t *testing.T) {
 	app, m := sourceChangesApp(t, 4000)
 	w, s := m.fontResources, m.sourceState()

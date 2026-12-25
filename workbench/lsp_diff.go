@@ -13,7 +13,7 @@ var diffViewports = [...]string{"sc-code-left", "sc-code-right"}
 func (m *workspaceModel) languageDiffTab() *sourceTab {
 	s := m.sourceState()
 	if s.visible() {
-		if tab := s.activeTab(); tab != nil && !tab.Binary && tab.SubmoduleSummary == "" && tab.Kind != "merge" {
+		if tab := s.activeTab(); tab.textDiff() {
 			return tab
 		}
 	}

@@ -34,7 +34,7 @@ func TestProjectStateRoundTrip(t *testing.T) {
 	p.sourceControl.RepositoriesCollapsed, p.sourceControl.RepositoriesWidthStyle = true, "width:300px;"
 	p.sourceControl.HistoryWidthStyle = "width:320px;"
 	m.toggleSidebar()
-	m.sidebarWidthStyle, m.sourceChangesWidthStyle = "flex-basis:300px;", "width:260px;"
+	m.sidebarWidthStyle, m.sourceChangesWidthStyle = "width:300px;", "width:260px;"
 	m.bottom.active, m.bottom.heightStyle = pencodePanelSourceControl, "height:320px;max-height:75%;"
 	m.bottom.source, m.bottom.filter = m.outputStore().Channel("server"), "error"
 	m.syncActiveProjectFields()

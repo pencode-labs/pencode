@@ -15,8 +15,9 @@ import (
 )
 
 const (
-	StartupTimeout = 5 * time.Second
-	maxWorkers     = 4
+	StderrChannelName = "extensions"
+	StartupTimeout    = 5 * time.Second
+	maxWorkers        = 4
 )
 
 // Metadata uses the same domain types on both sides of the connection.
@@ -31,7 +32,7 @@ type Result struct {
 type Host struct {
 	Results <-chan Result
 	cancel  context.CancelFunc
-	done    chan struct{}
+	workers sync.WaitGroup
 }
 
 // Start discovers packages on the server. GUI workers import only immutable
@@ -39,9 +40,23 @@ type Host struct {
 func Start(backend *client.Client, wake func(), logs *output.Store) *Host {
 	ctx, cancel := context.WithCancel(output.WithStore(context.Background(), logs))
 	results := make(chan Result, maxWorkers)
-	h := &Host{Results: results, cancel: cancel, done: make(chan struct{})}
-	go func() {
-		defer close(h.done)
+	h := &Host{Results: results, cancel: cancel}
+	if logs != nil {
+		channel := logs.Channel(StderrChannelName)
+		h.workers.Go(func() {
+			stream, err := backend.OpenExtensionStderr(ctx)
+			if err == nil {
+				stop := context.AfterFunc(ctx, func() { _ = stream.Close() })
+				_, err = io.Copy(channel, stream)
+				stop()
+				_ = stream.Close()
+			}
+			if err != nil && ctx.Err() == nil {
+				fmt.Fprintln(channel, "[pencode]", err)
+			}
+		})
+	}
+	h.workers.Go(func() {
 		defer close(results)
 		publish := func(r Result) {
 			select {
@@ -89,14 +104,14 @@ func Start(backend *client.Client, wake func(), logs *output.Store) *Host {
 		}
 		close(jobs)
 		workers.Wait()
-	}()
+	})
 	return h
 }
 
 func (h *Host) Close() {
 	if h != nil {
 		h.cancel()
-		<-h.done
+		h.workers.Wait()
 		for result := range h.Results {
 			result.Bundle.Close()
 		}

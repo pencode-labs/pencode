@@ -41,7 +41,7 @@ func TestPencodeTabContextTargetClipboardAndKeyboard(t *testing.T) {
 			t.Fatalf("right click targeted wrong tab at zoom %d: %+v", zoom, model.tabContext)
 		}
 		menu, root := editorContextBounds(t, model, "tab-context"), editorContextBounds(t, model, "pencode-root")
-		last := editorContextBounds(t, model, "tab-context-copy-relative")
+		last := editorContextBounds(t, model, pencodeTabContextActions[len(pencodeTabContextActions)-1].ref)
 		if menu.X < root.X || menu.X+menu.Width > root.X+root.Width || menu.Y+menu.Height > root.Y+root.Height || last.Y+last.Height > menu.Y+menu.Height {
 			t.Fatalf("tab menu is clipped: menu=%+v root=%+v last=%+v", menu, root, last)
 		}
@@ -66,7 +66,7 @@ func TestPencodeTabContextTargetClipboardAndKeyboard(t *testing.T) {
 	state.Enqueue(input.Event{Kind: input.EventKeyDown, Key: input.KeyUp})
 	state.Enqueue(input.Event{Kind: input.EventKeyUp, Key: input.KeyUp})
 	languageInteractionStep(t, app)
-	if model.tabContext.index != 6 {
+	if model.tabContext.index != len(pencodeTabContextActions)-1 {
 		t.Fatal("keyboard did not select the last menu item")
 	}
 	state.Enqueue(input.Event{Kind: input.EventKeyDown, Key: input.KeyEscape})

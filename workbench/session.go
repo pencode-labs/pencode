@@ -104,7 +104,7 @@ func (s *Session) Close() {
 	}
 }
 
-// ScrollSystem synchronizes comparison panes after wheel/drag input and before
+// ScrollSystem synchronizes virtual views after wheel/drag input and before
 // HTML culling and native control layout consume their scroll positions.
 func (s *Session) ScrollSystem() ecs.SystemConfig {
 	return ecs.SystemConfig{
@@ -113,10 +113,11 @@ func (s *Session) ScrollSystem() ecs.SystemConfig {
 			if s.active != nil && s.active.screen == pencodeWorkspace {
 				model := s.active.model
 				model.syncSourceScroll(model.fontResources)
-				if model.syncSourceChangesScroll(model.fontResources) {
-					// Advance the retained scroll paint window before replacing its
-					// rows, so new controls inherit this frame's clipping geometry.
-					if !model.fullRefresh {
+				previousY := model.sourceState().GraphScrollY
+				if model.syncSourcePanelScroll(model.fontResources) {
+					// A moving graph needs the new clip even during a full refresh.
+					// Otherwise let that refresh apply pending form edits first.
+					if !model.fullRefresh || model.sourceState().GraphScrollY != previousY {
 						if err := model.fontResources.SyncHTML(); err != nil {
 							return err
 						}
@@ -193,7 +194,10 @@ func (s *Session) syncLayout(state *input.State, caretVisible bool) (scrollChang
 		return
 	}
 	model := s.active.model
-	defer s.checkpointWindow(model)
+	// Only checkpoint the settled pane sizes. The close path still saves immediately.
+	if model.resize.target == pencodeResizeNone {
+		defer s.checkpointWindow(model)
+	}
 	defer s.active.icons.trimImages()
 	model.focusQuickControls(model.fontResources, model.surface)
 	model.focusProjectMenu(model.fontResources)
@@ -205,7 +209,7 @@ func (s *Session) syncLayout(state *input.State, caretVisible bool) (scrollChang
 		return
 	}
 	model.bindSourceControls(model.fontResources)
-	if model.syncSourceChangesScroll(model.fontResources) {
+	if model.syncSourcePanelScroll(model.fontResources) {
 		model.refreshRegion(model.fontResources, pencodeRefreshSourcePanel)
 	}
 	model.bindTerminal(model.fontResources, caretVisible)

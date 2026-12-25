@@ -6,6 +6,7 @@ import (
 	"net"
 	"runtime"
 	"slices"
+	"sync"
 	"testing"
 	"testing/iotest"
 
@@ -60,6 +61,53 @@ func TestExtensionInputSplitAndCoalescedFrames(t *testing.T) {
 		if !bytes.Equal(got.Bytes(), want.Bytes()) {
 			t.Fatalf("modified or lost frame at chunk size %d", step)
 		}
+	}
+}
+
+func TestExtensionStderrLabelsPartialLines(t *testing.T) {
+	var logs extensionStderr
+	logs.ready.L = &logs.mu
+	a, b := logs.writer("codex"), logs.writer("other")
+	_, _ = io.WriteString(a, "panic: ")
+	_, _ = io.WriteString(a, "boom\nstack\npart")
+	_, _ = io.WriteString(b, "warning\r\n")
+	_, _ = io.WriteString(a, "tail")
+	logs.finish()
+	got, err := io.ReadAll(&extensionLogReader{logs: &logs.extensionLogs})
+	if want := "[codex] panic: boom\n[codex] stack\n[codex] part\n[other] warning\r\n[codex] tail"; err != nil || string(got) != want {
+		t.Fatalf("merged stderr: %q, %v", got, err)
+	}
+}
+
+func TestExtensionStderrWarmWrites(t *testing.T) {
+	var logs extensionStderr
+	logs.ready.L = &logs.mu
+	w := logs.writer("test")
+	line := []byte("first\nsecond\n")
+	_, _ = w.Write(bytes.Repeat(line, extensionLogLimit/len(line)))
+	if n := testing.AllocsPerRun(1000, func() { _, _ = w.Write(line) }); n != 0 {
+		t.Fatalf("stderr write allocated %v times", n)
+	}
+}
+
+func TestExtensionStderrConcurrentWriters(t *testing.T) {
+	var logs extensionStderr
+	logs.ready.L = &logs.mu
+	var writers sync.WaitGroup
+	for _, id := range []string{"first", "second"} {
+		writers.Go(func() {
+			w := logs.writer(id)
+			line := []byte(id + "\n")
+			for range 100 {
+				_, _ = w.Write(line)
+			}
+		})
+	}
+	writers.Wait()
+	logs.finish()
+	got, err := io.ReadAll(&extensionLogReader{logs: &logs.extensionLogs})
+	if err != nil || bytes.Count(got, []byte("[first] first\n")) != 100 || bytes.Count(got, []byte("[second] second\n")) != 100 {
+		t.Fatalf("interleaved extension output: %q, %v", got, err)
 	}
 }
 
@@ -147,7 +195,7 @@ func TestExtensionBufferWrapAndOverflow(t *testing.T) {
 
 func TestIdleExtensionViewsReleaseBurstStorage(t *testing.T) {
 	serverEnd, extensionEnd := net.Pipe()
-	r := newExtensionRuntime(serverEnd, io.NopCloser(bytes.NewReader(nil)))
+	r := newExtensionRuntime(serverEnd, io.NopCloser(bytes.NewReader(nil)), io.Discard)
 	defer r.Close()
 	defer extensionEnd.Close()
 	var views [8]*extensionPipe

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 	"time"
 	"unsafe"
@@ -98,6 +99,25 @@ func resetPencodeHighlightResult(result *pencodeHighlightResult) {
 	*result = pencodeHighlightResult{spans: spans, lineStarts: lineStarts, sourceStyles: styles, brackets: brackets, diffView: result.diffView, diffInline: result.diffInline}
 }
 
+// Estimate how many neighboring tokens will share a span without walking the
+// whole document twice. An underestimate just falls back to append growth.
+func pencodeSpanCapacity(tokens syntax.TokenSet) int {
+	const sample = 256
+	n := len(tokens.Ranges)
+	if n <= sample {
+		return n
+	}
+	breaks := 0
+	prev := tokens.Ranges[0]
+	for _, r := range tokens.Ranges[1 : sample+1] {
+		if prev.End != r.Start || tokens.Kinds[prev.Kind].Style.Foreground != tokens.Kinds[r.Kind].Style.Foreground {
+			breaks++
+		}
+		prev = r
+	}
+	return int(min(1+(int64(n-1)*int64(breaks)+sample-1)/sample, pencodeHighlightCacheSpanLimit))
+}
+
 func processPencodeHighlight(document highlightDocument, job pencodeHighlightJob, result *pencodeHighlightResult) bool {
 	if job.release {
 		document.Close()
@@ -128,14 +148,15 @@ func processPencodeHighlight(document highlightDocument, job pencodeHighlightJob
 	if job.counted && job.sourceDoc == nil {
 		result.lines, result.characters = job.lines, job.characters
 		if result.err == nil {
-			for offset := 0; offset < source.Len(); {
-				next := indexSnapshotBracket(source, offset)
-				if next < 0 {
-					break
+			offset := 0
+			for part := range source.Chunks(0, source.Len()) {
+				for i := 0; i < len(part); i++ {
+					switch part[i] {
+					case '(', ')', '[', ']', '{', '}':
+						result.brackets.add(source, tokens, offset+i, rune(part[i]))
+					}
 				}
-				offset += next
-				result.brackets.add(source, tokens, offset, rune(source.ByteAt(offset)))
-				offset++
+				offset += len(part)
 			}
 		}
 	} else {
@@ -176,6 +197,13 @@ func processPencodeHighlight(document highlightDocument, job pencodeHighlightJob
 		}
 	}
 	if result.err == nil {
+		if cap(result.spans) < len(tokens.Ranges) || job.lineStyles && cap(result.sourceStyles) < len(tokens.Ranges) {
+			n := pencodeSpanCapacity(tokens)
+			result.spans = slices.Grow(result.spans, n)
+			if job.lineStyles {
+				result.sourceStyles = slices.Grow(result.sourceStyles, n)
+			}
+		}
 		for _, r := range tokens.Ranges {
 			color := pencodeSyntaxColor(tokens.Kinds[r.Kind].Style.Foreground)
 			count := len(result.spans)
@@ -183,7 +211,9 @@ func processPencodeHighlight(document highlightDocument, job pencodeHighlightJob
 				Start: int(r.Start), End: int(r.End), Color: color,
 			})
 			if job.lineStyles && len(result.spans) > count {
-				result.sourceStyles = append(result.sourceStyles, "color:"+color.String())
+				// Reuse the palette's foreground declaration for every occurrence.
+				foreground, _, _ := strings.Cut(tokens.Kinds[r.Kind].CSS, ";")
+				result.sourceStyles = append(result.sourceStyles, foreground)
 			}
 		}
 	}
@@ -297,15 +327,4 @@ func (model *workspaceModel) closeHighlightWorker() {
 		model.highlightWorker = nil
 	}
 	model.highlightRequest = pencodeHighlightJob{}
-}
-
-func indexSnapshotBracket(source piecetree.Snapshot, offset int) int {
-	start := offset
-	for part := range source.Chunks(offset, source.Len()) {
-		if index := strings.IndexAny(part, "()[]{}"); index >= 0 {
-			return offset - start + index
-		}
-		offset += len(part)
-	}
-	return -1
 }

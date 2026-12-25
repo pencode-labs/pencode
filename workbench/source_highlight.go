@@ -2,7 +2,6 @@ package workbench
 
 import (
 	"sort"
-	"strconv"
 
 	"github.com/onix-engine/onix/module"
 	"github.com/onix-engine/onix/scene"
@@ -39,7 +38,7 @@ func (t *sourceTab) sourceText(side int) string {
 
 func (m *workspaceModel) renderSourceHighlight() {
 	tab := m.sourceState().activeTab()
-	if tab == nil || tab.Binary || tab.SubmoduleSummary != "" {
+	if tab == nil || tab.Binary || tab.SubmoduleSummary != "" || tab.overviewTab() {
 		return
 	}
 	m.ensureSyntaxTheme()
@@ -82,6 +81,19 @@ func (m *workspaceModel) acceptSourceHighlight(result *pencodeHighlightResult) b
 	if tab == nil || job.revision != m.highlightRevision || job.theme != m.syntaxTheme || job.definitions != m.syntaxDefinitions {
 		return false
 	}
+	if g := tab.graph; g != nil {
+		h := g.pending
+		if h == nil || job.sourceDoc != h {
+			return false
+		}
+		g.pending = nil
+		h.theme, h.definitions, h.ready = job.theme, job.definitions, true
+		h.spans, result.spans = result.spans, h.spans
+		h.lineStarts, result.lineStarts = result.lineStarts, h.lineStarts
+		h.styles, result.sourceStyles = result.sourceStyles, h.styles
+		m.scheduleSyntaxMemoryRelease()
+		return true
+	}
 	for side := range tab.Highlight {
 		h := &tab.Highlight[side]
 		if job.sourceDoc != h || job.source != tab.sourceText(side) {
@@ -111,27 +123,35 @@ func (m *workspaceModel) acceptSourceHighlight(result *pencodeHighlightResult) b
 
 // Source line numbers map the aligned diff rows back to original byte offsets,
 // preserving multiline comments/strings and UTF-8 through inserted blank rows.
-func (h *sourceHighlight) renderLine(b *sourceVNodeView, text string, number int) {
+func (h *sourceHighlight) renderLine(b *sourceVNodeView, text string, number, byteOffset int) {
 	if !h.ready || number <= 0 || number > len(h.lineStarts) {
 		b.content(text)
 		return
 	}
-	start := h.lineStarts[number-1]
+	start := h.lineStarts[number-1] + byteOffset
 	end, offset := start+len(text), start
 	first := sort.Search(len(h.spans), func(i int) bool { return h.spans[i].End > start })
+	emit := func(from, to int, style string) {
+		b.openKey("span", uint64(from-start+1))
+		if style != "" {
+			b.attr("style", style)
+		}
+		b.content(text[from-start : to-start])
+		b.close()
+	}
 	for i := first; i < len(h.spans) && h.spans[i].Start < end; i++ {
 		span := h.spans[i]
 		from, to := max(offset, span.Start), min(end, span.End)
 		if from > offset {
-			b.text("span", strconv.Itoa(offset), text[offset-start:from-start])
+			emit(offset, from, "")
 		}
 		if to > from {
-			b.text("span", strconv.Itoa(from), text[from-start:to-start], "style", h.styles[i])
+			emit(from, to, h.styles[i])
 		}
 		offset = max(offset, to)
 	}
 	if offset < end {
-		b.text("span", strconv.Itoa(offset), text[offset-start:])
+		emit(offset, end, "")
 	}
 }
 

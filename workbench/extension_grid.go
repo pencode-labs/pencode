@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/onix-engine/onix/ecs"
+	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/module"
 	"github.com/onix-engine/onix/scene"
 	uinode "github.com/onix-engine/onix/scene/node"
@@ -119,23 +120,32 @@ type pencodeGridMeasurement struct {
 	row int
 }
 
+const pencodeGridRowHeaderWidth = 48
+
+var pencodeGridRowHeaderAttrs = []htmlui.VNodeAttribute{
+	{Name: "style", Value: fmt.Sprintf("position:sticky;left:0;width:%dpx;height:0;z-index:1", pencodeGridRowHeaderWidth)},
+}
+
 type pencodeVirtualGrid struct {
 	node                          *uinode.Node
 	remote                        *pencodeGridSource
 	ref, id, content              string
 	styles                        []string
 	cells                         []pencodeGridCell
-	nodes                         []htmlui.VNode
+	nodes, headers                []htmlui.VNode
+	pinnedCells                   []htmlui.VNode
+	pinnedAttrs                   []htmlui.VNodeAttribute
 	records                       []htmlui.VNode
 	attributes                    [][7]htmlui.VNodeAttribute
 	metadata                      []*uinode.Node
 	chunks                        []pencodeRenderedFindChunk
 	measurements                  []pencodeGridMeasurement
 	rows, columns                 pencodeGridAxis
+	highlight                     pencodeGridHighlight
 	component, area               ecs.Entity
 	firstRow, endRow              int
-	highlightedRow                int
-	highlightedColumn             int
+	pinnedRow, pinnedChunk        int
+	pinnedTop, pinnedHeight       float64
 	revealCell                    [2]int
 	focusOffset                   int
 	firstColumn, endColumn        int
@@ -165,7 +175,7 @@ func parsePencodeGrid(node *uinode.Node, source string) (*pencodeVirtualGrid, er
 	if err != nil {
 		return nil, err
 	}
-	g.columns, err = newPencodeGridAxis(data.Columns, data.ColumnWidth, 48, data.ColumnSizes)
+	g.columns, err = newPencodeGridAxis(data.Columns, data.ColumnWidth, pencodeGridRowHeaderWidth, data.ColumnSizes)
 	if err != nil {
 		return nil, err
 	}
@@ -178,6 +188,9 @@ func parsePencodeGrid(node *uinode.Node, source string) (*pencodeVirtualGrid, er
 	// Remove the payload before the template is cloned into the live DOM.
 	node.RemoveAttr("data-pencode-grid")
 	node.SetAttr("role", "grid")
+	if _, ok := node.Attr("data-pencode-highlight-rows"); ok {
+		node.SetAttr("aria-multiselectable", "true")
+	}
 	node.SetAttr("aria-rowcount", strconv.Itoa(data.Rows+1))
 	node.SetAttr("aria-colcount", strconv.Itoa(data.Columns+1))
 	g.updateExtent()
@@ -241,32 +254,54 @@ func pencodeGridColumn(index int) string {
 	return string(name[i:])
 }
 
-func (g *pencodeVirtualGrid) render(target *htmlui.View) {
+func (g *pencodeVirtualGrid) render(target *htmlui.View, theme *pencodeTheme) {
 	const autoHeightClass = "pencode-grid-cell pencode-grid-auto-height"
-	rowCount, columnCount := g.endRow-g.firstRow, g.endColumn-g.firstColumn
-	count := rowCount * columnCount
+	firstColumn := max(1, g.firstColumn)
+	rowCount, columnCount := g.endRow-g.firstRow, g.endColumn-firstColumn+1
 	// A bounded ring retains attributes for overlapping cells as the window moves.
 	// Only incoming cells need new strings; native keyed reconciliation reuses DOM.
 	if rowCount > g.cacheRows || columnCount > g.cacheColumns {
 		g.cacheRows, g.cacheColumns = max(g.cacheRows, rowCount), max(g.cacheColumns, columnCount)
-		for len(g.records) < g.cacheRows*g.cacheColumns {
-			g.records = append(g.records, htmlui.VNode{})
-			g.attributes = append(g.attributes, [7]htmlui.VNodeAttribute{})
-			g.metadata = append(g.metadata, &uinode.Node{Type: uinode.ElementNode, Data: "div", Parent: g.node})
-		}
 		clear(g.records)
 	}
-	for len(g.nodes) < count {
-		g.nodes = append(g.nodes, htmlui.VNode{})
+	// The pinned row owns a slot outside the rotating viewport cache.
+	cacheRows, endRow := g.cacheRows, g.endRow
+	if g.pinnedRow != 0 {
+		cacheRows++
+		endRow++
+		g.pinnedCells = g.pinnedCells[:0]
 	}
+	for len(g.records) < cacheRows*g.cacheColumns {
+		g.records = append(g.records, htmlui.VNode{})
+		g.attributes = append(g.attributes, [7]htmlui.VNodeAttribute{})
+		g.metadata = append(g.metadata, &uinode.Node{Type: uinode.ElementNode, Data: "div", Parent: g.node})
+	}
+	g.nodes, g.headers = g.nodes[:0], g.headers[:0]
 	g.chunks = g.chunks[:0]
 	g.measurements = g.measurements[:0]
-	n := 0
-	for r := g.firstRow; r < g.endRow; r++ {
+	for index := g.firstRow; index < endRow; index++ {
+		pinned := index == g.endRow
+		r, cacheRow := index, index%g.cacheRows
+		if pinned {
+			r, cacheRow = g.pinnedRow, g.cacheRows
+		} else if r != 0 && r == g.pinnedRow {
+			continue
+		}
+		selectedRow := g.highlight.contains(r)
 		y := g.rows.offset(r)
 		height := g.rows.offset(r+1) - y
-		cellIndex := sort.Search(len(g.cells), func(i int) bool { c := &g.cells[i]; return c.row > r || c.row == r && c.column >= g.firstColumn })
-		for c := g.firstColumn; c < g.endColumn; c++ {
+		if pinned {
+			g.pinnedChunk = len(g.chunks)
+			y = 0
+			if height != g.pinnedHeight {
+				g.pinnedHeight = height
+				style := fmt.Sprintf("position:sticky;top:%gpx;height:%gpx;z-index:2;background:var(--vscode-editorWidget-background)", g.pinnedTop, height)
+				g.pinnedAttrs = append(g.pinnedAttrs[:0], htmlui.VNodeAttribute{Name: "style", Value: theme.resolveCSS(style)})
+			}
+		}
+		cellIndex := sort.Search(len(g.cells), func(i int) bool { c := &g.cells[i]; return c.row > r || c.row == r && c.column >= firstColumn })
+		// Reserve the first cache slot of each row for its sticky heading.
+		for c := 0; c < g.endColumn; c = max(c+1, firstColumn) {
 			key := uint64(r)*uint64(g.columns.count) + uint64(c) + 1
 			var cell *pencodeGridCell
 			if cellIndex < len(g.cells) && g.cells[cellIndex].row == r && g.cells[cellIndex].column == c {
@@ -277,7 +312,10 @@ func (g *pencodeVirtualGrid) render(target *htmlui.View) {
 			if cell != nil {
 				visible, renderStart = g.cellText(cell)
 			}
-			slot := (r%g.cacheRows)*g.cacheColumns + c%g.cacheColumns
+			slot := cacheRow * g.cacheColumns
+			if c != 0 {
+				slot += 1 + (c-1)%(g.cacheColumns-1)
+			}
 			vnode, attrs := &g.records[slot], &g.attributes[slot]
 			if vnode.Key != key {
 				value, css, class, role := "", "", "pencode-grid-cell", "gridcell"
@@ -313,20 +351,31 @@ func (g *pencodeVirtualGrid) render(target *htmlui.View) {
 			}
 			// The attribute backing array can move while growing the first window.
 			vnode.Attributes = attrs[:6]
-			if r > 0 && r == g.highlightedRow && (g.highlightedColumn == 0 || c == g.highlightedColumn) {
+			if selectedRow || c != 0 && c == g.highlight.column && r == g.highlight.anchor {
 				vnode.Attributes = attrs[:]
 			}
-			g.nodes[n] = *vnode
+			if pinned {
+				g.pinnedCells = append(g.pinnedCells, *vnode)
+			} else if c == 0 {
+				g.headers = append(g.headers, *vnode)
+			} else {
+				g.nodes = append(g.nodes, *vnode)
+			}
 			if cell != nil {
 				g.chunks = append(g.chunks, pencodeRenderedFindChunk{node: g.metadata[slot], start: cell.start + renderStart, end: cell.start + renderStart + len(visible)})
 				if attrs[1].Value == autoHeightClass {
 					g.measurements = append(g.measurements, pencodeGridMeasurement{attrs[0].Value, r})
 				}
 			}
-			n++
 		}
 	}
-	target.Keyed(g.ref, g.nodes[:count])
+	// The zero-height heading layer leaves the pinned row at the grid origin.
+	g.nodes = append(g.nodes, htmlui.VNode{Tag: "div", Attributes: pencodeGridRowHeaderAttrs, Children: g.headers})
+	if g.pinnedRow != 0 {
+		g.pinnedCells = append(g.pinnedCells, htmlui.VNode{Tag: "div", Attributes: pencodeGridRowHeaderAttrs, Children: g.pinnedCells[:1]})
+		g.nodes = append(g.nodes, htmlui.VNode{Key: ^uint64(0), Tag: "div", Attributes: g.pinnedAttrs, Children: g.pinnedCells[1:]})
+	}
+	target.Keyed(g.ref, g.nodes)
 }
 
 func (g *pencodeVirtualGrid) fitRows(world *module.Content, surface ecs.Entity) (changed bool) {
@@ -366,26 +415,113 @@ func (g *pencodeVirtualGrid) renderExtent(target *htmlui.View) {
 	}
 }
 
-// Hit-test the cell rectangle so padding and empty cells are selectable too.
-func (g *pencodeVirtualGrid) highlightAt(world *module.Content, x, y float32) {
+// Each pair of boundaries is a half-open row range. Keep the pre-drag ranges
+// for Ctrl/Cmd so reversing a drag restores the original selection.
+type pencodeGridHighlight struct {
+	rows, base          []int
+	anchor, column, tip int
+	remove              bool
+}
+
+func (h *pencodeGridHighlight) contains(row int) bool {
+	return sort.SearchInts(h.rows, row+1)%2 != 0
+}
+
+func (h *pencodeGridHighlight) begin(row, column int, toggle, extend bool) {
+	if !extend || h.anchor == 0 || h.column != 0 || column != 0 || row == 0 {
+		h.anchor = row
+	}
+	h.column, h.tip = column, 0
+	h.base = h.base[:0]
+	if column != 0 || row == 0 {
+		h.rows = h.rows[:0]
+		return
+	}
+	h.remove = toggle && !extend && h.contains(row)
+	if toggle {
+		h.base, h.rows = h.rows, h.base
+	}
+	h.extend(row)
+}
+
+func (h *pencodeGridHighlight) extend(row int) {
+	h.tip = row
+	first, end := min(h.anchor, row), max(h.anchor, row)+1
+	left, right := sort.SearchInts(h.base, first), sort.SearchInts(h.base, end+1)
+	// Only emit a boundary when the selection changes across that edge.
+	h.rows = append(h.rows[:0], h.base[:left]...)
+	if (left%2 == 0) != h.remove {
+		h.rows = append(h.rows, first)
+	}
+	if (right%2 == 0) != h.remove {
+		h.rows = append(h.rows, end)
+	}
+	h.rows = append(h.rows, h.base[right:]...)
+}
+
+func (g *pencodeVirtualGrid) togglePin(world *module.Content, row int) {
+	scroll := world.Ref[scene.UIScroll](g.area)
+	if scroll == nil {
+		return
+	}
+	if g.pinnedRow == row {
+		g.pinnedRow = 0
+	} else {
+		g.pinnedRow = row
+		g.pinnedTop = g.rows.offset(row) + float64(g.originY+scroll.Position[1])
+	}
+	g.pinnedHeight = 0
+	world.UpdateState[*pencodeCustomDocument, struct{}](g.component, func(*struct{}) {})
+}
+
+func (g *pencodeVirtualGrid) hitAt(world *module.Content, x, y float32) (row, column int) {
 	transform := world.Ref[scene.UIGlobalTransform](g.area)
 	scroll := world.Ref[scene.UIScroll](g.area)
 	if transform == nil || scroll == nil {
-		return
+		return 0, 0
 	}
 	matrix := &transform.Matrix
-	x = (x-matrix[12])/matrix[0] - scroll.Position[0] - g.originX
-	y = (y-matrix[13])/matrix[5] - scroll.Position[1] - g.originY
-	row, column := g.rows.indexAt(float64(y)), g.columns.indexAt(float64(x))
+	y = (y - matrix[13]) / matrix[5]
+	if g.pinnedRow != 0 && float64(y) >= g.pinnedTop && float64(y) < g.pinnedTop+g.pinnedHeight {
+		row = g.pinnedRow
+	} else {
+		row = g.rows.indexAt(float64(y - scroll.Position[1] - g.originY))
+		if row != 0 && row == g.pinnedRow {
+			return row, -1
+		}
+	}
+	viewportX := (x - matrix[12]) / matrix[0]
+	x = viewportX - scroll.Position[0] - g.originX
+	if x < 0 {
+		return row, -1
+	}
+	if min(viewportX, x) >= pencodeGridRowHeaderWidth {
+		column = g.columns.indexAt(float64(x))
+	}
+	return row, column
+}
+
+// Hit-test the cell rectangle so padding and empty cells are selectable too.
+func (g *pencodeVirtualGrid) highlightAt(world *module.Content, state *input.State, x, y float32, dragging bool) {
+	row, column := g.hitAt(world, x, y)
+	if dragging {
+		row = max(1, min(row, g.rows.count-1))
+		if row != g.highlight.tip {
+			g.highlight.extend(row)
+			world.UpdateState[*pencodeCustomDocument, struct{}](g.component, func(*struct{}) {})
+		}
+		return
+	}
 	attribute := "data-pencode-highlight-cells"
 	if column == 0 {
 		attribute = "data-pencode-highlight-rows"
 	}
-	if _, enabled := g.node.Attr(attribute); !enabled || x < 0 || row == 0 || row == g.rows.count || column == g.columns.count {
+	if _, enabled := g.node.Attr(attribute); !enabled || row == 0 || row == g.rows.count || column < 0 || column == g.columns.count {
 		row, column = 0, 0
 	}
-	if g.highlightedRow != row || g.highlightedColumn != column {
-		g.highlightedRow, g.highlightedColumn = row, column
+	if g.highlight.anchor != row || g.highlight.column != column || g.highlight.tip != 0 {
+		toggle, extend := treeSelectionModifiers(state)
+		g.highlight.begin(row, column, toggle, extend)
 		world.UpdateState[*pencodeCustomDocument, struct{}](g.component, func(*struct{}) {})
 	}
 }
@@ -525,11 +661,52 @@ func (g *pencodeVirtualGrid) reveal(world *module.Content, offset int) bool {
 	}
 	center := [2]float32{g.originX + float32((g.columns.offset(cell.column)+g.columns.offset(cell.column+1))/2), g.originY + float32((g.rows.offset(cell.row)+g.rows.offset(cell.row+1))/2)}
 	for axis := range 2 {
-		position := min(float32(0), max(-max(float32(0), scroll.ContentSize[axis]-scroll.ViewportSize[axis]), scroll.ViewportSize[axis]/2-center[axis]))
+		if axis == 1 && cell.row == g.pinnedRow {
+			continue
+		}
+		target := scroll.ViewportSize[axis] / 2
+		if axis == 1 && g.pinnedRow != 0 {
+			top, bottom := float32(g.pinnedTop), float32(g.pinnedTop+g.pinnedHeight)
+			if target >= top && target < bottom {
+				if top > scroll.ViewportSize[axis]-bottom {
+					target = top / 2
+				} else {
+					target = (bottom + scroll.ViewportSize[axis]) / 2
+				}
+			}
+		}
+		position := min(float32(0), max(-max(float32(0), scroll.ContentSize[axis]-scroll.ViewportSize[axis]), target-center[axis]))
 		changed = changed || position != scroll.Position[axis]
 		scroll.Position[axis], scroll.Momentum[axis] = position, 0
 	}
 	return changed
+}
+
+// Copy disjoint ranges in sheet order, preserving selected blank rows and
+// leading empty columns without visiting cells in the gaps.
+func (g *pencodeVirtualGrid) copyRows() string {
+	var b strings.Builder
+	rows := g.highlight.rows
+	for i := 0; i < len(rows); i += 2 {
+		first, end := rows[i], rows[i+1]
+		cell := sort.Search(len(g.cells), func(j int) bool { return g.cells[j].row >= first })
+		for row := first; row < end; row++ {
+			if row != rows[0] {
+				b.WriteByte('\n')
+			}
+			column := 1
+			for cell < len(g.cells) && g.cells[cell].row == row {
+				c := &g.cells[cell]
+				for range c.column - column {
+					b.WriteByte('\t')
+				}
+				b.WriteString(c.value)
+				column = c.column
+				cell++
+			}
+		}
+	}
+	return b.String()
 }
 
 // Only copying expands sparse cell boundaries into TSV. The search index stays

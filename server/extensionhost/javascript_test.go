@@ -86,7 +86,7 @@ func TestOfficeViewerRegistersWithGoHost(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(directory, "dist/office-viewer.mjs")); err != nil {
 		t.Skip("build office-viewer first with npm ci && npm run build")
 	}
-	registration, err := Register(t.Context(), directory, "office-viewer", false)
+	registration, err := Register(t.Context(), directory, "office-viewer", false, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}

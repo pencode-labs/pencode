@@ -384,3 +384,63 @@ func TestPencodeSpanRebaseReusesStorage(t *testing.T) {
 		t.Fatalf("rebasing fragmented or shifted tokens incorrectly: %v", dst)
 	}
 }
+
+func TestPencodeSpanOverlayBoundaries(t *testing.T) {
+	base := []scene.TextSpan2D{
+		{Start: 0, End: 3, Color: graphics.Black},
+		{Start: 4, End: 7, Color: graphics.White},
+		{Start: 7, End: 9, Color: graphics.Black},
+	}
+	for start := 0; start < 10; start++ {
+		for end := start + 1; end <= 10; end++ {
+			overlay := []scene.TextSpan2D{{Start: start, End: start + 1, Color: graphics.Black}}
+			if end > start+1 {
+				overlay = append(overlay, scene.TextSpan2D{Start: end - 1, End: end, Color: graphics.Black})
+			}
+			var want []scene.TextSpan2D
+			for i := range 10 {
+				color := pencodeTestColour(base, i)
+				if i == start || i == end-1 {
+					color = graphics.Black
+				}
+				if color.A > 0 {
+					want = appendPencodeSpan(want, scene.TextSpan2D{Start: i, End: i + 1, Color: color})
+				}
+			}
+			if got := overlayLanguageSpans(nil, base, overlay); !slices.Equal(got, want) {
+				t.Fatalf("overlay %v: got %v, want %v", overlay, got, want)
+			}
+		}
+	}
+}
+
+func TestPencodeSpanEditBoundaries(t *testing.T) {
+	// Include gaps, adjacent tokens, and a deletion that joins equal colors.
+	source := []scene.TextSpan2D{{Start: 1, End: 4, Color: graphics.Black}, {Start: 4, End: 6, Color: graphics.White}, {Start: 8, End: 11, Color: graphics.Black}}
+	for start := 0; start <= 12; start++ {
+		for end := start; end <= 12; end++ {
+			for _, inserted := range []int{0, 1, 3} {
+				got := rebasePencodeSpans(nil, source, start, end, start+inserted)
+				var want []scene.TextSpan2D
+				for pos := 0; pos < 12+inserted-(end-start); pos++ {
+					original := pos
+					switch {
+					case pos >= start+inserted:
+						original += end - start - inserted
+					case pos >= start:
+						original = start
+						if start > 0 && pencodeTestColour(source, start-1).A > 0 {
+							original--
+						}
+					}
+					if color := pencodeTestColour(source, original); color.A > 0 {
+						want = appendPencodeSpan(want, scene.TextSpan2D{Start: pos, End: pos + 1, Color: color})
+					}
+				}
+				if !slices.Equal(got, want) {
+					t.Fatalf("replace [%d,%d) with %d bytes: got %v, want %v", start, end, inserted, got, want)
+				}
+			}
+		}
+	}
+}

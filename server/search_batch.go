@@ -4,7 +4,11 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
+	"slices"
 
+	"github.com/pencode-labs/pencode/internal/buffer"
+	"github.com/pencode-labs/pencode/protocol"
 	"github.com/pencode-labs/pencode/textsearch"
 )
 
@@ -20,11 +24,30 @@ type literalSearchBatch struct {
 	data []byte
 }
 
-func (b *literalSearchBatch) append(path string, content []byte) {
+// Grow geometrically, including space for the NUL record separator.
+func (b *literalSearchBatch) reserve(size int) {
+	if needed := len(b.data) + size + 1; needed > cap(b.data) {
+		b.data = slices.Grow(b.data, max(needed, 2*cap(b.data))-len(b.data))
+	}
+}
+
+// Read directly into the batch tail. Only commit a complete text file, so a
+// failed read or embedded NUL cannot shift subsequent ripgrep record numbers.
+func (b *literalSearchBatch) read(path string, r io.Reader, size int) bool {
 	start := len(b.data)
-	b.data = append(b.data, content...)
-	b.docs = append(b.docs, searchBuffer{path, start, len(b.data)})
-	b.data = append(b.data, 0)
+	b.reserve(size)
+	data, err := buffer.AppendReadAll(b.data, r, size, protocol.TextSearchFileLimit)
+	if err != nil || !searchableText(data[start:]) {
+		b.data = data[:start]
+		return false
+	}
+	b.commit(path, data)
+	return true
+}
+
+func (b *literalSearchBatch) commit(path string, data []byte) {
+	b.docs = append(b.docs, searchBuffer{path, len(b.data), len(data)})
+	b.data = append(data, 0)
 }
 
 func (b *literalSearchBatch) search(ctx context.Context, p *textsearch.Pattern, result *searchResults) error {

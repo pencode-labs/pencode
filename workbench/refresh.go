@@ -7,7 +7,7 @@ import (
 	"github.com/pencode-labs/pencode/peb"
 )
 
-type pencodeRefresh uint8
+type pencodeRefresh uint16
 
 const (
 	pencodeRefreshEditor pencodeRefresh = 1 << iota
@@ -18,6 +18,9 @@ const (
 	pencodeRefreshSave
 	pencodeRefreshGit
 	pencodeRefreshFolderSearch
+	pencodeRefreshLayout
+	pencodeRefreshCodeGraph
+	pencodeRefreshGraphPicker
 )
 
 func (m *workspaceModel) refreshRegion(world *module.Content, region pencodeRefresh) {
@@ -110,8 +113,25 @@ func (m *workspaceModel) patchWorkbench(c module.ContentRenderContext[appProps, 
 		view.Keyed("source-pane", s.panelView.nodes())
 		s.RenderRevision++
 	}
+	if regions&pencodeRefreshCodeGraph != 0 {
+		s := m.sourceState()
+		if tab := s.activeTab(); tab != nil && tab.graph != nil {
+			s.view.reset()
+			m.renderSourceTabs(&s.view)
+			view.Keyed("source-content", s.view.nodes())
+			s.RenderRevision++
+		}
+	}
+	if regions&pencodeRefreshGraphPicker != 0 {
+		s := m.sourceState()
+		m.renderSourceOverlay(view, s)
+		s.RenderRevision++
+	}
 	if regions&pencodeRefreshFolderSearch != 0 && m.folderSearch.open {
 		m.renderFolderSearchBindings(view)
+	}
+	if regions&pencodeRefreshLayout != 0 {
+		m.renderWorkbenchResize(view)
 	}
 	view.PatchBindings()
 	return true

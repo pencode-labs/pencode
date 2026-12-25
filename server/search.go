@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/pencode-labs/pencode/internal/buffer"
+	"github.com/pencode-labs/pencode/internal/parallel"
 	"github.com/pencode-labs/pencode/internal/ripgrep"
 	"github.com/pencode-labs/pencode/protocol"
 	"github.com/pencode-labs/pencode/textsearch"
@@ -56,26 +57,6 @@ func (s *services) searchText(ctx context.Context, root string, d *protocol.Deco
 		return err
 	}
 	defer r.Close()
-	var data *buffer.Buffer
-	defer func() { buffer.Put(data) }()
-	result := searchResults{budget: 12}
-	var batch literalSearchBatch
-	add := func(name string, content []byte) error {
-		if bytes.IndexByte(content, 0) >= 0 || !utf8.Valid(content) {
-			result.Skipped++
-			return nil
-		}
-		if !p.Literal() {
-			var count int
-			result.scratch, count = p.FindRange(content, result.scratch, 0, len(content), result.remaining(), true)
-			return result.record(name, content, result.scratch, count)
-		}
-		batch.append(name, content)
-		if len(batch.data) >= protocol.TextSearchFileLimit || len(batch.docs) >= 256 {
-			return batch.search(ctx, p, &result)
-		}
-		return nil
-	}
 	// Walk from the registered workspace root. Only ripgrep's glob receives
 	// the requested scope, so a directory symlink never becomes an explicit
 	// command-line path that ripgrep would follow outside the workspace.
@@ -107,62 +88,154 @@ func (s *services) searchText(ctx context.Context, root string, d *protocol.Deco
 		args = append(args, textsearch.LiteralArgs(literal, sensitive)...)
 	}
 	args = append(args, "--", ".")
-	err = ripgrep.Run(ctx, root, nil, args, func(out *bufio.Reader) error {
-		return ripgrep.Records(out, func(record []byte) error {
+	result := searchResults{budget: 12}
+	candidates := func(visit func(searchCandidate) error) error {
+		err := ripgrep.Run(ctx, root, nil, args, func(out *bufio.Reader) error {
+			return ripgrep.Records(out, func(record []byte) error {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				record = bytes.TrimPrefix(record, []byte("./"))
+				if !filter.Matches(record) {
+					return nil
+				}
+				name := string(record)
+				if _, open := documents[name]; open {
+					return nil
+				}
+				if !fs.ValidPath(name) || directory != "." && !strings.HasPrefix(name, directory+"/") {
+					return protocol.ErrProtocol
+				}
+				return visit(searchCandidate{path: name, limit: result.remaining()})
+			})
+		})
+		if err != nil {
+			return err
+		}
+		// An open document replaces its disk version even when only one matches.
+		for name, content := range documents {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			record = bytes.TrimPrefix(record, []byte("./"))
-			if !filter.Matches(record) {
-				return nil
+			if (directory == "." || strings.HasPrefix(name, directory+"/")) && filter.Matches(name) && !protocol.IsBinaryFile(name) {
+				if err := visit(searchCandidate{path: name, content: content, limit: result.remaining()}); err != nil {
+					return err
+				}
 			}
-			name := string(record)
-			if _, open := documents[name]; open {
-				return nil
-			}
-			if !fs.ValidPath(name) || directory != "." && !strings.HasPrefix(name, directory+"/") {
-				return protocol.ErrProtocol
-			}
-			f, err := r.Open(filepath.FromSlash(name))
-			if err != nil {
+		}
+		return nil
+	}
+	if p.Literal() {
+		var batch literalSearchBatch
+		err = candidates(func(in searchCandidate) error {
+			if !batch.add(r, in) {
 				result.Skipped++
 				return nil
 			}
-			defer f.Close()
-			info, err := f.Stat()
-			if err != nil || !info.Mode().IsRegular() || info.Size() > protocol.TextSearchFileLimit {
-				result.Skipped++
-				return nil
+			if len(batch.data) >= protocol.TextSearchFileLimit || len(batch.docs) >= 256 {
+				return batch.search(ctx, p, &result)
 			}
-			if data == nil {
-				data = buffer.Get(int(info.Size()) + 1)
-			}
-			if err := data.ReadAll(f, int(info.Size()), protocol.TextSearchFileLimit); err != nil {
-				result.Skipped++
-				return nil
-			}
-			return add(name, data.Bytes)
+			return nil
 		})
-	})
+		if err == nil {
+			err = batch.search(ctx, p, &result)
+		}
+	} else {
+		err = result.searchRegexp(ctx, r, p, candidates)
+	}
 	if err != nil {
-		return err
-	}
-	// An open document replaces its disk version even when only one matches.
-	for name, content := range documents {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if (directory == "." || strings.HasPrefix(name, directory+"/")) && filter.Matches(name) && !protocol.IsBinaryFile(name) {
-			if err := add(name, content); err != nil {
-				return err
-			}
-		}
-	}
-	if err := batch.search(ctx, p, &result); err != nil {
 		return err
 	}
 	result.encode(e)
 	return nil
+}
+
+type searchCandidate struct {
+	path    string
+	content []byte // nil for a file on disk
+	limit   int
+}
+
+func openSearchFile(r *os.Root, name string) (*os.File, int) {
+	f, err := r.Open(filepath.FromSlash(name))
+	if err != nil {
+		return nil, 0
+	}
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > protocol.TextSearchFileLimit {
+		f.Close()
+		return nil, 0
+	}
+	return f, int(info.Size())
+}
+
+func (batch *literalSearchBatch) add(r *os.Root, in searchCandidate) bool {
+	if in.content != nil {
+		if !searchableText(in.content) {
+			return false
+		}
+		batch.reserve(len(in.content))
+		batch.commit(in.path, append(batch.data, in.content...))
+		return true
+	}
+	f, size := openSearchFile(r, in.path)
+	if f == nil {
+		return false
+	}
+	defer f.Close()
+	return batch.read(in.path, f, size)
+}
+
+type regexpSearchSlot struct {
+	data    *buffer.Buffer
+	content []byte
+	matches []textsearch.Match
+	count   int
+}
+
+func (result *searchResults) searchRegexp(ctx context.Context, r *os.Root, p *textsearch.Pattern, candidates func(func(searchCandidate) error) error) error {
+	slots := make([]regexpSearchSlot, parallel.Width())
+	defer func() {
+		for i := range slots {
+			buffer.Put(slots[i].data)
+		}
+	}()
+	return parallel.Ordered(ctx, slots, candidates, func(in searchCandidate, slot *regexpSearchSlot) {
+		slot.count = -1
+		content := in.content
+		if content == nil {
+			f, size := openSearchFile(r, in.path)
+			if f == nil {
+				return
+			}
+			if slot.data == nil {
+				slot.data = buffer.Get(size + 1)
+			}
+			err := slot.data.ReadAll(f, size, protocol.TextSearchFileLimit)
+			f.Close()
+			if err != nil {
+				return
+			}
+			content = slot.data.Bytes
+		}
+		if !searchableText(content) || ctx.Err() != nil {
+			return
+		}
+		slot.content = content
+		slot.matches, slot.count = p.FindRange(content, slot.matches, 0, len(content), in.limit, true)
+	}, func(in searchCandidate, slot *regexpSearchSlot) error {
+		if slot.count < 0 {
+			result.Skipped++
+			return nil
+		}
+		// Earlier files may have consumed part of this slot's preview budget.
+		shown := min(len(slot.matches), result.remaining())
+		return result.record(in.path, slot.content, slot.matches[:shown], slot.count)
+	})
+}
+
+func searchableText(content []byte) bool {
+	return bytes.IndexByte(content, 0) < 0 && utf8.Valid(content)
 }
 
 var globEscape = strings.NewReplacer(`\`, `\\`, "*", `\*`, "?", `\?`, "[", `\[`, "]", `\]`, "{", `\{`, "}", `\}`)

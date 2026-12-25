@@ -3,6 +3,7 @@ package workbench
 import (
 	"fmt"
 	"math"
+	"math/bits"
 	"path"
 	"runtime"
 	"strconv"
@@ -31,12 +32,14 @@ type pencodeExtensionInvocation struct {
 	x, y    float32
 }
 type pencodeExtensionUIState struct {
+	busyDeadline        time.Time
 	invocations         map[string]pencodeExtensionInvocation
 	overlay, panel      *pencodeExtensionSurface
 	editor              *pencodeExtensionSurface
 	wrapper             *htmlui.Definition[pencodeExtensionSurfaceProps, struct{}]
 	surfaces            []*pencodeExtensionSurface
 	selection           pencodeExtensionTextSelection
+	busyMask            uint32
 	revealNotifications bool
 }
 type pencodeExtensionSurfaceProps struct {
@@ -122,6 +125,7 @@ type pencodeExtensionSurface struct {
 	revision                       uint64
 	tabOrder                       uint64
 	x, y                           float32
+	busySlot                       uint8
 	fill                           bool
 	restoreTabScroll               bool
 	needsFocus, visible            bool
@@ -189,10 +193,14 @@ func (model *workspaceModel) applyProjectExtensionUI(project *pencodeProject, ow
 	state := &model.projectActions(project).ui
 	active := project == model.activeProjectState()
 	var surface *pencodeExtensionSurface
+	var busySlots uint32
 	for _, candidate := range state.surfaces {
 		if candidate.owner == owner && candidate.ui.ID == ui.ID {
 			surface = candidate
 			break
+		}
+		if candidate.ui.Kind == peb.EditorTab {
+			busySlots |= 1 << candidate.busySlot
 		}
 	}
 	if ui.Close {
@@ -266,6 +274,9 @@ func (model *workspaceModel) applyProjectExtensionUI(project *pencodeProject, ow
 	} else if ui.Kind == peb.EditorTab {
 		if fresh {
 			surface.tabOrder = editorTabSequence.Add(1)
+			// Offset bindings live as long as the workbench. Reuse their IDs
+			// when tabs close, even across projects and extension restarts.
+			surface.busySlot = uint8(bits.TrailingZeros32(^busySlots))
 		}
 		if fresh || ui.View == nil {
 			if active {
@@ -339,7 +350,7 @@ func (s *pencodeExtensionSurface) setView(view *peb.EditorView) error {
 		scrollPrefix = s.prefix + "scroll/"
 		controlPrefix = s.prefix + "control-"
 	}
-	outer, err := extensionMarkup(source, &s.outer, false, scrollPrefix, controlPrefix)
+	outer, err := extensionMarkup(source, &s.outer, false, scrollPrefix, controlPrefix, "")
 	if err != nil {
 		return err
 	}
@@ -359,11 +370,7 @@ func (s *pencodeExtensionSurface) setView(view *peb.EditorView) error {
 		if old := previous[part.Ref]; old != nil {
 			prior = &old.pencodeExtensionMarkup
 		}
-		var regionScrollPrefix string
-		if scrollPrefix != "" {
-			regionScrollPrefix = scrollPrefix + "region/" + part.Ref + "/"
-		}
-		content, err := extensionMarkup(part.HTML, prior, len(part.HTML) < len(view.HTML)/2, regionScrollPrefix, controlPrefix)
+		content, err := extensionMarkup(part.HTML, prior, len(part.HTML) < len(view.HTML)/2, scrollPrefix, controlPrefix, part.Ref)
 		if err != nil {
 			return err
 		}
@@ -1263,6 +1270,7 @@ func (model *workspaceModel) syncExtensionUI(world *module.Content) (scrollChang
 			state.revealNotifications = false
 		}
 	}
+	var busy uint32
 	for _, s := range state.surfaces {
 		visible := s.live()
 		s.setVisible(visible)
@@ -1272,6 +1280,9 @@ func (model *workspaceModel) syncExtensionUI(world *module.Content) (scrollChang
 			}
 		}
 		if !visible {
+			if s.ui.Kind == peb.EditorTab && s.ui.Busy {
+				busy |= 1 << s.busySlot
+			}
 			continue
 		}
 		for _, output := range s.terminals {
@@ -1433,6 +1444,9 @@ func (model *workspaceModel) syncExtensionUI(world *module.Content) (scrollChang
 				s.syncInputLinks(world)
 			}
 		}
+	}
+	if busy != 0 || state.busyMask != 0 {
+		model.syncBackgroundTabs(busy, time.Now())
 	}
 	scrollChanged = scrollChanged || inputLayoutChanged
 	return

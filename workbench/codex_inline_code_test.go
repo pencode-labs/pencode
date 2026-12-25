@@ -13,7 +13,8 @@ import (
 	"github.com/onix-engine/onix/html/style"
 )
 
-func TestCodexInlineCodeSpacingAndWrapping(t *testing.T) {
+func codexChatLayoutResources(t *testing.T) (*css.Stylesheet, *font.Face) {
+	t.Helper()
 	chatCSS, err := os.ReadFile("../extensions/codex/resources/chat.css")
 	if err != nil {
 		t.Fatal(err)
@@ -27,6 +28,46 @@ func TestCodexInlineCodeSpacingAndWrapping(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = face.Close() })
+	return sheet, face
+}
+
+func TestCodexTableInlineCodeWrapsOnlyWhenNeeded(t *testing.T) {
+	sheet, face := codexChatLayoutResources(t)
+	root, err := parse.Parse(`<article class="codex-chat"><section class="codex-message">
+		<table id="table"><thead><tr><th>对象字段</th><th style="text-align:right">实例数</th><th style="text-align:right">内存占用</th></tr></thead>
+		<tbody><tr><td><code id="field">SutraMethodGradeConf-&gt;upgradeCost</code></td><td style="text-align:right">10,343</td><td style="text-align:right">6.543 MiB</td></tr></tbody></table>
+	</section></article>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tableNode := root.FindByID("table")
+	fieldNode := tableNode.FindByID("field")
+	var cache layout.Cache
+	for _, width := range []float64{860, 520, 320} {
+		computed, err := style.ComputeFresh(root, sheet, style.Viewport{Width: width, Height: 600}, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := cache.Update(root, computed, face, nil, width, 600, nil, nil, false, true); err != nil {
+			t.Fatal(err)
+		}
+		message := cache.BoxForNode(tableNode.Parent)
+		table := cache.BoxForNode(tableNode)
+		field := cache.BoxForNode(fieldNode)
+		if message == nil || table == nil || field == nil || len(field.TextFragments) == 0 {
+			t.Fatal("missing table or inline field layout")
+		}
+		if math.Abs(table.Content.Width-message.Content.Width) > .01 {
+			t.Errorf("viewport %g: table width %g, want message width %g", width, table.Content.Width, message.Content.Width)
+		}
+		if lines := field.TextFragments[len(field.TextFragments)-1].Line + 1; (lines > 1) != (width == 320) {
+			t.Errorf("viewport %g: unexpected field wrapping across %d lines", width, lines)
+		}
+	}
+}
+
+func TestCodexInlineCodeSpacingAndWrapping(t *testing.T) {
+	sheet, face := codexChatLayoutResources(t)
 	for _, text := range []string{"conf_wi", "<strong>conf_wi</strong>", strings.Repeat("game-common/app/", 8)} {
 		t.Run(text, func(t *testing.T) {
 			root, err := parse.Parse(`<article class="codex-chat"><p id="paragraph" style="width:240px"><span id="before">当前使用</span><code id="code">` + text + `</code><span id="after">分支</span></p></article>`)

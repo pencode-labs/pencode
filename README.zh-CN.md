@@ -85,7 +85,7 @@ cd pencode
 go mod tidy
 ```
 
-请使用与发布构建一致的 Onix v0.23.0。Pencode 使用 `project.CompiledProject` 和 `piecetree.Snapshot` 类型的 `scene.Text2D.Value`，并通过 `"exitPolicy": "retain"` 在切换启动页和工作区时保留各自的视图状态。在仓库根目录编译 Pencode。
+请使用与发布构建一致的 Onix v0.25.1。Pencode 使用 `project.CompiledProject` 和 `piecetree.Snapshot` 类型的 `scene.Text2D.Value`，并通过 `"exitPolicy": "retain"` 在切换启动页和工作区时保留各自的视图状态。在仓库根目录编译 Pencode。
 
 ```sh
 go build ./...
@@ -180,7 +180,9 @@ GUI 管理交互文本缓冲、撤销历史、布局与渲染；服务端管理�
 
 ## 扩展
 
-扩展是原生可执行程序或由 TypeScript 编译的 JavaScript，通过 stdin/stdout 上的二进制协议 **peb v20** 与服务端通信，同一项目的工作台 action 与文档视图复用该扩展的进程。关闭视图会释放会话，关闭项目、断开连接或撤销扩展会回收进程。日志写入 stderr。扩展以服务端用户权限运行，远程工作区的扩展也在远端执行。
+扩展是原生可执行程序或由 TypeScript 编译的 JavaScript，通过 stdin/stdout 上的二进制协议 **peb v20** 与服务端通信，同一项目的工作台 action 与文档视图复用该扩展的进程。关闭视图会释放会话，关闭项目、断开连接或撤销扩展会回收进程。扩展以服务端用户权限运行，远程工作区的扩展也在远端执行。
+
+**Output → extensions** 汇总当前窗口内各扩展注册和运行期间的 stderr，每行以 `[扩展 ID]` 开头。扩展退出后仍可查看最近 64 KiB 的输出。日志保存在窗口内存中，排查崩溃时请在关闭窗口前复制。
 
 可从各扩展的 Release 下载预编译包，直接解压到工作区服务端的 `~/.pencode/extensions/` 目录，重启 Pencode 即可加载。包格式、多平台支持和下载链接见[扩展发布说明](extensions/README.md)。
 

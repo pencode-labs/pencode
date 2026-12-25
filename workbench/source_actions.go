@@ -132,6 +132,35 @@ func (a *workspaceModel) sourceAction(id string) {
 		a.sourceChanged()
 		return
 	}
+	if id == "sc-op:code-graph" {
+		root := s.Snapshot.Repository.Root
+		var scope graphScope
+		if s.history.menu && s.history.git != nil {
+			root = s.history.git.query.root
+		} else if !s.MenuOpen || strings.HasSuffix(s.MenuPath, "/") {
+			return
+		} else if s.MenuPath != "" {
+			scope = graphScope{paths: []string{s.MenuPath}, group: s.menuGroup}
+		}
+		s.MenuOpen, s.history.menu = false, false
+		if root != "" && (s.MenuHash != "" || scope.group != "") {
+			a.openCodeGraph(root, s.MenuHash, scope)
+		}
+		a.sourceChanged()
+		return
+	}
+	if action, ok := strings.CutPrefix(id, "cg-"); ok {
+		if tab := s.activeTab(); tab != nil && tab.graph != nil {
+			picker := tab.graph.picker
+			a.graphAction(tab, action)
+			if picker != nil && picker == tab.graph.picker {
+				a.refreshRegion(a.fontResources, pencodeRefreshGraphPicker)
+			} else {
+				a.sourceChanged()
+			}
+		}
+		return
+	}
 	if strings.HasPrefix(id, "sc-local-") {
 		a.localHistoryAction(id)
 		a.sourceChanged()
@@ -219,6 +248,7 @@ func (a *workspaceModel) sourceAction(id string) {
 	}
 	if id == "sc-repositories-toggle" && a.bottom.active == pencodePanelSourceControl {
 		s.RepositoriesCollapsed = !s.RepositoriesCollapsed
+		a.toggleSourceSlide(pencodeResizeSourceRepositories)
 		s.BranchMenuOpen, s.BranchSubmenu, s.BranchFocus = false, false, false
 		a.sourceChanged()
 		return
@@ -298,6 +328,8 @@ func (a *workspaceModel) sourceAction(id string) {
 		switch action.ID {
 		case "sc-branch-checkout":
 			a.switchSourceBranch(picker, branch)
+		case "sc-branch-compare":
+			a.openBranchComparison(picker, branch)
 		case "sc-branch-create":
 			s.Prompt, s.PromptHash, s.PromptValue = "branch", branch.Ref, ""
 		case "sc-branch-tag":
@@ -334,6 +366,10 @@ func (a *workspaceModel) sourceAction(id string) {
 		a.refreshSourceControl()
 		if s.Done != nil {
 			s.refreshButton = id
+		}
+	case strings.HasPrefix(id, "sc-compare-"):
+		if tab := s.activeTab(); tab != nil && tab.branches != nil {
+			tab.branches.selectRow(id)
 		}
 	case id == "sc-more":
 		a.loadSourceHistory()
@@ -511,11 +547,14 @@ func (a *workspaceModel) sourceAction(id string) {
 			break
 		}
 		head := s.Snapshot.HasHead
-		a.sourceMutation(r, "Index updated", func() error {
+		a.writeSourceRepository(r, sourceWrite, func() sourceResult {
+			result := sourceResult{Message: "Index updated", Staged: !unstage}
 			if unstage {
-				return r.unstage(files, head)
+				result.Err = r.unstage(files, head)
+			} else {
+				result.Err = r.stage(files)
 			}
-			return r.stage(files)
+			return result
 		})
 	case id == "sc-create-commit":
 		if s.Snapshot.Rebasing {
@@ -637,6 +676,13 @@ func (a *workspaceModel) sourceAction(id string) {
 		} else if op == "fetch" {
 			a.sourceMutation(r, "Fetch completed", func() error { _, err := r.command("fetch", "--all", "--prune"); return err })
 		} else {
+			if op == "cherry-pick" && s.menuCompare != "" {
+				tab := s.activeTab()
+				if tab == nil || tab.Key != s.menuCompare || tab.branches.pickDisabled(s) != "" {
+					break
+				}
+				s.promptPicker = &sourceBranchPicker{Root: r.Root, Current: tab.branches.panes[0].name}
+			}
 			s.Prompt, s.PromptHash, s.PromptValue = op, s.MenuHash, ""
 		}
 	case id == "sc-prompt-confirm":
@@ -694,6 +740,9 @@ func (a *workspaceModel) closeSourceTab(key string, discard bool) {
 }
 
 func (s *pencodeSourceControl) releaseTab(tab *sourceTab) {
+	if tab.graph != nil {
+		tab.graph.stop()
+	}
 	if tab.comparison != nil {
 		tab.comparison.close()
 	}
@@ -719,6 +768,7 @@ func (a *workspaceModel) confirmSourceOperation() {
 	if (op == "branch" || op == "tag" || op == "rename-branch") && value == "" {
 		return
 	}
+	comparePick := op == "cherry-pick" && s.promptPicker != nil
 	picker := s.promptBranches()
 	r := s.Snapshot.Repository
 	r.Root = picker.Root
@@ -813,6 +863,12 @@ func (a *workspaceModel) confirmSourceOperation() {
 	}
 	a.writeSourceRepository(r, kind, func() sourceResult {
 		var err error
+		if comparePick {
+			head, err := r.command("symbolic-ref", "--quiet", "HEAD")
+			if err != nil || strings.TrimSpace(string(head)) != "refs/heads/"+picker.Current {
+				return sourceResult{Err: fmt.Errorf("Current branch changed. Cherry-pick to %s cancelled.", picker.Current)}
+			}
+		}
 		switch op {
 		case "push":
 			err = r.push()
@@ -866,7 +922,7 @@ func (a *workspaceModel) renderSourceControl(b *sourceVNodeView) {
 		Syncing:           s.repositoryJobs[s.Snapshot.Repository.Root].Name == sourceRepositorySync,
 		RepositoryError:   s.RepositoryError,
 		Repositories:      a.sourceRepositoryKey(),
-		ChangesWidthStyle: a.sourceChangesWidthStyle, HistoryWidthStyle: s.HistoryWidthStyle, Resizing: a.resize.target,
+		ChangesWidthStyle: a.sourceChangesWidthStyle, HistoryWidthStyle: a.resize.history.style(s.HistoryWidthStyle), Resizing: a.resize.target,
 		Rebasing: s.Snapshot.Rebasing, GraphRefreshing: s.refreshButton == "sc-refresh",
 	}
 	if b.used != 0 && s.panelKey == key {
@@ -880,8 +936,8 @@ func (a *workspaceModel) renderSourceControl(b *sourceVNodeView) {
 		b.attr("disabled", "")
 	}
 	b.open("div", "columns", "class", "sc-body")
-	a.renderLocalHistory(b)
-	if s.history.expanded {
+	a.renderLocalHistory(b, key.HistoryWidthStyle)
+	if s.history.expanded && a.resize.history.slideDistance == 0 {
 		b.resizeSeparator("sc-local-resize", "sc-local-history", a.tr("拖动调整侧栏宽度"), key.Resizing == pencodeResizeFileHistory)
 	}
 	b.open("div", "body", "id", "sc-body", "class", "sc-body")
@@ -987,8 +1043,8 @@ func (a *workspaceModel) renderSourceControl(b *sourceVNodeView) {
 	b.open("div", "graph-window", "class", "sc-graph-window", "style", fmt.Sprintf("top:%dpx", s.graphOffset(s.GraphFirst)))
 	for _, c := range s.graphWindow() {
 		expanded := c.Hash == s.SelectedHash
-		b.open("div", c.Hash, "class", "sc-commit-row")
-		b.open("button", "commit", "id", "sc-commit:"+c.Hash, "type", "button", "class", "sc-commit", "aria-pressed", strconv.FormatBool(expanded), "aria-expanded", strconv.FormatBool(expanded), "title", c.Hash+"\n"+c.Subject+"\n"+c.Author+" · "+c.Date)
+		b.open("button", c.Hash, "id", "sc-commit:"+c.Hash, "type", "button", "class", "sc-commit", "aria-pressed", strconv.FormatBool(expanded), "aria-expanded", strconv.FormatBool(expanded), "title", c.Hash+"\n"+c.Subject+"\n"+c.Author+" · "+c.Date)
+		b.attr("aria-haspopup", "menu")
 		if expanded {
 			b.attr("aria-controls", "sc-commit-files")
 		}
@@ -1009,7 +1065,6 @@ func (a *workspaceModel) renderSourceControl(b *sourceVNodeView) {
 			b.close()
 			b.close()
 		}
-		b.close()
 	}
 	b.close()
 	b.close()

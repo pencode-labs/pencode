@@ -174,6 +174,50 @@ func BenchmarkExtensionStreamingUpdate(b *testing.B) {
 	}
 }
 
+func BenchmarkExtensionTranscriptResize(b *testing.B) {
+	app, session := newPencodeTestApp(b)
+	m := session.active.model
+	css, err := os.ReadFile("testdata/codex/chat.css")
+	if err != nil {
+		b.Fatal(err)
+	}
+	const row = "<tr><td>缓存记录</td><td>10,343</td><td>6.54 MiB</td></tr>"
+	view := &peb.EditorView{
+		HTML: `<main class="codex-workspace" data-pencode-layout="fill"><section class="codex-chat-pane"><div class="codex-transcript"><article class="codex-chat"><section class="codex-message"><table data-ref="results">` + strings.Repeat(row, 24) + `</table></section></article></div></section><aside class="codex-sidebar"></aside></main>`,
+		CSS:  string(css),
+	}
+	if err := m.applyExtensionUI("chat", &extensions.ActionSession{}, peb.UI{ID: "chat", Kind: peb.EditorTab, View: view}); err != nil {
+		b.Fatal(err)
+	}
+	id := m.actions.ui.editor.prefix + "control-results"
+	widths := [...]string{"width:320px;", "width:400px;"}
+	index := 0
+	resize := func() {
+		index = 1 - index
+		m.sidebarWidthStyle = widths[index]
+		m.refreshRegion(m.fontResources, pencodeRefreshLayout)
+		app.RequestRender()
+		if _, err := app.Step(); err != nil {
+			b.Fatal(err)
+		}
+	}
+	markPencodeRootDirtyByModel(m.fontResources, m)
+	var previous float32
+	for range 3 {
+		resize()
+		node, _ := m.fontResources.HTMLNode(m.surface, id)
+		rect, ok := node.Bounds()
+		if !ok || rect.Width == previous {
+			b.Fatalf("sidebar resize did not reflow the transcript table: width %g -> %g, visible %t", previous, rect.Width, ok)
+		}
+		previous = rect.Width
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		resize()
+	}
+}
+
 func BenchmarkNativeEditFrame(b *testing.B) {
 	for _, size := range []int{64 << 10, 512 << 10, 2 << 20} {
 		b.Run(strconv.Itoa(size), func(b *testing.B) {

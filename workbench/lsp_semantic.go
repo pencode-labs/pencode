@@ -3,6 +3,8 @@ package workbench
 import (
 	"encoding/json"
 	"io"
+	"slices"
+	"sort"
 	"strings"
 	"text/scanner"
 	"time"
@@ -271,7 +273,7 @@ func (model *workspaceModel) documentLanguageHighlight(doc *pencodeLanguageDocum
 			header.Error = func(*scanner.Scanner, string) {} // Incomplete source is normal while editing.
 		}
 		pathStart, pathEnd := 0, 0
-		semantic.spans = semantic.spans[:0]
+		semantic.spans = slices.Grow(semantic.spans[:0], len(semantic.tokens))
 		for _, token := range semantic.tokens {
 			// gopls identifies package names inside import strings. Keep the
 			// lexical path color while retaining the token for navigation.
@@ -315,7 +317,20 @@ func nextGoImportPath(header *scanner.Scanner) (int, int) {
 // Both lists are sorted and disjoint. A single sweep splits syntax spans only
 // where semantic spans override them, retaining punctuation and comments.
 func overlayLanguageSpans(dst, base, overlay []scene.TextSpan2D) []scene.TextSpan2D {
+	if len(overlay) == 0 {
+		return append(dst, base...)
+	}
+	// Links and bracket pairs only touch a few spans. Copy the already
+	// coalesced prefix and suffix in bulk, merging at the two boundaries.
 	i, cursor := 0, 0
+	if len(overlay) <= 2 {
+		// Splitting a single base span adds at most two entries.
+		dst = slices.Grow(dst, len(base)+2*len(overlay))
+		i = sort.Search(len(base), func(j int) bool { return base[j].End > overlay[0].Start })
+		dst = append(dst, base[:i]...)
+	} else {
+		dst = slices.Grow(dst, max(len(base), len(overlay)))
+	}
 	for _, semantic := range overlay {
 		for i < len(base) && base[i].End <= semantic.Start {
 			span := base[i]
@@ -340,14 +355,11 @@ func overlayLanguageSpans(dst, base, overlay []scene.TextSpan2D) []scene.TextSpa
 			i++
 		}
 	}
-	for i < len(base) {
+	if i < len(base) {
 		span := base[i]
 		span.Start = max(span.Start, cursor)
-		if span.Start < span.End {
-			dst = appendPencodeSpan(dst, span)
-		}
-		cursor = max(cursor, span.End)
-		i++
+		dst = appendPencodeSpan(dst, span)
+		dst = append(dst, base[i+1:]...)
 	}
 	return dst
 }

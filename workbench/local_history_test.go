@@ -197,11 +197,13 @@ func TestLocalHistoryExpandedLayout(t *testing.T) {
 	job := &fileIOJob{kind: fileHistoryList, project: m.activeProjectState(), cancel: cancel}
 	h.loading = job
 	editorContextClick(t, app, m, state, "sc-local-toggle")
-	if h.expanded || editorContextBounds(t, m, "sc-local-history").Width != 36 {
-		t.Fatal("clicking the arrow did not collapse the populated list")
-	}
-	if h.loading != nil || ctx.Err() == nil {
+	if h.expanded || h.loading != nil || ctx.Err() == nil {
 		t.Fatal("collapsing did not cancel the pending list request")
+	}
+	m.resize.history.slideStart = time.Now().Add(-sidebarSlideDuration)
+	languageInteractionStep(t, app)
+	if editorContextBounds(t, m, "sc-local-history").Width != 36 {
+		t.Fatal("clicking the arrow did not collapse the populated list")
 	}
 	m.acceptLocalHistory(&fileIOResult{job: job})
 	if len(h.rows) != protocol.FileHistoryPageSize {
@@ -224,6 +226,7 @@ func TestLocalHistoryExpandedLayout(t *testing.T) {
 		}
 	}
 	editorContextClick(t, app, m, state, "sc-local-toggle")
+	m.resize.history.slideStart = time.Now().Add(-sidebarSlideDuration)
 	languageInteractionStep(t, app)
 	if !h.expanded || editorContextBounds(t, m, "sc-local-history").Width <= 36 {
 		t.Fatal("clicking the arrow did not reopen the history column")

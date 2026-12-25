@@ -31,6 +31,7 @@ var pencodeTabContextActions = [...]struct {
 	{"tab-context-all", pencodeCloseAllTabs},
 	{"tab-context-copy-path", pencodeCloseNone},
 	{"tab-context-copy-relative", pencodeCloseNone},
+	{"tab-context-code-graph", pencodeCloseNone},
 }
 
 func (c *pencodeTabContext) target() pencodeEditorTab {
@@ -48,9 +49,13 @@ func (m *workspaceModel) tabContextValid() bool {
 
 func (m *workspaceModel) tabContextEnabled(index int) bool {
 	anchor := m.tabContext.target()
-	if index >= 5 {
+	if pencodeTabContextActions[index].ref == "tab-context-code-graph" {
 		file := anchor.file(m)
-		return anchor.source != nil || file != nil && !file.untitled()
+		return anchor.project != nil && file != nil && !file.untitled() && filepath.IsLocal(anchor.path)
+	}
+	if pencodeTabContextActions[index].action == pencodeCloseNone {
+		file := anchor.file(m)
+		return anchor.source != nil && !anchor.source.overviewTab() || file != nil && !file.untitled()
 	}
 	right := false
 	enabled := false
@@ -146,7 +151,7 @@ func (m *workspaceModel) updateTabContext(world *module.Content, state *input.St
 			return changed
 		}
 		bounds, _ := root.Bounds()
-		cx, cy := clampLanguagePopup(x-bounds.X, y-bounds.Y, bounds, 240, 212)
+		cx, cy := clampLanguagePopup(x-bounds.X, y-bounds.Y, bounds, 240, float32(len(pencodeTabContextActions)*28+16))
 		*c = pencodeTabContext{project: tab.project, path: tab.path, surface: tab.surface, source: tab.source, x: cx, y: cy, open: true}
 		m.fileContext.open, m.terminalView.context.open = false, false
 		s := m.sourceState()
@@ -168,12 +173,14 @@ func (m *workspaceModel) handleTabContextEvent(world *module.Content, ref string
 			return true
 		}
 		c.open = false
-		if item.action != pencodeCloseNone {
+		if ref == "tab-context-code-graph" {
+			m.openFileGraph(c.project, c.path)
+		} else if item.action != pencodeCloseNone {
 			m.closeEditorTabs(item.action, c.target())
 			setPencodeEditorValue(world, m.surface, m.activeContent())
 		} else if state, ok := world.Resource[*input.State](); ok {
 			value := m.editorTabPath(c.target())
-			if i == 6 {
+			if ref == "tab-context-copy-relative" {
 				if relative, err := filepath.Rel(m.projectPath, value); err == nil {
 					value = filepath.ToSlash(relative)
 				}

@@ -6,6 +6,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -86,7 +87,7 @@ func (model *workspaceModel) renderFileName(view *htmlui.View, props treeProps) 
 
 var pencodeFileContextRefs = [...]string{
 	"file-context-open", "file-context-new-file", "file-context-new-folder",
-	"file-context-find", "file-context-history", "file-context-git-history", "file-context-reveal",
+	"file-context-find", "file-context-history", "file-context-git-history", "file-context-code-graph", "file-context-reveal",
 	"file-context-cut", "file-context-copy", "file-context-paste",
 	"file-context-copy-path", "file-context-copy-relative", "file-context-rename", "file-context-delete", "file-context-refresh",
 }
@@ -159,6 +160,8 @@ func (model *workspaceModel) fileContextEnabled(ref string) bool {
 	switch ref {
 	case "file-context-open":
 		return !multiple && c.path != "" && (c.directory || model.canOpenFile(c.path))
+	case "file-context-code-graph":
+		return c.path != "" && !c.directory
 	case "file-context-rename":
 		return !multiple && c.path != ""
 	case "file-context-delete", "file-context-cut", "file-context-copy":
@@ -249,9 +252,11 @@ func (model *workspaceModel) updateFileContext(world *module.Content, state *inp
 	} else if !selection.contains(relative) {
 		selection.set(relative)
 	}
+	// Each separator includes two 4px margins. Allow for the frame and window inset.
+	menuHeight := len(model.fileContextRefs())*28 + 5*9 + 6 + 4
 	*c = pencodeFileContext{project: project, path: relative, directory: directory, depth: depth, open: true,
 		externalFiles: clipboard.HasFiles(),
-		x:             max(4, min(x-bounds.X, bounds.Width-276)), y: max(4, min(y-bounds.Y, bounds.Height-423))}
+		x:             max(4, min(x-bounds.X, bounds.Width-276)), y: max(4, min(y-bounds.Y, bounds.Height-float32(menuHeight)))}
 	model.lastFileClick = 0
 	return true
 }
@@ -424,6 +429,17 @@ func (model *workspaceModel) handleFileContextEvent(world *module.Content, ref, 
 	c.open = false
 	project, relative := c.project, c.path
 	switch action := strings.TrimPrefix(ref, "file-context-"); action {
+	case "code-graph":
+		paths := project.tree.selection.targets(relative, false)
+		if len(paths) > 1 {
+			paths = slices.DeleteFunc(paths, func(name string) bool {
+				_, directory := slices.BinarySearchFunc(project.Entries, treeEntry{Path: name, IsDir: true}, compareTreeEntries)
+				return directory
+			})
+		}
+		if len(paths) > 0 {
+			model.openFileGraph(project, paths...)
+		}
 	case "history", "git-history":
 		model.showFileHistory(project, relative, c.directory, action == "git-history")
 	case "find":

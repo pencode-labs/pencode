@@ -49,6 +49,21 @@ func fileDragRelease(t *testing.T, app *onix.App, state *input.State) {
 	languageInteractionStep(t, app)
 }
 
+func waitFileDragTransfer(t *testing.T, app *onix.App, model *workspaceModel, project *pencodeProject) {
+	t.Helper()
+	// Let the workbench publish the transfer result and refresh the tree
+	// even when no project scan is needed.
+	deadline := time.Now().Add(5 * time.Second)
+	for model.fileIO != nil && len(model.fileIO.pending) != 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("file transfer did not finish")
+		}
+		languageInteractionStep(t, app)
+		time.Sleep(time.Millisecond)
+	}
+	waitPencodeProjectScan(t, project, func() { languageInteractionStep(t, app) })
+}
+
 func checkFileDragPreview(t *testing.T, model *workspaceModel, name string) {
 	t.Helper()
 	node, ok := model.fontResources.HTMLNode(model.surface, "file-drag-preview")
@@ -91,7 +106,7 @@ func TestFileDragMovesBuffersAndFolderToRoot(t *testing.T) {
 			}
 			fileDragRelease(t, app, state)
 			checkFileDragPreview(t, model, "")
-			waitPencodeProjectScan(t, project, func() { languageInteractionStep(t, app) })
+			waitFileDragTransfer(t, app, model, project)
 			if model.activePath != "target/main.go" || model.activeContent() != before.content() || !model.activeFile().Dirty || len(model.activeFile().undo) != len(before.undo) {
 				t.Fatal("drag lost the active document or its edit history")
 			}
@@ -107,13 +122,13 @@ func TestFileDragMovesBuffersAndFolderToRoot(t *testing.T) {
 			fileDragOver(t, app, model, state, model.projectTreeRowID(project, "target"))
 			checkFileDragPreview(t, model, "src")
 			fileDragRelease(t, app, state)
-			waitPencodeProjectScan(t, project, func() { languageInteractionStep(t, app) })
+			waitFileDragTransfer(t, app, model, project)
 			languageInteractionStep(t, app)
 			fileDragStart(t, app, model, state, model.projectTreeRowID(project, "target/src"))
 			fileDragOver(t, app, model, state, "sidebar-actions")
 			checkFileDragPreview(t, model, "src")
 			fileDragRelease(t, app, state)
-			waitPencodeProjectScan(t, project, func() { languageInteractionStep(t, app) })
+			waitFileDragTransfer(t, app, model, project)
 			if content, err := os.ReadFile(filepath.Join(project.Path, "src/nested/note.txt")); err != nil || string(content) != "note" {
 				t.Fatalf("folder did not return to root: %q, %v", content, err)
 			}
@@ -329,7 +344,7 @@ func TestFileDragInvalidTargetsAndCoalescedInput(t *testing.T) {
 	state.Enqueue(input.Event{Kind: input.EventMouseUp, Button: input.MouseLeft, X: tx, Y: ty})
 	languageInteractionStep(t, app)
 	languageInteractionStep(t, app)
-	waitPencodeProjectScan(t, project, func() { languageInteractionStep(t, app) })
+	waitFileDragTransfer(t, app, model, project)
 	if _, err := os.Stat(filepath.Join(project.Path, "target/main.go")); err != nil {
 		t.Fatalf("coalesced input lost the drag's press origin: %v", err)
 	}

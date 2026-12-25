@@ -2,6 +2,8 @@ package workbench
 
 import (
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/module"
@@ -19,17 +21,44 @@ const (
 	pencodeResizeFileHistory
 )
 
-type pencodeWorkbenchResize struct {
-	target       pencodeResizeTarget
-	origin, size float32
+const (
+	sidebarSlideDuration = 160 * time.Millisecond
+	sidebarSlideStep     = 8 * time.Millisecond
+	sidebarSlideFrames   = int(sidebarSlideDuration / sidebarSlideStep)
+)
+
+type sidebarSlide struct {
+	slideStart    time.Time
+	slideStyles   [sidebarSlideFrames + 1]string
+	slideFrame    int
+	slideDistance float32
+	slideExtent   float32
 }
 
-func (m *workspaceModel) updateWorkbenchResize(world *module.Content, state *input.State) bool {
+type pencodeWorkbenchResize struct {
+	sidebarSlide
+	history, repositories sidebarSlide
+	origin, size          float32
+	target                pencodeResizeTarget
+}
+
+func (target pencodeResizeTarget) region() pencodeRefresh {
+	switch target {
+	case pencodeResizeNone:
+		return 0
+	case pencodeResizeSidebar, pencodeResizeBottom:
+		return pencodeRefreshLayout
+	default:
+		return pencodeRefreshSourcePanel
+	}
+}
+
+func (m *workspaceModel) updateWorkbenchResize(world *module.Content, state *input.State) pencodeRefresh {
 	r := &m.resize
 	previous := r.target
 	if m.screen != pencodeWorkspace || m.settingsOpen || m.quickOpen || m.folderSearch.open || m.fileContext.open || m.fileContext.dialog != "" || m.closing.action != pencodeCloseNone || m.market != nil && m.market.open || m.actions.ui.overlay != nil || m.sourceState().modal() {
 		r.target = pencodeResizeNone
-		return previous != r.target
+		return previous.region()
 	}
 	p := state.Pointer()
 	sidebarHidden := m.sidebarHidden()
@@ -80,19 +109,15 @@ func (m *workspaceModel) updateWorkbenchResize(world *module.Content, state *inp
 		r.target == pencodeResizeFileHistory && (!sourceVisible || !source.history.expanded) {
 		r.target = pencodeResizeNone
 	}
-	changed := previous != r.target
 	if r.target == pencodeResizeNone {
-		return changed
+		return previous.region()
 	}
+	changed := previous != r.target
 	workspace, _ := world.HTMLNode(m.surface, "workspace")
 	bounds, _ := workspace.Bounds()
 	switch r.target {
 	case pencodeResizeSidebar:
-		limit := max(220, min(bounds.Width*.6, bounds.Width-206))
-		width := int(min(max(220, r.size+x-r.origin), limit))
-		style := paneSizeStyle(m.sidebarWidthStyle, "flex-basis:", width, "px;")
-		changed = changed || style != m.sidebarWidthStyle
-		m.sidebarWidthStyle = style
+		changed = resizePaneWidth(&m.sidebarWidthStyle, r.size+x-r.origin, 220, min(bounds.Width*.6, bounds.Width-206)) || changed
 	case pencodeResizeBottom:
 		limit := max(100, min(bounds.Height*.75, bounds.Height-160))
 		height := int(min(max(100, r.size+r.origin-y), limit))
@@ -112,11 +137,15 @@ func (m *workspaceModel) updateWorkbenchResize(world *module.Content, state *inp
 		panel, _ := node.Bounds()
 		changed = resizePaneWidth(&source.HistoryWidthStyle, r.size+x-r.origin, 120, min(420, panel.Width*.4)) || changed
 	}
+	if !changed && !p.Released {
+		return 0
+	}
+	// Capture the region before clearing a drag completed in one input batch.
+	regions := previous.region() | r.target.region()
 	if p.Released {
 		r.target = pencodeResizeNone
-		changed = true
 	}
-	return changed
+	return regions
 }
 
 func resizePaneWidth(style *string, width, minimum, maximum float32) bool {
@@ -149,12 +178,191 @@ func (m *workspaceModel) toggleSidebar() {
 		return
 	}
 	project.sidebarCollapsed = !project.sidebarCollapsed
+	r := &m.resize
 	if project.sidebarCollapsed {
-		m.resize.target = pencodeResizeNone
+		r.target = pencodeResizeNone
+	}
+	width := paneWidth(m.sidebarWidthStyle)
+	if width == 0 {
+		width = 270
+		if m.viewportWidth <= 900*float32(m.settings.Zoom)/100 {
+			width = 230
+		}
+	}
+	r.sidebarSlide.begin(m, project.sidebarCollapsed, width, m.sidebarWidthStyle)
+}
+
+func paneWidth(style string) float32 {
+	_, value, ok := strings.Cut(style, ":")
+	if !ok {
+		return 0
+	}
+	width, _ := strconv.Atoi(strings.TrimSuffix(value, "px;"))
+	return float32(width)
+}
+
+func (s *pencodeSourceControl) repositoryPaneWidth(body float32) float32 {
+	width := paneWidth(s.RepositoriesWidthStyle)
+	if width == 0 {
+		width = body * .24
+	}
+	return max(120, min(width, 420, body-402))
+}
+
+// The collapsed rail has no expanded bounds. Match the responsive widths
+// against the containing column, including any saved divider position.
+func (m *workspaceModel) toggleSourceSlide(target pencodeResizeTarget) {
+	if m.fontResources == nil || m.bottom.active != pencodePanelSourceControl {
+		return
+	}
+	s, r := m.sourceState(), &m.resize
+	if r.target == target {
+		r.target = pencodeResizeNone
+	}
+	if target == pencodeResizeFileHistory {
+		node, _ := m.fontResources.HTMLNode(m.surface, "sc-panel")
+		panel, _ := node.Bounds()
+		width := min(paneWidth(s.HistoryWidthStyle), panel.Width*.4)
+		if width == 0 {
+			width = min(260, panel.Width*.25)
+		}
+		r.history.begin(m, !s.history.expanded, max(120, width), s.HistoryWidthStyle)
+	} else {
+		node, _ := m.fontResources.HTMLNode(m.surface, "sc-body")
+		body, _ := node.Bounds()
+		r.repositories.begin(m, s.RepositoriesCollapsed, s.repositoryPaneWidth(body.Width), s.RepositoriesWidthStyle)
+	}
+}
+
+func (r *sidebarSlide) begin(m *workspaceModel, collapsed bool, width float32, style string) {
+	if m.fontResources == nil || m.app == nil || m.app.WakeAt == nil {
+		return
+	}
+	// Frame zero is fully open. Reverse from the last displayed frame.
+	if r.slideDistance == 0 {
+		r.slideDistance = width - 36
+		r.slideFrame = 0
+		if !collapsed {
+			r.slideFrame = sidebarSlideFrames
+		}
+		r.setSlideStyle(style)
+	}
+	progress := r.slideFrame
+	if !collapsed {
+		progress = sidebarSlideFrames - progress
+	}
+	now := time.Now()
+	r.slideStart = now.Add(-time.Duration(progress) * sidebarSlideStep)
+	m.app.WakeAt(now)
+}
+
+// Slide the intact pane and its resize gap without reflowing rows. Both
+// directions share the same eased positions and cached styles.
+func (r *sidebarSlide) setSlideStyle(width string) {
+	t := float32(r.slideFrame) / float32(sidebarSlideFrames)
+	t = t * t * (3 - 2*t)
+	offset := int(r.slideDistance*t + .5)
+	gap := int(6*(1-t) + .5)
+	r.slideExtent = 36 + r.slideDistance + float32(gap-offset)
+	style := &r.slideStyles[r.slideFrame]
+	*style = paneSizeStyle(*style, "margin:0 "+strconv.Itoa(gap)+"px 0 ", -offset, "px;"+width)
+}
+
+func (r *sidebarSlide) style(width string) string {
+	if r.slideDistance != 0 {
+		return r.slideStyles[r.slideFrame]
+	}
+	return width
+}
+
+func (r *sidebarSlide) advance(app *module.Host, now time.Time, collapsed bool, width string) bool {
+	elapsed := now.Sub(r.slideStart)
+	if elapsed >= sidebarSlideDuration {
+		r.slideExtent = 36
+		if !collapsed {
+			r.slideExtent += r.slideDistance + 6
+		}
+		r.slideDistance = 0
+		return true
+	}
+	frame := int(max(0, elapsed) / sidebarSlideStep)
+	app.WakeAt(r.slideStart.Add(time.Duration(frame+1) * sidebarSlideStep))
+	if !collapsed {
+		frame = sidebarSlideFrames - frame
+	}
+	if frame == r.slideFrame {
+		return false
+	}
+	r.slideFrame = frame
+	r.setSlideStyle(width)
+	return true
+}
+
+func (m *workspaceModel) updateSidebarSlide(world *module.Content, now time.Time) {
+	r := &m.resize
+	if r.slideDistance != 0 && r.advance(m.app, now, m.sidebarHidden(), m.sidebarWidthStyle) {
+		m.refreshRegion(world, pencodeRefreshLayout)
+	}
+	if r.history.slideDistance == 0 && r.repositories.slideDistance == 0 {
+		return
+	}
+	if m.bottom.active != pencodePanelSourceControl {
+		r.history.slideDistance, r.repositories.slideDistance = 0, 0
+		return
+	}
+	s := m.sourceState()
+	if r.history.slideDistance != 0 {
+		m.updateSourceSlide(world, now, &r.history, "sc-local-history", !s.history.expanded, s.HistoryWidthStyle)
+		if r.repositories.slideDistance != 0 {
+			// The repository percentage is relative to the space left by history.
+			node, _ := world.HTMLNode(m.surface, "sc-panel")
+			panel, _ := node.Bounds()
+			r.repositories.slideDistance = s.repositoryPaneWidth(panel.Width-r.history.slideExtent) - 36
+		}
+	}
+	if r.repositories.slideDistance != 0 {
+		m.updateSourceSlide(world, now, &r.repositories, "sc-repositories", s.RepositoriesCollapsed, s.RepositoriesWidthStyle)
+	}
+}
+
+func (m *workspaceModel) updateSourceSlide(world *module.Content, now time.Time, r *sidebarSlide, id string, collapsed bool, width string) {
+	if !r.advance(m.app, now, collapsed, width) {
+		return
+	}
+	if r.slideDistance == 0 {
+		m.refreshRegion(world, pencodeRefreshSourcePanel)
+		return
+	}
+	// Only the endpoints need to reconcile the lists and resize handles.
+	node, _ := world.HTMLNode(m.surface, id)
+	node.SetAttribute("style", r.style(width))
+	m.app.RequestRender()
+}
+
+func (m *workspaceModel) renderSidebar(view *htmlui.View) {
+	project := m.activeProjectState()
+	hidden := m.sidebarHidden()
+	sliding := m.resize.slideDistance > 0
+	setPanelVisible(view, "sidebar-collapsed", project != nil && !project.Loose && project.sidebarCollapsed && !sliding)
+	setPanelVisible(view, "sidebar", !hidden || sliding)
+	setPanelVisible(view, "sidebar-resize", !hidden && !sliding)
+	class, style := "pencode-workspace", m.resize.style(m.sidebarWidthStyle)
+	if sliding {
+		class = "pencode-workspace sidebar-sliding"
+	}
+	view.Attr("workspace", "class", class)
+	if style == "" {
+		view.RemoveAttr("sidebar", "style")
+	} else {
+		view.Attr("sidebar", "style", style)
 	}
 }
 
 func (m *workspaceModel) renderWorkbenchResize(view *htmlui.View) {
+	m.renderSidebar(view)
+	if m.bottom.heightStyle != "" {
+		view.Attr("bottom-panel", "style", m.bottom.heightStyle)
+	}
 	sidebar, bottom := "pencode-sidebar-resize", "pencode-panel-resize"
 	switch m.resize.target {
 	case pencodeResizeSidebar:

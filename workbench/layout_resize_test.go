@@ -4,8 +4,12 @@ import (
 	"math"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/onix-engine/onix/input"
+	htmlui "github.com/onix-engine/onix/ui/html"
+	"github.com/pencode-labs/pencode/extensions"
+	"github.com/pencode-labs/pencode/peb"
 )
 
 func TestWorkbenchResize(t *testing.T) {
@@ -71,6 +75,9 @@ func TestWorkbenchResize(t *testing.T) {
 				t.Fatalf("coalesced panel drag: %v -> %v", after, next)
 			}
 			model.toggleSidebar()
+			if distance := model.resize.slideDistance; distance != editorContextBounds(t, model, "sidebar").Width-36 {
+				t.Fatalf("slide distance after resizing = %g", distance)
+			}
 			model.bottom.active = pencodePanelClosed
 			markPencodeRootDirtyByModel(world, model)
 			languageInteractionStep(t, app)
@@ -82,6 +89,51 @@ func TestWorkbenchResize(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestSidebarDragDuringTabAnimation(t *testing.T) {
+	app, m, _, state := languageInteractionFixture(t)
+	if err := m.applyExtensionUI("chat", &extensions.ActionSession{}, peb.UI{
+		ID: "chat", Kind: peb.EditorTab, Title: "Chat", Busy: true,
+		View: &peb.EditorView{HTML: `<main data-pencode-layout="fill"><p>Working</p></main>`},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	markPencodeRootDirtyByModel(m.fontResources, m)
+	sourceWait(t, app, m)
+	languageInteractionStep(t, app)
+	revision := m.sourceState().RenderRevision
+	handle := editorContextBounds(t, m, "sidebar-resize")
+	editor := editorContextBounds(t, m, "editor-body")
+	scale := float64(m.settings.Zoom) / 100
+	x, y := float64(handle.X+handle.Width/2), float64(handle.Y+handle.Height/2)
+	state.Enqueue(input.Event{Kind: input.EventMouseDown, Button: input.MouseLeft, X: x * scale, Y: y * scale})
+	languageInteractionStep(t, app)
+	for _, dx := range []float32{32, 78, 12, -24, -24, 0} {
+		state.Enqueue(input.Event{Kind: input.EventMouseMove, X: (x + float64(dx)) * scale, Y: y * scale})
+		languageInteractionStep(t, app)
+		divider := editorContextBounds(t, m, "sidebar-resize")
+		body := editorContextBounds(t, m, "editor-body")
+		if divider.X != handle.X+dx || body.X != editor.X+dx || body.Width != editor.Width-dx {
+			t.Fatalf("drag by %g: divider=%v editor=%v", dx, divider, body)
+		}
+		if state.Cursor() != input.CursorEWResize {
+			t.Fatalf("drag by %g changed the resize cursor to %s", dx, state.Cursor())
+		}
+		if !htmlui.Animating(app.World) || m.resize.target != pencodeResizeSidebar || m.sourceState().RenderRevision != revision {
+			t.Fatalf("drag by %g interrupted the animation or refreshed unrelated content", dx)
+		}
+	}
+	state.Enqueue(input.Event{Kind: input.EventMouseUp, Button: input.MouseLeft, X: (x + 16) * scale, Y: y * scale})
+	languageInteractionStep(t, app)
+	if m.resize.target != pencodeResizeNone || editorContextBounds(t, m, "sidebar-resize").X != handle.X+16 {
+		t.Fatal("release lost the final drag position")
+	}
+	state.Enqueue(input.Event{Kind: input.EventMouseMove, X: (x + 64) * scale, Y: y * scale})
+	languageInteractionStep(t, app)
+	if state.Cursor() == input.CursorEWResize {
+		t.Fatal("release kept the resize cursor over the editor")
 	}
 }
 
@@ -103,35 +155,51 @@ func TestWorkbenchResizeIdleAllocations(t *testing.T) {
 			t.Fatal("stationary drag lost its target")
 		}
 		if n := testing.AllocsPerRun(100, func() {
-			if model.updateWorkbenchResize(world, state) {
+			if model.updateWorkbenchResize(world, state) != 0 {
 				t.Fatal("stationary drag requested another render")
 			}
 		}); n != 0 {
 			t.Fatalf("stationary resize allocated %g times", n)
 		}
 	}
+	model.toggleSidebar()
+	if n := testing.AllocsPerRun(100, func() {
+		for elapsed := sidebarSlideStep; elapsed < sidebarSlideDuration; elapsed += sidebarSlideStep {
+			model.updateSidebarSlide(world, model.resize.slideStart.Add(elapsed))
+		}
+	}); n != 0 {
+		t.Fatalf("warm sidebar slide allocated %g times", n)
+	}
 }
 
 func TestSidebarCollapseAndExpand(t *testing.T) {
 	app, model, _, state := languageInteractionFixture(t)
 	first := model.activeProjectState()
-	model.sidebarWidthStyle = "flex-basis:310px;"
+	model.sidebarWidthStyle = "width:310px;"
 	markPencodeRootDirtyByModel(model.fontResources, model)
 	languageInteractionStep(t, app)
 	before := editorContextBounds(t, model, "editor-body")
-	click := func(ref string) {
+	click := func(ref, source string) {
 		t.Helper()
-		b := editorContextBounds(t, model, ref)
-		x, y := float64(b.X+b.Width/2), float64(b.Y+b.Height/2)
-		state.Enqueue(input.Event{Kind: input.EventMouseDown, Button: input.MouseLeft, X: x, Y: y})
-		state.Enqueue(input.Event{Kind: input.EventMouseUp, Button: input.MouseLeft, X: x, Y: y})
-		languageInteractionStep(t, app)
+		icon, _ := model.fontResources.HTMLNode(model.surface, ref+"-icon")
+		if src, _ := icon.Attribute("src"); src != model.themedIcon(source, "icon.foreground") {
+			t.Fatalf("%s icon = %q", ref, src)
+		}
+		editorContextClick(t, app, model, state, ref)
 		languageInteractionStep(t, app)
 	}
-	click("sidebar-collapse")
+	click("sidebar-collapse", "icons/chevron-right.svg")
 	if !model.sidebarHidden() {
 		t.Fatal("collapse button did not hide sidebar")
 	}
+	model.resize.slideStart = time.Now().Add(-sidebarSlideDuration / 2)
+	languageInteractionStep(t, app)
+	during := editorContextBounds(t, model, "editor-body")
+	if sidebar := editorContextBounds(t, model, "sidebar"); sidebar.X >= 0 || sidebar.Width != 310 || during.Width <= before.Width {
+		t.Fatalf("sidebar did not slide with the editor: sidebar=%v editor=%v -> %v", sidebar, before, during)
+	}
+	model.resize.slideStart = time.Now().Add(-sidebarSlideDuration)
+	languageInteractionStep(t, app)
 	for _, ref := range []string{"sidebar", "sidebar-resize"} {
 		node, _ := model.fontResources.HTMLNode(model.surface, ref)
 		if _, visible := node.Bounds(); visible {
@@ -139,7 +207,7 @@ func TestSidebarCollapseAndExpand(t *testing.T) {
 		}
 	}
 	collapsed := editorContextBounds(t, model, "editor-body")
-	if collapsed.Width <= before.Width {
+	if collapsed.Width <= during.Width {
 		t.Fatal("collapsing sidebar did not give space to editor")
 	}
 	if err := loadProjectAndWait(t, model, t.TempDir()); err != nil {
@@ -154,12 +222,47 @@ func TestSidebarCollapseAndExpand(t *testing.T) {
 	model.activateProject(first)
 	markPencodeRootDirtyByModel(model.fontResources, model)
 	languageInteractionStep(t, app)
-	click("sidebar-expand")
-	if model.sidebarHidden() || model.sidebarWidthStyle != "flex-basis:310px;" {
+	click("sidebar-expand", "icons/folders.svg")
+	if model.sidebarHidden() || model.sidebarWidthStyle != "width:310px;" {
 		t.Fatal("expanding sidebar lost visibility or width")
 	}
+	model.resize.slideStart = time.Now().Add(-sidebarSlideDuration / 2)
+	languageInteractionStep(t, app)
+	opening := editorContextBounds(t, model, "editor-body")
+	if sidebar := editorContextBounds(t, model, "sidebar"); sidebar.X >= 0 || sidebar.Width != 310 || opening.Width <= before.Width || opening.Width >= collapsed.Width {
+		t.Fatalf("sidebar did not slide open with the editor: sidebar=%v editor=%v -> %v", sidebar, collapsed, opening)
+	}
+	model.resize.slideStart = time.Now().Add(-sidebarSlideDuration)
+	languageInteractionStep(t, app)
+	editorContextBounds(t, model, "sidebar-resize")
 	after := editorContextBounds(t, model, "editor-body")
 	if math.Abs(float64(after.Width-before.Width)) > 1 {
 		t.Fatal("expanded layout did not restore editor width")
+	}
+}
+
+func TestInterruptSidebarCollapse(t *testing.T) {
+	app, model, _, state := languageInteractionFixture(t)
+	model.app.GetViewport = func() (int, int) { return 1200, 900 }
+	model.setZoom(model.fontResources, 150)
+	languageInteractionStep(t, app)
+	before := editorContextBounds(t, model, "sidebar")
+	editorContextClick(t, app, model, state, "sidebar-collapse")
+	if before.Width != 230 || model.resize.slideDistance != before.Width-36 {
+		t.Fatalf("responsive sidebar width = %g, slide distance = %g", before.Width, model.resize.slideDistance)
+	}
+	model.resize.slideStart = time.Now().Add(-sidebarSlideDuration / 2)
+	languageInteractionStep(t, app)
+	midway := editorContextBounds(t, model, "sidebar")
+	model.runShortcut(model.fontResources, pencodeShortcutSidebar)
+	markPencodeRootDirtyByModel(model.fontResources, model)
+	languageInteractionStep(t, app)
+	if reversing := editorContextBounds(t, model, "sidebar"); reversing.X < midway.X || reversing.X >= before.X {
+		t.Fatalf("sidebar jumped when reversing: %v -> %v", midway, reversing)
+	}
+	model.resize.slideStart = time.Now().Add(-sidebarSlideDuration)
+	languageInteractionStep(t, app)
+	if after := editorContextBounds(t, model, "sidebar"); after != before || model.resize.slideDistance != 0 {
+		t.Fatalf("reopening during collapse failed to restore sidebar: %v -> %v", before, after)
 	}
 }

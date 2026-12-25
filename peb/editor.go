@@ -86,10 +86,13 @@ type EditorReply struct {
 // two-axis window plus overscan. Find indexes every value and reveals unmounted
 // matches; selection/copy retains data offsets when cells are unmounted. Copy
 // emits TSV data without row/column headings. Use .pencode-grid-cell and
-// .pencode-grid-header CSS to style cells/headings. The outer editor scrolls.
+// .pencode-grid-header CSS to style cells/headings. Row numbers stay pinned
+// to the left edge of the scroll container during horizontal scrolling.
 // In a searchable/selectable grid, data-pencode-highlight-cells highlights the
-// clicked cell and data-pencode-highlight-rows highlights a row when its header
-// is clicked. Highlighted cells expose aria-selected="true".
+// clicked cell. With data-pencode-highlight-rows, click or drag row headers,
+// Shift-click to extend, or Ctrl/Cmd-click to toggle rows. Copy emits selected
+// rows in sheet order. Right-click a single selected row to pin it at its
+// current vertical position or unpin it. Highlighted cells expose aria-selected="true".
 // data-pencode-autofit-rows lets cells with explicit line breaks or pre-wrap
 // increase their row's height after native layout. Saved row heights are minimums.
 // A CompareWith view can emit two grids in separate scroll containers with

@@ -133,6 +133,7 @@ func defaultCapabilities() map[string]any {
 			"hover":         map[string]any{"contentFormat": []string{"markdown", "plaintext"}},
 			"signatureHelp": map[string]any{"signatureInformation": map[string]any{"documentationFormat": []string{"plaintext"}}},
 			"definition":    map[string]any{"linkSupport": true}, "declaration": map[string]any{"linkSupport": true}, "typeDefinition": map[string]any{"linkSupport": true}, "implementation": map[string]any{"linkSupport": true},
+			"callHierarchy":      map[string]bool{"dynamicRegistration": true},
 			"documentSymbol":     map[string]any{"hierarchicalDocumentSymbolSupport": true},
 			"codeAction":         map[string]any{"dataSupport": true, "resolveSupport": map[string]any{"properties": []string{"edit", "command"}}},
 			"publishDiagnostics": map[string]any{"versionSupport": true, "relatedInformation": true, "tagSupport": map[string]any{"valueSet": []int{DiagnosticTagUnnecessary, DiagnosticTagDeprecated}}, "dataSupport": true},

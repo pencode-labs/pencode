@@ -48,32 +48,43 @@ func SearchOptions(flags uint32) textsearch.Options {
 	return textsearch.Options{CaseSensitive: flags&1 != 0, WholeWord: flags&2 != 0, Regex: flags&4 != 0, PreserveCase: flags&8 != 0}
 }
 
-// SetPreviews builds line locations and excerpts for ordered byte ranges.
+// SetPreviews builds locations and excerpts for ordered matches in UTF-8 text.
 func (file *SearchFile) SetPreviews(content []byte, displayed []textsearch.Match) {
-	file.Matches = file.Matches[:0]
-	line, offset, lineStart := 1, 0, 0
-	for _, match := range displayed {
-		for offset < match.Start {
-			if content[offset] == '\n' {
-				line++
-				lineStart = offset + 1
+	if cap(file.Matches) < len(displayed) {
+		file.Matches = make([]TextMatch, len(displayed))
+	} else {
+		if len(displayed) < len(file.Matches) {
+			clear(file.Matches[len(displayed):])
+		}
+		file.Matches = file.Matches[:len(displayed)]
+	}
+	line, column, offset, lineStart := 1, 1, 0, 0
+	for i, match := range displayed {
+		// Skip complete lines in bulk. Earlier matches on this line have
+		// already accounted for every rune before offset.
+		gap := content[offset:match.Start]
+		if n := bytes.Count(gap, []byte{'\n'}); n != 0 {
+			line += n
+			lineStart = offset + bytes.LastIndexByte(gap, '\n') + 1
+			column, offset = 1, lineStart
+		}
+		for _, b := range content[offset:match.Start] {
+			if utf8.RuneStart(b) {
+				column++
 			}
-			offset++
 		}
-		end := bytes.IndexByte(content[match.Start:], '\n')
-		if end < 0 {
-			end = len(content)
-		} else {
-			end += match.Start
-		}
+		offset = match.Start
 		start := max(lineStart, match.Start-80)
 		for start > lineStart && !utf8.RuneStart(content[start]) {
 			start--
 		}
-		end = min(end, start+320)
+		end := min(len(content), start+320)
+		if n := bytes.IndexByte(content[match.Start:end], '\n'); n >= 0 {
+			end = match.Start + n
+		}
 		for end < len(content) && !utf8.RuneStart(content[end]) {
 			end--
 		}
-		file.Matches = append(file.Matches, TextMatch{Start: match.Start, End: match.End, Line: line, Column: utf8.RuneCount(content[lineStart:match.Start]) + 1, PreviewStart: start, Preview: string(bytes.TrimSuffix(content[start:end], []byte("\r")))})
+		file.Matches[i] = TextMatch{Start: match.Start, End: match.End, Line: line, Column: column, PreviewStart: start, Preview: string(bytes.TrimSuffix(content[start:end], []byte("\r")))}
 	}
 }

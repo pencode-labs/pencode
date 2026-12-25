@@ -22,7 +22,7 @@ type Registration struct {
 
 // Register probes a package on the server. Appearance resources are interpreted
 // by the GUI before an installation or enable transaction can be committed.
-func Register(ctx context.Context, directory, id string, enable bool) (Registration, error) {
+func Register(ctx context.Context, directory, id string, enable bool, stderr io.Writer) (Registration, error) {
 	var result Registration
 	if !ValidID(id) {
 		return result, fmt.Errorf("invalid extension id %q", id)
@@ -46,7 +46,7 @@ func Register(ctx context.Context, directory, id string, enable bool) (Registrat
 	ctx, cancel := context.WithTimeout(ctx, StartupTimeout)
 	defer cancel()
 	var diagnostics diagnosticBuffer
-	p, err := Open(root, directory, manifest, &diagnostics)
+	p, err := Open(root, directory, manifest, io.MultiWriter(&diagnostics, stderr))
 	if err != nil {
 		return result, err
 	}

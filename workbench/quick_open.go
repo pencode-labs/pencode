@@ -224,7 +224,9 @@ func (model *workspaceModel) openQuickMatch(world *module.Content, index int) {
 	if directory, ok := strings.CutSuffix(path, "/"); ok {
 		project := model.activeProjectState()
 		model.cancelFileOpens()
-		project.sidebarCollapsed = false
+		if project.sidebarCollapsed {
+			model.toggleSidebar()
+		}
 		project.tree.selection.set(directory)
 		model.queueProjectTreeReveal(project, directory, true)
 		model.finishQuickOpen(project, path)

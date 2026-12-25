@@ -14,6 +14,7 @@ import (
 
 	"github.com/onix-engine/onix/module"
 	"github.com/onix-engine/onix/text/piecetree"
+	"github.com/pencode-labs/pencode/client"
 	"github.com/pencode-labs/pencode/extensions"
 	"github.com/pencode-labs/pencode/internal/languagetool"
 	"github.com/pencode-labs/pencode/lsp"
@@ -237,15 +238,14 @@ func (model *workspaceModel) closeLanguageServers() {
 		model.bottom.problemsDirty = true
 	}
 }
-func (model *workspaceModel) startLanguageSession(key pencodeLanguageKey, server *extensions.LanguageServer) *pencodeLanguageSession {
-	state := model.languages
-	if existing := state.sessions[key]; existing != nil {
-		return existing
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	session := &pencodeLanguageSession{key: key, server: server, jobs: make(chan pencodeLanguageJob, 64), cancel: cancel, done: make(chan struct{})}
-	state.sessions[key] = session
-	wake := model.backgroundWake()
+
+// Snapshot settings on the foreground thread before starting a language process.
+type languageLaunch struct {
+	values peb.SettingValues
+	server extensions.LanguageServer
+}
+
+func (model *workspaceModel) languageLaunch(server *extensions.LanguageServer) languageLaunch {
 	var values peb.SettingValues
 	for _, arg := range server.Args {
 		if setting, ok := peb.LaunchSetting(arg); ok {
@@ -257,12 +257,44 @@ func (model *workspaceModel) startLanguageSession(key pencodeLanguageKey, server
 			}
 		}
 	}
+	return languageLaunch{values: values, server: *server}
+}
+
+func (l languageLaunch) start(startup context.Context, backend *client.Client, root string, handler lsp.Handler) (*lsp.Client, error) {
+	scoped := &l.server
+	if strings.HasPrefix(scoped.ID, "builtin/") {
+		options, err := readProjectToolOptions(startup, backend, root, languageOptionsDir, scoped.LocalID)
+		if err != nil {
+			return nil, err
+		}
+		if len(options.Args) != 0 {
+			scoped.Args = append(scoped.Args[:len(scoped.Args):len(scoped.Args)], options.Args...)
+		}
+		if options.InitializationOptions != nil {
+			scoped.InitializationOptions = string(languagetool.MergeOptions(json.RawMessage(scoped.InitializationOptions), options.InitializationOptions))
+		}
+		if options.Configuration != nil {
+			scoped.Configuration = string(languagetool.MergeOptions(json.RawMessage(scoped.Configuration), options.Configuration))
+		}
+	}
+	return scoped.Start(startup, backend, root, l.values, handler)
+}
+
+func (model *workspaceModel) startLanguageSession(key pencodeLanguageKey, server *extensions.LanguageServer) *pencodeLanguageSession {
+	state := model.languages
+	if existing := state.sessions[key]; existing != nil {
+		return existing
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	session := &pencodeLanguageSession{key: key, server: server, jobs: make(chan pencodeLanguageJob, 64), cancel: cancel, done: make(chan struct{})}
+	state.sessions[key] = session
+	wake := model.backgroundWake()
+	launch := model.languageLaunch(server)
 	var project *pencodeProject
 	if i := model.projectIndex(key.root); i >= 0 {
 		project = model.projects[i]
 	}
-	scoped := *server
-	scoped.Output = model.projectOutput(project).Channel("Language Server: " + server.Label)
+	launch.server.Output = model.projectOutput(project).Channel("Language Server: " + server.Label)
 	backend := model.backend
 	go func() {
 		defer close(session.done)
@@ -305,23 +337,7 @@ func (model *workspaceModel) startLanguageSession(key pencodeLanguageKey, server
 		// Extension launchers can install their language tools on first use.
 		startup, stop := context.WithTimeout(ctx, 10*time.Minute)
 		defer stop()
-		if strings.HasPrefix(scoped.ID, "builtin/") {
-			options, err := readProjectToolOptions(startup, backend, key.root, languageOptionsDir, scoped.LocalID)
-			if err != nil {
-				publish(pencodeLanguageEvent{method: "failed", err: err})
-				return
-			}
-			if len(options.Args) != 0 {
-				scoped.Args = append(scoped.Args[:len(scoped.Args):len(scoped.Args)], options.Args...)
-			}
-			if options.InitializationOptions != nil {
-				scoped.InitializationOptions = string(languagetool.MergeOptions(json.RawMessage(scoped.InitializationOptions), options.InitializationOptions))
-			}
-			if options.Configuration != nil {
-				scoped.Configuration = string(languagetool.MergeOptions(json.RawMessage(scoped.Configuration), options.Configuration))
-			}
-		}
-		client, err := scoped.Start(startup, backend, key.root, values, handler)
+		client, err := launch.start(startup, backend, key.root, handler)
 		stop()
 		if err != nil {
 			publish(pencodeLanguageEvent{method: "failed", err: err})

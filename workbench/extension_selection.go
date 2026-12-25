@@ -229,20 +229,29 @@ func extensionTextBlockOrder(a, b pencodeExtensionTextSpan) int {
 	return cmp.Compare(a.x, b.x)
 }
 
-// Collect the rendered runs, so copying follows the visible Markdown text and
-// includes code, links and tool output without changing their layout.
-func (s *pencodeExtensionTextSelection) collect(world *module.Content, surface *pencodeExtensionSurface, ref string) {
+func (s *pencodeExtensionTextSelection) bindContent(surface *pencodeExtensionSurface, ref string) *pencodeRenderedFind {
 	s.grid = nil
 	if d := surface.document; d != nil && d.find != nil {
 		if searchable, _ := d.find.tree.Attr("data-ref"); searchable == ref {
 			s.content, s.grid = d.find.content.String(), d.find.grid
-			s.collectText(world, surface)
-			d.find.mapSpans(world, surface.model, s)
-			return
+			return d.find
 		}
 	}
 	s.content = surface.selectableText(ref)
+	return nil
+}
+
+// Collect the rendered runs, so copying follows the visible Markdown text and
+// includes code, links and tool output without changing their layout.
+func (s *pencodeExtensionTextSelection) collect(world *module.Content, surface *pencodeExtensionSurface, ref string) {
+	s.collectRuns(world, surface, s.bindContent(surface, ref))
+}
+
+func (s *pencodeExtensionTextSelection) collectRuns(world *module.Content, surface *pencodeExtensionSurface, find *pencodeRenderedFind) {
 	s.collectText(world, surface)
+	if find != nil {
+		find.mapSpans(world, surface.model, s)
+	}
 }
 
 func (s *pencodeExtensionTextSelection) collectText(world *module.Content, surface *pencodeExtensionSurface) {
@@ -461,7 +470,7 @@ func (s *pencodeExtensionTextSelection) refresh(world *module.Content) bool {
 			return false
 		}
 		s.area = area
-		if s.grid.highlightedRow > 0 && !s.dragging && !s.all && !s.selected() {
+		if s.rowSelection() || s.grid.highlight.anchor > 0 && !s.dragging && !s.all && !s.selected() {
 			return true
 		}
 		ref, _ := s.surface.document.find.tree.Attr("data-ref")
@@ -523,7 +532,14 @@ func (s *pencodeExtensionTextSelection) refresh(world *module.Content) bool {
 	return s.valid(world)
 }
 
+func (s *pencodeExtensionTextSelection) rowSelection() bool {
+	return s.grid != nil && !s.all && s.grid.highlight.tip != 0
+}
+
 func (s *pencodeExtensionTextSelection) selected() bool {
+	if s.rowSelection() {
+		return len(s.grid.highlight.rows) != 0
+	}
 	if s.grid != nil {
 		return s.anchorOffset != s.caretOffset
 	}
@@ -531,6 +547,9 @@ func (s *pencodeExtensionTextSelection) selected() bool {
 }
 
 func (s *pencodeExtensionTextSelection) text() string {
+	if s.rowSelection() {
+		return s.grid.copyRows()
+	}
 	if s.grid != nil {
 		return s.grid.copyText(min(s.anchorOffset, s.caretOffset), max(s.anchorOffset, s.caretOffset), s.all)
 	}
@@ -629,7 +648,7 @@ func (s *pencodeExtensionSurface) selectionArea(world *module.Content, id string
 	return 0, false
 }
 
-func (s *pencodeExtensionTextSelection) begin(world *module.Content, surface *pencodeExtensionSurface, x, y float32) bool {
+func (s *pencodeExtensionTextSelection) begin(world *module.Content, state *input.State, surface *pencodeExtensionSurface, x, y float32) bool {
 	if !surface.live() || len(surface.selectables) == 0 {
 		return false
 	}
@@ -647,15 +666,20 @@ func (s *pencodeExtensionTextSelection) begin(world *module.Content, surface *pe
 			continue
 		}
 		s.area, s.region = area, region.id
-		s.collect(world, surface, region.ref)
+		find := s.bindContent(surface, region.ref)
 		if s.grid != nil {
-			s.grid.highlightAt(world, x, y)
-			if s.grid.highlightedRow > 0 && (s.grid.highlightedColumn == 0 || len(s.spans) == 0) {
-				s.surface = surface
-				s.anchorOffset, s.caretOffset = 0, 0
-				s.all, s.lastClick = false, time.Time{}
-				return true
-			}
+			s.grid.highlightAt(world, state, x, y, false)
+		}
+		// Row gestures use grid geometry alone, even on an empty sheet.
+		rows := s.grid != nil && s.grid.highlight.tip != 0
+		if !rows {
+			s.collectRuns(world, surface, find)
+		}
+		if rows || s.grid != nil && s.grid.highlight.anchor > 0 && len(s.spans) == 0 {
+			s.surface = surface
+			s.anchorOffset, s.caretOffset = 0, 0
+			s.all, s.dragging, s.lastClick = false, rows, time.Time{}
+			return true
 		}
 		point, ok := s.hit(world, x, y, false)
 		if !ok {
@@ -697,11 +721,11 @@ func (m *workspaceModel) updateExtensionSelection(world *module.Content, state *
 	if state.PointerPressed() {
 		s.surface, s.grid, s.dragging, s.dragged = nil, nil, false, false
 		if document := m.customDocuments[m.activeFile()]; document != nil && document.selection != nil {
-			s.begin(world, document.selection, pointer.PressX, pointer.PressY)
+			s.begin(world, state, document.selection, pointer.PressX, pointer.PressY)
 		}
 		if s.surface == nil {
 			for _, surface := range m.actions.ui.surfaces {
-				if s.begin(world, surface, pointer.PressX, pointer.PressY) {
+				if s.begin(world, state, surface, pointer.PressX, pointer.PressY) {
 					break
 				}
 			}
@@ -717,7 +741,9 @@ func (m *workspaceModel) updateExtensionSelection(world *module.Content, state *
 		dx, dy := pointer.X-pointer.PressX, pointer.Y-pointer.PressY
 		// A click, small pointer jitter or a layout update is not a drag.
 		if s.dragged || dx*dx+dy*dy >= 16 {
-			if point, ok := s.hit(world, pointer.X, pointer.Y, true); ok {
+			if s.rowSelection() {
+				s.grid.highlightAt(world, state, pointer.X, pointer.Y, true)
+			} else if point, ok := s.hit(world, pointer.X, pointer.Y, true); ok {
 				s.caret = point
 				if s.grid != nil {
 					s.caretOffset = s.offset(point)
@@ -733,9 +759,20 @@ func (m *workspaceModel) updateExtensionSelection(world *module.Content, state *
 			s.dragging = false
 		}
 	}
-	if state.MousePressed(input.MouseRight) && s.selected() {
+	if state.MousePressed(input.MouseRight) {
 		zoom := max(float32(m.settings.Zoom)/100, .01)
 		if !m.pointerInsideRefs(world, pointer.X/zoom, pointer.Y/zoom, []string{s.region}) {
+			return false
+		}
+		pinRow := 0
+		if g := s.grid; g != nil {
+			row, column := g.hitAt(world, pointer.X, pointer.Y)
+			rows := g.highlight.rows
+			if column >= 0 && (row == g.pinnedRow || s.rowSelection() && len(rows) == 2 && rows[0] == row && rows[1] == row+1) {
+				pinRow = row
+			}
+		}
+		if !s.selected() && pinRow == 0 {
 			return false
 		}
 		root, ok := world.HTMLNode(m.surface, "pencode-root")
@@ -744,7 +781,10 @@ func (m *workspaceModel) updateExtensionSelection(world *module.Content, state *
 		}
 		bounds, _ := root.Bounds()
 		c := &m.inputContext
-		*c = pencodeInputContext{selection: s, value: s.text(), open: true, focus: true, index: 1}
+		*c = pencodeInputContext{selection: s, pinRow: pinRow, open: true, focus: true, index: 1}
+		if !s.selected() {
+			c.index = inputContextPinRow
+		}
 		c.x, c.y = clampLanguagePopup(pointer.X/zoom-bounds.X, pointer.Y/zoom-bounds.Y, bounds, 240, 160)
 		markPencodeRootDirtyByModel(world, m)
 		return true
@@ -763,6 +803,10 @@ func (m *workspaceModel) updateExtensionSelection(world *module.Content, state *
 		return true
 	}
 	if m.uiKey(state, input.KeyEscape) {
+		if s.grid != nil && s.grid.highlight.anchor != 0 {
+			s.grid.highlight.begin(0, 0, false, false)
+			world.UpdateState[*pencodeCustomDocument, struct{}](s.grid.component, func(*struct{}) {})
+		}
 		s.surface, s.grid = nil, nil
 		return true
 	}
@@ -778,7 +822,7 @@ func (s *pencodeExtensionTextSelection) sync(world *module.Content, m *workspace
 		clear(s.spans)
 		s.spans = s.spans[:0]
 	}
-	if s.surface != nil && s.selected() {
+	if s.surface != nil && !s.rowSelection() && s.selected() {
 		a, b := s.ordered()
 		if s.grid != nil {
 			a, b = pencodeExtensionTextPoint{}, pencodeExtensionTextPoint{span: len(s.spans) - 1}

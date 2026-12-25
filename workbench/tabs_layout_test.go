@@ -72,19 +72,22 @@ func TestPencodeLabelsCenterFontEdges(t *testing.T) {
 			for size := pencodeMinUIFontSize; size <= pencodeMaxUIFontSize; size++ {
 				t.Run(strconv.Itoa(size), func(t *testing.T) {
 					document, err := parse.Parse(`<html style="font-size:` + strconv.Itoa(size) + `px"><body><div class="pencode-root">
-<button id="project" class="pencode-project-tab-select"><span class="pencode-project-tab-icon"><span id="project-icon">P</span></span><span id="project-name" class="pencode-project-tab-name">Pencode 项目</span></button>
-<div id="tabs" class="pencode-tabs"><div class="pencode-tab active"><button class="pencode-tab-select"><img class="pencode-tab-icon"><span id="tab-name" class="pencode-tab-name">app_ecs.go</span></button><button class="pencode-tab-close"></button></div></div>
+<div class="pencode-project-tab"><button id="project" class="pencode-project-tab-select"><span class="pencode-project-tab-icon"><span id="project-icon">P</span></span><span id="project-name" class="pencode-project-tab-name">Pencode 项目</span></button></div>
+<div id="tabs" class="pencode-tabs"><div class="pencode-tab active" data-extension="codex"><button class="pencode-tab-select"><img class="pencode-tab-icon"><span id="tab-name" class="pencode-tab-name">app_ecs.go</span></button><button class="pencode-tab-close"></button></div></div>
 <button class="pencode-lsp-result pencode-lsp-reference-location"><span id="reference-label" class="pencode-lsp-result-label"><span>func (b *Bundle) </span><mark id="reference-match">ValidateSceneFeatures</mark><span>(id SceneID)</span></span></button>
 <div class="pencode-language-list" style="position:absolute;width:440px"><div class="pencode-language-tool"><div class="pencode-language-summary"><span id="tool-status" class="pencode-setting-description">未安装 · go · golang.org/x/tools/gopls</span></div></div></div>
+<div class="cg-toolbar"><span id="graph-status" class="cg-title">1 个变更 · 6 个节点 · 5 条关联</span></div>
+<button class="sc-commit"><span id="subject" class="sc-subject">修复 pricing.go</span></button>
 </div></body></html>`)
 					if err != nil {
 						t.Fatal(err)
 					}
-					styles, err := style.ComputeFresh(document, sheet, style.Viewport{Width: 800, Height: 100}, nil, nil)
+					viewport := style.Viewport{Width: 800, Height: 320}
+					styles, err := style.ComputeFresh(document, sheet, viewport, nil, nil)
 					if err != nil {
 						t.Fatal(err)
 					}
-					root, err := layout.BuildWithFonts(document, styles, face, bold, 800, 100)
+					root, err := layout.BuildWithFonts(document, styles, face, bold, viewport.Width, viewport.Height)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -99,22 +102,24 @@ func TestPencodeLabelsCenterFontEdges(t *testing.T) {
 						}
 					}
 					visit(root)
-					status := boxes["tool-status"]
-					if status == nil || len(status.TextFragments) == 0 {
-						t.Fatal("missing language tool status")
-					}
-					bounds := status.BorderBox()
-					for _, fragment := range status.TextFragments {
-						for _, glyph := range fragment.Glyphs {
-							glyphFace, id := face.ResolveGlyph(glyph.Rune)
-							ink, err := glyphFace.GlyphBounds(id)
-							if err != nil {
-								t.Fatal(err)
-							}
-							scale := fragment.Style.FontSize.LengthPx / float64(glyphFace.Head.UnitsPerEm)
-							top, bottom := glyph.Y-float64(ink.YMax)*scale, glyph.Y-float64(ink.YMin)*scale
-							if top < bounds.Y || bottom > bounds.Y+bounds.Height {
-								t.Fatalf("status glyph %q spans %.2f..%.2f outside %+v", glyph.Rune, top, bottom, bounds)
+					for _, name := range []string{"tool-status", "graph-status", "subject"} {
+						label := boxes[name]
+						if label == nil || len(label.TextFragments) == 0 {
+							t.Fatalf("missing %s text", name)
+						}
+						bounds := label.PaddingBox()
+						for _, fragment := range label.TextFragments {
+							for _, glyph := range fragment.Glyphs {
+								glyphFace, id := face.ResolveGlyph(glyph.Rune)
+								ink, err := glyphFace.GlyphBounds(id)
+								if err != nil {
+									t.Fatal(err)
+								}
+								scale := fragment.Style.FontSize.LengthPx / float64(glyphFace.Head.UnitsPerEm)
+								top, bottom := glyph.Y-float64(ink.YMax)*scale, glyph.Y-float64(ink.YMin)*scale
+								if top < bounds.Y-.01 || bottom > bounds.Y+bounds.Height+.01 {
+									t.Fatalf("%s glyph %q spans %.2f..%.2f outside %+v", name, glyph.Rune, top, bottom, bounds)
+								}
 							}
 						}
 					}
@@ -122,6 +127,9 @@ func TestPencodeLabelsCenterFontEdges(t *testing.T) {
 						label, row := boxes[pair[0]], boxes[pair[1]]
 						if label == nil || row == nil || len(label.TextFragments) == 0 {
 							t.Fatalf("missing label or row: %v", pair)
+						}
+						if label.Style.OverflowY.Keyword != "visible" {
+							t.Errorf("%s clips glyphs outside its cap and baseline", pair[0])
 						}
 						bounds := row.BorderBox()
 						wantCenter := bounds.Y + bounds.Height/2

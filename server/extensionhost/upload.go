@@ -3,6 +3,7 @@ package extensionhost
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -101,7 +102,7 @@ func (u *Upload) Write(name string, offset uint64, mode uint32, final bool, data
 	return err
 }
 
-func (u *Upload) Prepare(ctx context.Context) (Registration, error) {
+func (u *Upload) Prepare(ctx context.Context, stderr func(string) io.Writer) (Registration, error) {
 	if u.sealed || u.file != nil {
 		return Registration{}, fmt.Errorf("incomplete extension upload")
 	}
@@ -118,7 +119,7 @@ func (u *Upload) Prepare(ctx context.Context) (Registration, error) {
 			return Registration{}, err
 		}
 	}
-	return Register(ctx, u.Directory, manifest.ID, false)
+	return Register(ctx, u.Directory, manifest.ID, false, stderr(manifest.ID))
 }
 
 // Publish calls beforeReplace after validation, just before moving the old package.

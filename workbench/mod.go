@@ -5,6 +5,7 @@ import (
 
 	"github.com/onix-engine/onix/module"
 	html "github.com/onix-engine/onix/ui/html"
+	"github.com/pencode-labs/pencode/extensions"
 	"github.com/pencode-labs/pencode/peb"
 )
 
@@ -44,6 +45,7 @@ func (m *Mod) Install(c *module.Context) error {
 	model.backend = m.session.backend
 	model.output = &m.session.Output
 	model.output.Channel("pencode")
+	model.output.Channel(extensions.StderrChannelName)
 	model.fonts = m.session.fonts
 	m.model = model
 	model.settings, model.settingsPath = loadPencodeSettings()
@@ -172,7 +174,9 @@ func (m *Mod) Update(c *module.Context, _ module.Tick) error {
 		}
 		markPencodeRootDirtyByModel(c.Content(), m.model)
 	}
-	m.model.releaseIdleSyntaxMemory(time.Now())
+	now := time.Now()
+	m.model.releaseIdleSyntaxMemory(now)
+	m.model.updateSidebarSlide(c.Content(), now)
 	terminalCount, terminalActive := 0, (*pencodeTerminal)(nil)
 	panel, status := m.model.bottom.active, m.model.status
 	if m.model.terminals != nil {

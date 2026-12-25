@@ -88,6 +88,33 @@ func TestDeferredGridChunksSelectionAndRequestCoalescing(t *testing.T) {
 		t.Fatalf("complete grid request allocated %g", allocations)
 	}
 }
+func TestDeferredGridFetchesOnlyPinnedRowOutsideWindow(t *testing.T) {
+	d := deferredGrid(t)
+	g := d.grid
+	d.requestGrid(false)
+	if err := d.setView(gridReply(t, "sheet-one", 1, 0, true, []byte(`{"styles":[""],"cells":[[3,1,"left",0]]}`))); err != nil {
+		t.Fatal(err)
+	}
+	g.pinnedRow = 3
+	d.requestGrid(false)
+	req := g.remote.request
+	if !g.remote.pending || req.All || req.FirstRow != 3 || req.EndRow != 4 || req.FirstColumn != 1 || req.EndColumn != g.columns.count {
+		t.Fatalf("expected a single full row: %+v", req)
+	}
+	if err := d.setView(gridReply(t, "sheet-one", req.Request, 0, true, []byte(`{"cells":[[3,1,"left",0],[3,200,"right",0]]}`))); err != nil {
+		t.Fatal(err)
+	}
+	d.requestGrid(false)
+	if g.remote.pending || g.content != "left\tright" {
+		t.Fatal("pinned row did not retain the loaded viewport")
+	}
+	g.setWindow(11000, 60000, 1000, 700)
+	d.requestGrid(false)
+	if req := g.remote.request; !g.remote.pending || req.FirstRow != g.firstRow || req.FirstColumn != g.firstColumn || req.All {
+		t.Fatalf("pinned row expanded the next viewport request: %+v", req)
+	}
+}
+
 func TestDeferredGridIgnoresStaleRepliesAndRejectsInvalidRanges(t *testing.T) {
 	for _, stale := range []string{"other-sheet", "sheet-one"} {
 		d := deferredGrid(t)

@@ -56,6 +56,9 @@ const (
 	DiskStorage
 	IndexDelta
 	GitBlame
+	ExtensionStderr
+	GitSnapshotOpen
+	GitSnapshotClose
 )
 
 type WorkspaceChange uint32

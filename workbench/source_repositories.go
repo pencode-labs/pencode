@@ -276,6 +276,19 @@ func (s *pencodeSourceControl) selectRepository(repository sourceRepository) {
 			Multiline: s.MessageMultiline, Anchor: s.MessageAnchor, Caret: s.MessageCaret,
 		}
 	}
+	// Keep a graph opened while the first repository was still being discovered.
+	if s.Snapshot.Repository.Root == "" && len(s.Tabs) != 0 && repository.Root != "" {
+		for _, tab := range s.Tabs {
+			if tab.graph != nil {
+				view := s.RepositoryViews[repository.Root]
+				view.Tabs = append(view.Tabs, tab)
+				if s.Active == tab.Key {
+					view.Active = tab.Key
+				}
+				s.RepositoryViews[repository.Root] = view
+			}
+		}
+	}
 	view := s.RepositoryViews[repository.Root]
 	delete(s.RepositoryViews, repository.Root)
 	s.Snapshot, s.Tabs, s.Active, s.CommitMessage = view.Snapshot, view.Tabs, view.Active, view.Message
@@ -349,7 +362,7 @@ type sourceRepositoryListKey struct {
 	SyncRevision                               uint64
 	Count                                      int
 	Busy, RefreshDisabled, Collapsed, Resizing bool
-	Refreshing                                 bool
+	Refreshing, Sliding                        bool
 }
 
 func (m *workspaceModel) sourceRepositoryKey() sourceRepositoryListKey {
@@ -358,8 +371,9 @@ func (m *workspaceModel) sourceRepositoryKey() sourceRepositoryListKey {
 		Theme: m.workbenchTheme, Roots: sourceFirst(s.Repositories), Refs: sourceFirst(s.RepositoryRefs),
 		Counts: sourceFirst(s.RepositorySync), Sync: s.Snapshot.Sync,
 		Current: s.Snapshot.Repository.Root, Branch: s.Snapshot.Branch, Count: len(s.Repositories),
-		WidthStyle: s.RepositoriesWidthStyle, Busy: s.repositorySwitchBlocked(), RefreshDisabled: s.busy(), SyncRevision: s.syncRevision,
+		WidthStyle: m.resize.repositories.style(s.RepositoriesWidthStyle), Busy: s.repositorySwitchBlocked(), RefreshDisabled: s.busy(), SyncRevision: s.syncRevision,
 		Collapsed: s.RepositoriesCollapsed, Resizing: m.resize.target == pencodeResizeSourceRepositories,
+		Sliding:    m.resize.repositories.slideDistance != 0,
 		Refreshing: s.refreshButton == "sc-repositories-refresh",
 	}
 	if key.Busy {
@@ -377,12 +391,16 @@ func (m *workspaceModel) renderSourceRepositories(panel *sourceVNodeView, key so
 	if b.used == 0 || s.repositoryKey != key {
 		s.repositoryKey = key
 		b.reset()
-		b.open("aside", "repositories", "id", "sc-repositories", "class", "sc-repositories", "aria-label", "Git Repositories", "data-collapsed", strconv.FormatBool(key.Collapsed))
-		if !key.Collapsed && key.WidthStyle != "" {
+		visible := !key.Collapsed || key.Sliding
+		b.open("aside", "repositories", "id", "sc-repositories", "class", "sc-repositories", "aria-label", "Git Repositories", "data-collapsed", strconv.FormatBool(!visible))
+		if key.Sliding {
+			b.attr("data-sliding", "")
+		}
+		if visible && key.WidthStyle != "" {
 			b.attr("style", key.WidthStyle)
 		}
 		b.open("header", "header", "class", "sc-repositories-header")
-		if !key.Collapsed {
+		if visible {
 			b.text("h2", "title", "Git Repositories", "class", "sc-heading")
 			m.sourceRefreshButton(b, "sc-repositories-refresh", "Refresh Git Repositories", key.RefreshDisabled, key.Refreshing)
 		}
@@ -395,7 +413,7 @@ func (m *workspaceModel) renderSourceRepositories(panel *sourceVNodeView, key so
 		b.close()
 		b.close()
 		b.open("div", "list", "id", "sc-repositories-list", "class", "sc-repositories-list")
-		if key.Collapsed {
+		if !visible {
 			b.attr("hidden", "")
 		}
 		roots := s.Repositories
@@ -449,7 +467,7 @@ func (m *workspaceModel) renderSourceRepositories(panel *sourceVNodeView, key so
 		}
 		b.close()
 		b.close()
-		if !key.Collapsed {
+		if !key.Collapsed && !key.Sliding {
 			b.resizeSeparator("sc-repositories-resize", "sc-repositories", "Resize Git Repositories", key.Resizing)
 		}
 	}

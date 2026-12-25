@@ -102,7 +102,7 @@ func (m *workspaceModel) syncSourceOverview(world *module.Content) {
 	if s.overview.dragTab != tab {
 		s.overview.dragTab = nil
 	}
-	if !s.visible() || tab == nil || tab.Binary || tab.Kind == "merge" || tab.SubmoduleSummary != "" {
+	if !s.visible() || !tab.textDiff() {
 		s.overview.dragTab = nil
 		return
 	}
@@ -126,7 +126,7 @@ func (m *workspaceModel) syncSourceOverview(world *module.Content) {
 func (m *workspaceModel) updateSourceOverview(world *module.Content, state *input.State) bool {
 	s := m.sourceState()
 	o, tab := &s.overview, s.activeTab()
-	if world == nil || tab == nil || !s.visible() || s.modal() || m.settingsOpen || m.quickOpen || m.folderSearch.open || tab.Binary || tab.Kind == "merge" || tab.SubmoduleSummary != "" {
+	if world == nil || tab == nil || !s.visible() || s.modal() || m.settingsOpen || m.quickOpen || m.folderSearch.open || !tab.textDiff() {
 		o.dragTab = nil
 		return false
 	}

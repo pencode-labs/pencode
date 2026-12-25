@@ -64,7 +64,7 @@ func TestSourceEditorHighlightSnapshots(t *testing.T) {
 		if side == 1 {
 			line = 4
 		}
-		h.renderLine(&b, "continued */", line)
+		h.renderLine(&b, "continued */", line, 0)
 		text, styled := "", false
 		for _, node := range b.nodes() {
 			text += node.Text

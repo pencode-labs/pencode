@@ -4,6 +4,7 @@ import (
 	"math"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/onix-engine/onix/input"
 )
@@ -169,7 +170,27 @@ func TestSourceChangesResize(t *testing.T) {
 			if resized.Width < 120 || resized.Width > 420.5 {
 				t.Fatalf("repository divider did not resize the sidebar: before=%+v after=%+v", repositories, resized)
 			}
-			editorContextClick(t, app, m, state, "sc-repositories-toggle")
+			togglePane := func(slide *sidebarSlide, prefix, pane, next string) {
+				t.Helper()
+				before := editorContextBounds(t, m, next)
+				editorContextClick(t, app, m, state, prefix+"-toggle")
+				slide.slideStart = time.Now().Add(-sidebarSlideDuration / 2)
+				languageInteractionStep(t, app)
+				during := editorContextBounds(t, m, next)
+				moving := editorContextBounds(t, m, pane)
+				if _, ok := world.HTMLNode(m.surface, prefix+"-resize"); ok {
+					t.Fatalf("%s kept its divider while sliding", pane)
+				}
+				slide.slideStart = time.Now().Add(-sidebarSlideDuration)
+				languageInteractionStep(t, app)
+				after := editorContextBounds(t, m, next)
+				if during.X <= min(before.X, after.X) || during.X >= max(before.X, after.X) ||
+					moving.X+moving.Width > during.X || during.X > moving.X+moving.Width+6 ||
+					math.Abs(float64(moving.Width+6-36)-math.Abs(float64(before.X-after.X))) > 1 {
+					t.Fatalf("%s did not slide intact: pane=%+v next=%+v -> %+v -> %+v", pane, moving, before, during, after)
+				}
+			}
+			togglePane(&m.resize.repositories, "sc-repositories", "sc-repositories", "sc-main")
 			collapsed := editorContextBounds(t, m, "sc-repositories")
 			if collapsed.Width != 36 || !m.sourceState().RepositoriesCollapsed {
 				t.Fatalf("repository sidebar did not collapse: %+v", collapsed)
@@ -180,14 +201,14 @@ func TestSourceChangesResize(t *testing.T) {
 					t.Fatalf("%s remains visible after collapsing the repository sidebar", ref)
 				}
 			}
-			editorContextClick(t, app, m, state, "sc-repositories-toggle")
+			togglePane(&m.resize.repositories, "sc-repositories", "sc-repositories", "sc-main")
 			if expanded := editorContextBounds(t, m, "sc-repositories"); expanded.Width != resized.Width {
 				t.Fatalf("expanding failed to restore the selected width: resized=%+v expanded=%+v", resized, expanded)
 			}
 			if current, _ := world.HTMLNode(m.surface, "sc-message"); current != message {
 				t.Fatal("collapsing the repository sidebar replaced the commit input")
 			}
-			editorContextClick(t, app, m, state, "sc-local-toggle")
+			togglePane(&m.resize.history, "sc-local", "sc-local-history", "sc-body")
 			local := editorContextBounds(t, m, "sc-local-history")
 			divider := editorContextBounds(t, m, "sc-local-resize")
 			if divider.X != local.X+local.Width || divider.Height != local.Height || divider.Width != 6 {
@@ -207,11 +228,11 @@ func TestSourceChangesResize(t *testing.T) {
 			if math.Abs(float64(wide.Width-narrow.Width)-40) > 1 {
 				t.Fatalf("Git history drag changed width from %v to %v", narrow.Width, wide.Width)
 			}
-			editorContextClick(t, app, m, state, "sc-local-toggle")
+			togglePane(&m.resize.history, "sc-local", "sc-local-history", "sc-body")
 			if _, ok := world.HTMLNode(m.surface, "sc-local-resize"); ok {
 				t.Fatal("collapsed history kept its divider")
 			}
-			editorContextClick(t, app, m, state, "sc-local-toggle")
+			togglePane(&m.resize.history, "sc-local", "sc-local-history", "sc-body")
 			if next := editorContextBounds(t, m, "sc-local-history"); next.Width != wide.Width {
 				t.Fatalf("reopening history reset the width to %v", next.Width)
 			}
@@ -219,16 +240,73 @@ func TestSourceChangesResize(t *testing.T) {
 			state.EndFrame()
 			m.resize = pencodeWorkbenchResize{target: pencodeResizeSourceChanges, size: 190}
 			if n := testing.AllocsPerRun(100, func() {
-				if m.updateWorkbenchResize(world, state) {
+				if m.updateWorkbenchResize(world, state) != 0 {
 					t.Fatal("stationary drag requested another render")
 				}
 			}); n != 0 {
 				t.Fatalf("stationary source resize allocated %g times", n)
 			}
 			m.sourceState().Notice = "Modal open"
-			if !m.updateWorkbenchResize(world, state) || m.resize.target != pencodeResizeNone {
+			if m.updateWorkbenchResize(world, state) != pencodeRefreshSourcePanel || m.resize.target != pencodeResizeNone {
 				t.Fatal("source modal did not cancel resizing")
 			}
 		})
 	}
+}
+
+func TestSourcePaneSlideReversal(t *testing.T) {
+	app, m := sourceChangesApp(t, 1)
+	state, _ := app.World.GetResource[*input.State]()
+	world, s := m.fontResources, m.sourceState()
+	before := editorContextBounds(t, m, "sc-main")
+	editorContextClick(t, app, m, state, "sc-repositories-toggle")
+	slide := &m.resize.repositories
+	if n := testing.AllocsPerRun(50, func() {
+		for elapsed := sidebarSlideStep; elapsed < sidebarSlideDuration; elapsed += sidebarSlideStep {
+			m.updateSidebarSlide(world, slide.slideStart.Add(elapsed))
+		}
+	}); n != 0 {
+		t.Errorf("warm source slide allocated %g times", n)
+	}
+	slide.slideStart = time.Now().Add(-sidebarSlideDuration / 2)
+	languageInteractionStep(t, app)
+	midway := editorContextBounds(t, m, "sc-main")
+	editorContextClick(t, app, m, state, "sc-repositories-toggle")
+	if reversing := editorContextBounds(t, m, "sc-main"); s.RepositoriesCollapsed || reversing.X < midway.X || reversing.X >= before.X {
+		t.Fatalf("repository toggle did not reverse in place: %+v -> %+v", midway, reversing)
+	}
+	slide.slideStart = time.Now().Add(-sidebarSlideDuration)
+	languageInteractionStep(t, app)
+	if after := editorContextBounds(t, m, "sc-main"); after != before {
+		t.Fatalf("reversing did not restore the responsive layout: %+v -> %+v", before, after)
+	}
+}
+
+func TestSourcePanesSlideTogether(t *testing.T) {
+	app, m := sourceChangesApp(t, 1)
+	state, _ := app.World.GetResource[*input.State]()
+	editorContextClick(t, app, m, state, "sc-local-toggle")
+	editorContextClick(t, app, m, state, "sc-repositories-toggle")
+	r := &m.resize
+	start := time.Now().Add(-sidebarSlideDuration / 2)
+	r.history.slideStart, r.repositories.slideStart = start, start
+	languageInteractionStep(t, app)
+	body := editorContextBounds(t, m, "sc-body")
+	repos := editorContextBounds(t, m, "sc-repositories")
+	main := editorContextBounds(t, m, "sc-main")
+	if r.history.slideDistance == 0 || r.repositories.slideDistance == 0 ||
+		math.Abs(float64(repos.Width-36-r.repositories.slideDistance)) > 1 ||
+		main.X <= body.X+36 || main.X >= body.X+repos.Width {
+		t.Fatalf("repository slide did not track the space left by history: body=%+v repositories=%+v main=%+v", body, repos, main)
+	}
+	m.bottom.active = pencodePanelOutput
+	m.sourceChanged()
+	languageInteractionStep(t, app)
+	m.bottom.active = pencodePanelSourceControl
+	m.sourceChanged()
+	languageInteractionStep(t, app)
+	if r.history.slideDistance != 0 || r.repositories.slideDistance != 0 || editorContextBounds(t, m, "sc-repositories").Width != 36 {
+		t.Fatal("reopening Source Control retained a partial slide")
+	}
+	editorContextBounds(t, m, "sc-local-resize")
 }

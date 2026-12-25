@@ -17,13 +17,16 @@ type pencodeInputContext struct {
 	value                string
 	target               ecs.Entity
 	caret, anchor, index int
+	pinRow               int
 	x, y                 float32
 	open, focus, restore bool
 	activate             bool
 }
 
+const inputContextPinRow = 5
+
 var pencodeInputContextRefs = [...]string{
-	"input-context-cut", "input-context-copy", "input-context-paste", "input-context-delete", "input-context-select-all",
+	"input-context-cut", "input-context-copy", "input-context-paste", "input-context-delete", "input-context-select-all", "input-context-pin-row",
 }
 
 type pencodeInputContextProps struct {
@@ -33,6 +36,7 @@ type pencodeInputContextProps struct {
 	Enabled  [len(pencodeInputContextRefs)]bool
 	Open     bool
 	Activate bool
+	Unpin    bool
 }
 
 func newInputContextDefinition() (*htmlui.Definition[pencodeInputContextProps, struct{}], error) {
@@ -44,6 +48,7 @@ func newInputContextDefinition() (*htmlui.Definition[pencodeInputContextProps, s
 		b.TextElement("button", "删除", "id", "input-context-delete", "data-ref", "input-context-delete", "type", "button", "role", "menuitem", "tabindex", "-1")
 		b.Element("div", "class", "pencode-context-separator", "role", "separator")
 		b.TextElement("button", "全选", "id", "input-context-select-all", "data-ref", "input-context-select-all", "type", "button", "role", "menuitem", "tabindex", "-1")
+		b.TextElement("button", "固定行", "id", "input-context-pin-row", "data-ref", "input-context-pin-row", "type", "button", "role", "menuitem", "tabindex", "-1")
 		b.End()
 	})
 	if err != nil {
@@ -58,12 +63,20 @@ func newInputContextDefinition() (*htmlui.Definition[pencodeInputContextProps, s
 			}
 			view.RemoveAttr("input-context", "hidden")
 			view.Attr("input-context", "aria-label", p.Model.tr("文本操作"))
-			labels := [...]string{"剪切", "复制", "粘贴", "删除", "全选"}
-			for i, ref := range pencodeInputContextRefs {
-				view.Text(ref, p.Model.tr(labels[i]))
+			labels := [...]string{"剪切", "复制", "粘贴", "删除", "全选", "固定行"}
+			if p.Unpin {
+				labels[inputContextPinRow] = "取消固定行"
 			}
 			view.Attr("input-context", "style", languagePopupStyle(p.X, p.Y))
 			for i, ref := range pencodeInputContextRefs {
+				if i == inputContextPinRow {
+					if !p.Enabled[i] {
+						view.Attr(ref, "hidden", "")
+						continue
+					}
+					view.RemoveAttr(ref, "hidden")
+				}
+				view.Text(ref, p.Model.tr(labels[i]))
 				view.Event(ref, htmlui.EventClick)
 				setContextMenuEnabled(view, ref, p.Enabled[i])
 				class := ""
@@ -98,7 +111,7 @@ func inputContextEnabled(field engineui.TextField, readOnly bool) [len(pencodeIn
 
 func (c *pencodeInputContext) enabled(field engineui.TextField, readOnly bool) [len(pencodeInputContextRefs)]bool {
 	if c.selection != nil {
-		return [len(pencodeInputContextRefs)]bool{false, c.value != "", false, false, true}
+		return [len(pencodeInputContextRefs)]bool{false, c.selection.selected(), false, false, true, c.pinRow != 0}
 	}
 	return inputContextEnabled(field, readOnly)
 }
@@ -111,6 +124,7 @@ func (m *workspaceModel) renderInputContext(view *htmlui.View, definition *htmlu
 		control, _ := m.fontResources.Get[htmlui.Control](c.target)
 		field.Caret, field.Anchor = c.caret, c.anchor
 		p.Enabled = c.enabled(field, control.ReadOnly)
+		p.Unpin = c.pinRow != 0 && c.selection.grid != nil && c.selection.grid.pinnedRow == c.pinRow
 	}
 	view.AppendComponentChild("input-context-slot", 1, definition, p, struct{}{})
 }
@@ -223,6 +237,11 @@ func (m *workspaceModel) runInputContextEdit(world *ecs.World, ref string) {
 			c.selection.copy(state)
 		case "input-context-select-all":
 			c.selection.selectAll()
+		case "input-context-pin-row":
+			if c.pinRow == 0 || c.selection.grid == nil {
+				return
+			}
+			c.selection.grid.togglePin(m.fontResources, c.pinRow)
 		default:
 			return
 		}

@@ -68,7 +68,9 @@ var pencodeThemeIcons = [...]struct{ ref, source, foreground string }{
 	{"settings-extensions-toggle", "icons/chevron-right.svg", "icon.foreground"},
 	{"open-project-icon", "icons/folder-opened.svg", "button.foreground"},
 	{"sidebar-collapse-icon", "icons/chevron-right.svg", "icon.foreground"},
-	{"sidebar-expand-icon", "icons/chevron-right.svg", "icon.foreground"},
+	{"code-graph-icon", "icons/code-graph.svg", "icon.foreground"},
+	{"sidebar-code-graph-icon", "icons/code-graph.svg", "icon.foreground"},
+	{"sidebar-expand-icon", "icons/folders.svg", "icon.foreground"},
 	{"collapse-directories-icon", "icons/list-collapse.svg", "icon.foreground"},
 	{"reveal-active-file-icon", "icons/locate-fixed.svg", "icon.foreground"},
 	{"reload-from-disk-icon", "icons/refresh-cw.svg", "icon.foreground"},
@@ -337,7 +339,7 @@ func preparePencodeTheme(id string, theme *syntax.Theme, source string) (pencode
 			return pencodeTheme{}, err
 		}
 	}
-	for _, name := range []string{"add", "remove", "edit", "ellipsis", "list", "list-expand", "chevron-down", "git-commit", "git-branch", "git-fetch", "repo", "repo-pull", "repo-push", "git-merge-abort", "check", "copy", "circle-filled", "chevron-right", "arrow-right", "arrow-up", "folder", "file-text", "globe", "code", "refresh-cw", "close", "discard", "debug-start", "debug-stop", "debug-pause"} {
+	for _, name := range []string{"add", "remove", "edit", "ellipsis", "list", "list-expand", "chevron-down", "git-commit", "git-branch", "git-fetch", "repo", "repo-pull", "repo-push", "git-merge-abort", "check", "copy", "circle-filled", "chevron-right", "arrow-right", "arrow-up", "folder", "folder-opened", "file-text", "globe", "code", "refresh-cw", "close", "discard", "debug-start", "debug-stop", "debug-pause"} {
 		if err := addIcon(pencodeIconKey{"icons/" + name + ".svg", "icon.foreground"}); err != nil {
 			return pencodeTheme{}, err
 		}

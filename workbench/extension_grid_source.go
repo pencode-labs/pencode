@@ -32,6 +32,7 @@ type pencodeGridSource struct {
 	request                                    pencodeGridRequest
 	loaded                                     [4]int
 	sequence                                   int
+	loadedPin                                  int
 	pending, complete, metadata, wantAll, copy bool
 }
 
@@ -54,8 +55,16 @@ func (d *pencodeCustomDocument) requestGridWindow(g *pencodeVirtualGrid, all boo
 	source := g.remote
 	source.wantAll = source.wantAll || all
 	window := [4]int{g.firstRow, g.endRow, g.firstColumn, g.endColumn}
-	if source.pending || !source.wantAll && source.metadata && window == source.loaded {
+	if source.pending {
 		return
+	}
+	if !source.wantAll && source.metadata {
+		if row := g.pinnedRow; row != 0 && source.loadedPin != row {
+			// Fetch just this row once, including columns outside the viewport.
+			window = [4]int{row, row + 1, 1, g.columns.count}
+		} else if window == source.loaded {
+			return
+		}
 	}
 	source.sequence++
 	source.request = pencodeGridRequest{Request: source.sequence, FirstRow: window[0], EndRow: window[1], FirstColumn: window[2], EndColumn: window[3], All: source.wantAll, Metadata: !source.metadata}
@@ -118,7 +127,12 @@ func (d *pencodeCustomDocument) acceptGridChunk(view *peb.EditorView) error {
 		return err
 	}
 	source.pending, source.metadata, source.complete = false, true, source.request.All
-	source.loaded = [4]int{source.request.FirstRow, source.request.EndRow, source.request.FirstColumn, source.request.EndColumn}
+	req := &source.request
+	if req.FirstRow > 0 && req.EndRow == req.FirstRow+1 && req.FirstColumn == 1 && req.EndColumn == g.columns.count {
+		source.loadedPin = req.FirstRow
+	} else {
+		source.loaded = [4]int{req.FirstRow, req.EndRow, req.FirstColumn, req.EndColumn}
+	}
 	if model := d.model; model != nil {
 		selection := &model.actions.ui.selection
 		if source.complete && selection.grid == g {
@@ -194,7 +208,7 @@ func (d *pencodeCustomDocument) applyGridData(g *pencodeVirtualGrid, data pencod
 		if err != nil {
 			return err
 		}
-		columns, err := newPencodeGridAxis(g.columns.count-1, g.columns.step, 48, data.ColumnSizes)
+		columns, err := newPencodeGridAxis(g.columns.count-1, g.columns.step, pencodeGridRowHeaderWidth, data.ColumnSizes)
 		if err != nil {
 			return err
 		}

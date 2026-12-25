@@ -22,7 +22,7 @@ type pencodeExtensionMarkup struct {
 
 // Keep expansion in render state so a menu toggle preserves a pressed button.
 // The wire source is also the fast path for unchanged transcript regions.
-func extensionMarkup(source string, old *pencodeExtensionMarkup, detach bool, scrollPrefix, controlPrefix string) (pencodeExtensionMarkup, error) {
+func extensionMarkup(source string, old *pencodeExtensionMarkup, detach bool, scrollPrefix, controlPrefix, regionRef string) (pencodeExtensionMarkup, error) {
 	if old != nil && old.tree != nil && old.html == source {
 		return *old, nil
 	}
@@ -34,6 +34,9 @@ func extensionMarkup(source string, old *pencodeExtensionMarkup, detach bool, sc
 	tree, err := parse.ParseTree(source)
 	if err != nil {
 		return pencodeExtensionMarkup{}, err
+	}
+	if scrollPrefix != "" && regionRef != "" {
+		scrollPrefix += "region/" + regionRef + "/"
 	}
 	next := pencodeExtensionMarkup{tree: tree, html: source}
 	var prior *uinode.Node

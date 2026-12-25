@@ -2,9 +2,12 @@ package workbench
 
 import (
 	"math"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/onix-engine/onix"
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/scene"
 	htmlui "github.com/onix-engine/onix/ui/html"
@@ -152,13 +155,34 @@ func TestExtensionEditorTabBusyAnimationFollowsBackgroundUpdates(t *testing.T) {
 				}
 			}
 		}
-		if !found || htmlui.Animating(app.World) != busy {
-			t.Fatalf("tab animation scheduling: found=%t animating=%t busy=%t", found, htmlui.Animating(app.World), busy)
+		scheduled := !m.actions.ui.busyDeadline.IsZero()
+		if !found || htmlui.Animating(app.World) || scheduled != busy {
+			t.Fatalf("tab animation scheduling: found=%t animating=%t scheduled=%t busy=%t", found, htmlui.Animating(app.World), scheduled, busy)
 		}
 	}
 	check(false, false)
 	show(true, false)
 	check(true, false)
+	sourceWait(t, app, m)
+	app.SetRenderMode(onix.RenderOnDemand)
+	app.SetIdleEnabled(true)
+	for range 4 {
+		languageInteractionStep(t, app)
+	}
+	frames := 0
+	for range 120 {
+		if rendered, err := app.Step(); err != nil {
+			t.Fatal(err)
+		} else if rendered {
+			frames++
+		}
+	}
+	t.Logf("background busy tab rendered %d/120 steps", frames)
+	if frames == 120 {
+		t.Fatal("background busy tab prevented idle")
+	}
+	app.SetIdleEnabled(false)
+	app.SetRenderMode(onix.RenderAlways)
 	root, _ := m.fontResources.Get[htmlui.Component[appProps, appState]](m.root)
 	show(true, false)
 	check(true, false)
@@ -182,8 +206,66 @@ func TestExtensionEditorTabBusyAnimationFollowsBackgroundUpdates(t *testing.T) {
 	for range 3 {
 		languageInteractionStep(t, app)
 	}
-	if len(m.actions.ui.surfaces) != 0 || htmlui.Animating(app.World) {
+	if len(m.actions.ui.surfaces) != 0 || htmlui.Animating(app.World) || !m.actions.ui.busyDeadline.IsZero() {
 		t.Fatalf("clicking the busy icon did not close the tab and stop its animation: surfaces=%d animating=%t", len(m.actions.ui.surfaces), htmlui.Animating(app.World))
+	}
+}
+
+func TestBackgroundBusyTabsShareWakeAndPauseOffscreen(t *testing.T) {
+	app, session := newPencodeTestApp(t)
+	m := session.active.model
+	w := m.fontResources
+	m.app.GetViewport = func() (int, int) { return 1440, 900 }
+	app.World.InsertResource(scene.ViewportSize{Width: 1440, Height: 900, ScaleFactor: 1})
+	process := &extensions.ActionSession{}
+	for i := range 16 {
+		title := "Task"
+		if i >= 2 {
+			title = strings.Repeat("wide", 10)
+		}
+		if err := m.applyExtensionUI("test", process, peb.UI{ID: "tab" + strconv.Itoa(i), Title: title, Kind: peb.EditorTab, Busy: i < 2, View: &peb.EditorView{HTML: "<p>reply</p>"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	project := m.activeProjectState()
+	m.selectProjectTab(project, project.ActivePath)
+	markPencodeRootDirtyByModel(w, m)
+	languageInteractionStep(t, app)
+	ui := &m.actions.ui
+	const both = 3
+	if ui.busyMask != both {
+		t.Fatalf("expected two visible busy tabs, got mask %b", ui.busyMask)
+	}
+	var wake time.Time
+	calls := 0
+	m.app.WakeAt = func(next time.Time) { wake = next; calls++ }
+	now := time.Now().Add(time.Second).Truncate(8 * tabBusyStep)
+	m.syncBackgroundTabs(both, now)
+	if calls != 1 || !wake.Equal(now.Add(tabBusyStep)) {
+		t.Fatalf("expected a shared wake in %v, got %d wakes in %v", tabBusyStep, calls, wake.Sub(now))
+	}
+	dot := backgroundTabIcon(0).dots[0]
+	if w.HTMLSetOffset(m.surface, dot, 4, 1) {
+		t.Fatal("leading dot was not at the first position")
+	}
+	m.syncBackgroundTabs(both, wake)
+	if !w.HTMLSetOffset(m.surface, dot, 4, 1) {
+		t.Fatal("leading dot did not advance at the deadline")
+	}
+	if n := testing.AllocsPerRun(50, func() { m.syncBackgroundTabs(both, wake) }); n != 0 {
+		t.Fatalf("warm background animation allocated %g objects per step", n)
+	}
+	scroll := w.Mut[scene.UIScroll](m.tabScroll.area)
+	scroll.Position[0] = scroll.ViewportSize.X() - scroll.ContentSize.X()
+	calls = 0
+	m.syncExtensionUI(w)
+	if calls != 0 || !ui.busyDeadline.IsZero() || ui.busyMask != 0 {
+		t.Fatal("offscreen busy tabs kept scheduling frames")
+	}
+	scroll.Position[0] = 0
+	m.syncExtensionUI(w)
+	if calls != 1 || ui.busyMask != both {
+		t.Fatal("busy tabs did not resume after scrolling back")
 	}
 }
 

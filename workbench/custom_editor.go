@@ -536,12 +536,12 @@ func (document *pencodeCustomDocument) setView(view *peb.EditorView) error {
 			if doc.pairedGrid != nil {
 				doc.pairedGrid.component = context.Component
 				doc.pairedGrid.renderExtent(target)
-				doc.pairedGrid.render(target)
+				doc.pairedGrid.render(target, doc.theme)
 			}
 			if doc.grid != nil {
 				doc.grid.component = context.Component
 				doc.grid.renderExtent(target)
-				doc.grid.render(target)
+				doc.grid.render(target, doc.theme)
 				if doc.find != nil {
 					doc.find.chunks, doc.find.dirty = doc.grid.chunks, true
 				}
@@ -597,7 +597,8 @@ func (document *pencodeCustomDocument) setView(view *peb.EditorView) error {
 	document.scrollIDs = scrollIDs
 	document.view, document.theme, document.grid, document.pairedGrid = view, theme, grid, paired
 	if preserveGridSelection && previousGrid != nil && grid != nil && document.model != nil {
-		grid.highlightedRow, grid.highlightedColumn = previousGrid.highlightedRow, previousGrid.highlightedColumn
+		grid.highlight = previousGrid.highlight
+		grid.pinnedRow, grid.pinnedTop, grid.pinnedHeight = previousGrid.pinnedRow, previousGrid.pinnedTop, 0
 		selection := &document.model.actions.ui.selection
 		if selection.surface == document.selection && selection.grid == previousGrid {
 			selection.grid = grid

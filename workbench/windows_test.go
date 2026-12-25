@@ -60,7 +60,7 @@ func TestWindowRecoveryIncludesProjectsLooseFilesTabsAndLayout(t *testing.T) {
 	m.selectProjectTab(m.projects[0], "first.txt")
 	m.activeFile().editorView = pencodeEditorView{caret: 4, anchor: 1, scrollY: 80}
 	m.toggleSidebar()
-	m.sidebarWidthStyle = "flex-basis:300px;"
+	m.sidebarWidthStyle = "width:300px;"
 	m.bottom.heightStyle = "height:250px;max-height:75%;"
 	m.viewportWidth, m.viewportHeight = 1200, 800
 	flushTestWindow(s, m)

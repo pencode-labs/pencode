@@ -3,7 +3,6 @@ package workbench
 import (
 	"context"
 	"errors"
-	"net/url"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -34,6 +33,7 @@ func (kind sourceJobKind) writesRepository() bool {
 type sourceResult struct {
 	Err               error
 	TreeFiles         map[string]sourceRepositoryFiles
+	Compare           *sourceBranchComparison
 	BranchPicker      *sourceBranchPicker
 	Snapshot          *sourceSnapshot
 	Tab               *sourceTab
@@ -51,6 +51,7 @@ type sourceResult struct {
 	PageOffset        int
 	Selection         uint64
 	StatusOnly        bool
+	Staged            bool
 	Reload            bool
 }
 
@@ -128,8 +129,9 @@ type pencodeSourceControl struct {
 	HistoryWidthStyle                       string
 	lastClick                               string
 	OpenID, OpenKey                         string
+	menuCompare                             string
 	MenuHash                                string
-	MenuPath                                string
+	MenuPath, menuGroup                     string
 	FollowPath                              string
 	Prompt, PromptHash, PromptValue, Notice string
 	changeCountText                         string
@@ -180,6 +182,7 @@ type pencodeSourceControl struct {
 	OpenPinned                              bool
 	JobKind                                 sourceJobKind
 	RestoreGraph                            bool
+	restoreChanges                          bool
 	RefreshPending, RefreshStarted          bool
 	MessageMultiline, MessageFocus          bool
 	RestoreMessage                          bool
@@ -244,11 +247,16 @@ func (s *pencodeSourceControl) cancelRefresh() {
 	}
 }
 
-func (s *pencodeSourceControl) modal() bool   { return s.Prompt != "" || s.Notice != "" }
+func (s *pencodeSourceControl) modal() bool {
+	return s.Prompt != "" || s.Notice != "" || s.graphDialog() != nil
+}
 func (s *pencodeSourceControl) visible() bool { return s.Active != "" }
 func (s *pencodeSourceControl) stop() {
 	closeComparisons := func(tabs []*sourceTab) {
 		for _, tab := range tabs {
+			if tab.graph != nil {
+				tab.graph.stop()
+			}
 			if tab.comparison != nil {
 				tab.comparison.close()
 			}
@@ -456,6 +464,14 @@ func (m *workspaceModel) pollSourceResult(s *pencodeSourceControl, project *penc
 		s.PendingOpen, s.PendingPinned = "", false
 		s.Done = nil
 		s.cancelRefresh()
+		if c := result.Compare; c != nil {
+			for _, tab := range s.Tabs {
+				if tab.Key == c.key {
+					tab.branches = c
+					break
+				}
+			}
+		}
 		if result.BranchPicker != nil {
 			if s.BranchMenuOpen {
 				s.BranchMenuOpen = result.Err == nil
@@ -511,6 +527,9 @@ func (m *workspaceModel) pollSourceResult(s *pencodeSourceControl, project *penc
 					}
 				}
 				s.applySourceSnapshot(snapshot, result.StatusOnly)
+				if result.Staged && result.Err == nil && s == m.sourceState() && m.bottom.active == pencodePanelSourceControl {
+					s.restoreChanges = true
+				}
 			}
 		}
 		s.updateSourceSections(result.TreeFiles, result.Snapshot)
@@ -646,6 +665,7 @@ func (s *pencodeSourceControl) applySourceSnapshot(snapshot *sourceSnapshot, sta
 		next.Files, next.Groups = s.Snapshot.Files, s.Snapshot.Groups
 	}
 	if next.HistoryRefs == s.Snapshot.HistoryRefs && len(s.Snapshot.Commits) >= len(next.Commits) {
+		next.HistoryRefs = s.Snapshot.HistoryRefs
 		next.sourceHistoryPage = s.Snapshot.sourceHistoryPage
 	} else if next.HistoryRefs != s.Snapshot.HistoryRefs {
 		s.GraphFirst, s.GraphScrollY, s.RestoreGraph = 0, 0, true
@@ -693,7 +713,11 @@ func (m *workspaceModel) updateSourceControl(world *module.Content, state *input
 	if m.followSourceRepository() {
 		changed = true
 	}
-	if (s.MenuOpen || s.BranchMenuOpen) && m.bottom.active != pencodePanelSourceControl {
+	if s.MenuOpen && s.menuCompare != "" && s.menuCompare != s.Active {
+		s.MenuOpen = false
+		changed = true
+	}
+	if (s.MenuOpen && s.menuCompare == "" || s.BranchMenuOpen) && m.bottom.active != pencodePanelSourceControl {
 		s.MenuOpen, s.BranchMenuOpen = false, false
 		changed = true
 	}
@@ -716,8 +740,12 @@ func (m *workspaceModel) updateSourceControl(world *module.Content, state *input
 		m.positionSourceBranches(world)
 		changed = changed || !s.BranchMenuOpen || x != s.MenuX || y != s.MenuY || width != s.BranchWidth || height != s.BranchHeight
 	}
-	if m.bottom.active == pencodePanelSourceControl && m.syncSourceGraph(world) {
-		changed = true
+	tab := s.activeTab()
+	if tab != nil && tab.graph != nil {
+		m.updateCodeGraph(world, state, tab)
+	}
+	if tab != nil && tab.branches != nil {
+		changed = m.updateBranchComparison(s, tab.branches) || changed
 	}
 	if state == nil {
 		return changed
@@ -746,39 +774,64 @@ func (m *workspaceModel) updateSourceControl(world *module.Content, state *input
 		}
 		changed = m.positionSourceBranchSubmenu(world) || changed
 	}
-	if !s.modal() && !s.busy() && m.bottom.active == pencodePanelSourceControl && state.MousePressed(input.MouseRight) &&
-		m.pointerInsideRefs(world, x, y, []string{"sc-changes-list"}) {
-		openMenu := func(section *sourceChangeSection) bool {
-			rows, window, prefix := s.changeTrees[0].rows, s.panelKey.Changes[0], ""
-			if section != nil {
-				rows, window, prefix = section.trees[0].rows, section.windows[0], section.prefix
+	if tab != nil && tab.branches != nil && !s.modal() && !s.busy() && !s.BranchMenuOpen && state.MousePressed(input.MouseRight) && m.compareContextMenu(world, tab.branches, x, y) {
+		return true
+	}
+	if s.modal() || m.bottom.active != pencodePanelSourceControl || !state.MousePressed(input.MouseRight) {
+		return changed
+	}
+	// Tree rows have a fixed height, including virtual spacers. Resolve the
+	// clicked path directly without building an escaped ID for every file.
+	openTree := func(section *sourceChangeSection, kind, prefix string, rows []sourceTreeRow, offset float32) bool {
+		if len(rows) == 0 {
+			return false
+		}
+		tree, ok := world.HTMLNode(m.surface, prefix+"sc-tree:"+kind)
+		if !ok {
+			return false
+		}
+		rect, ok := tree.Bounds()
+		rect.Y += offset
+		if !ok || !languageRectContains(rect, x, y) {
+			return false
+		}
+		i := int(y-rect.Y) / sourceChangeRowHeight
+		if i < 0 || i >= len(rows) {
+			return false
+		}
+		row := rows[i]
+		target, hash, height := row.Path, "", float32(45)
+		if row.File == nil {
+			if kind != "merge" {
+				return false
 			}
-			for _, row := range rows[min(window.First, len(rows)):min(window.End, len(rows))] {
-				target := row.Path
-				var id string
-				if row.File == nil {
-					id, target = "sc-folder:merge:"+row.Path, target+"/"
-				} else {
-					id = "sc-open:merge:" + url.PathEscape(row.Path)
+			target += "/"
+			height = 75
+		} else if kind == "merge" {
+			height = 105
+		} else if kind == "history" {
+			hash = s.SelectedHash
+		}
+		if section != nil && !m.activateSourceSection(section) {
+			return false
+		}
+		root, _ := world.HTMLNode(m.surface, "pencode-root")
+		area, _ := root.Bounds()
+		s.MenuPath, s.MenuHash, s.menuGroup, s.menuCompare = target, hash, kind, ""
+		s.MenuOpen, s.BranchMenuOpen = true, false
+		s.MenuX, s.MenuY = clampLanguagePopup(x-area.X, y-area.Y, area, 270, height)
+		return true
+	}
+	if !s.busy() && m.pointerInsideRefs(world, x, y, []string{"sc-changes-list"}) {
+		openMenu := func(section *sourceChangeSection) bool {
+			trees, prefix := &s.changeTrees, ""
+			if section != nil {
+				trees, prefix = &section.trees, section.prefix
+			}
+			for i, group := range sourceChangeGroups {
+				if openTree(section, group.Kind, prefix, trees[i].rows, -s.changesPosition) {
+					return true
 				}
-				node, ok := world.HTMLNode(m.surface, prefix+id)
-				if !ok {
-					continue
-				}
-				bounds, ok := node.Bounds()
-				bounds.Y -= s.changesPosition
-				if !ok || !languageRectContains(bounds, x, y) {
-					continue
-				}
-				if section != nil && !m.activateSourceSection(section) {
-					return false
-				}
-				root, _ := world.HTMLNode(m.surface, "pencode-root")
-				area, _ := root.Bounds()
-				s.MenuPath, s.MenuHash, s.MenuOpen = target, "", true
-				s.BranchMenuOpen = false
-				s.MenuX, s.MenuY = max(0, min(x-area.X, area.Width-270)), max(0, min(y-area.Y, area.Height-80))
-				return true
 			}
 			return false
 		}
@@ -793,14 +846,10 @@ func (m *workspaceModel) updateSourceControl(world *module.Content, state *input
 			}
 		}
 	}
-	if !s.modal() && m.bottom.active == pencodePanelSourceControl && state.MousePressed(input.MouseRight) && m.pointerInsideRefs(world, x, y, []string{"sc-graph"}) {
-		var offset float32
-		if node, ok := world.HTMLNode(m.surface, "sc-graph"); ok {
-			if entity, ok := node.ScrollContainer(); ok {
-				if scroll, ok := world.Get[scene.UIScroll](entity); ok {
-					offset = scroll.Position[1]
-				}
-			}
+	if m.pointerInsideRefs(world, x, y, []string{"sc-graph"}) {
+		offset := s.GraphScrollY
+		if s.SelectedHash != "" && openTree(nil, "history", "", s.historyTree(), offset) {
+			return true
 		}
 		for _, c := range s.graphWindow() {
 			if node, ok := world.HTMLNode(m.surface, "sc-commit:"+c.Hash); ok {
@@ -809,7 +858,7 @@ func (m *workspaceModel) updateSourceControl(world *module.Content, state *input
 				if ok && languageRectContains(bounds, x, y) {
 					root, _ := world.HTMLNode(m.surface, "pencode-root")
 					area, _ := root.Bounds()
-					s.MenuPath = ""
+					s.MenuPath, s.menuCompare = "", ""
 					s.MenuHash, s.MenuOpen, s.BranchMenuOpen = c.Hash, true, false
 					s.MenuX, s.MenuY = max(0, min(x-area.X, area.Width-270)), max(0, min(y-area.Y, area.Height-300))
 					changed = true
@@ -912,7 +961,9 @@ func (m *workspaceModel) renderSourceWorkspace(view *htmlui.View) {
 	setPanelVisible(view, "source-content", s.visible() && !custom)
 	if s.visible() {
 		view.Attr("editor-body", "class", "pencode-editor-body source-active")
-		if tab := s.activeTab(); tab != nil {
+		if tab != nil && tab.overviewTab() {
+			view.Attr("editor-header", "hidden", "")
+		} else if tab != nil {
 			full := m.editorTabPath(pencodeEditorTab{source: tab})
 			path := tab.Path
 			if relative, err := filepath.Rel(m.projectPath, full); err == nil {
@@ -938,18 +989,25 @@ func (m *workspaceModel) renderSourceWorkspace(view *htmlui.View) {
 	if s.panelView.used != 0 {
 		view.Keyed("source-pane", s.panelView.nodes())
 	}
+	m.renderSourceOverlay(view, s)
+}
+
+func (m *workspaceModel) renderSourceOverlay(view *htmlui.View, s *pencodeSourceControl) {
 	b := &s.overlayView
 	b.reset()
 	if s.history.menu && m.bottom.active == pencodePanelSourceControl {
 		m.renderLocalHistoryMenu(b)
-	} else if s.MenuOpen && m.bottom.active == pencodePanelSourceControl {
+	} else if s.MenuOpen && (m.bottom.active == pencodePanelSourceControl || s.menuCompare != "" && s.menuCompare == s.Active) {
 		m.renderSourceMenu(b)
 	}
 	if s.BranchMenuOpen && m.bottom.active == pencodePanelSourceControl {
 		m.renderSourceBranches(b)
 	}
-	if s.modal() {
+	if s.Prompt != "" || s.Notice != "" {
 		m.renderSourcePrompt(b)
+		view.Attr("content", "disabled", "")
+	} else if tab := s.graphDialog(); tab != nil {
+		tab.graph.renderPicker(m, b)
 		view.Attr("content", "disabled", "")
 	}
 	view.Keyed("source-overlay", b.nodes())
@@ -958,7 +1016,16 @@ func (m *workspaceModel) renderSourceWorkspace(view *htmlui.View) {
 func (m *workspaceModel) syncSourceScroll(world *module.Content) {
 	s := m.sourceState()
 	tab := s.activeTab()
-	if world == nil || tab == nil || tab.Binary || tab.Kind == "merge" || s.RestoreScroll {
+	if world == nil || tab == nil || s.RestoreScroll {
+		return
+	}
+	if tab.branches != nil {
+		if m.syncCompareScroll(world, tab.branches, false) {
+			m.sourceChanged()
+		}
+		return
+	}
+	if !tab.textDiff() {
 		return
 	}
 	var scrolls [2]*scene.UIScroll
@@ -976,10 +1043,15 @@ func (m *workspaceModel) syncSourceScroll(world *module.Content) {
 }
 
 // Runs after native wheel/drag input so newly visible rows paint in this frame.
-func (m *workspaceModel) syncSourceChangesScroll(world *module.Content) bool {
+func (m *workspaceModel) syncSourcePanelScroll(world *module.Content) bool {
 	if world == nil || m.bottom.active != pencodePanelSourceControl {
 		return false
 	}
+	graphChanged := m.syncSourceGraph(world)
+	return m.syncSourceChangesScroll(world) || graphChanged
+}
+
+func (m *workspaceModel) syncSourceChangesScroll(world *module.Content) bool {
 	s := m.sourceState()
 	node, ok := world.HTMLNode(m.surface, "sc-changes-list")
 	if !ok {
@@ -993,8 +1065,17 @@ func (m *workspaceModel) syncSourceChangesScroll(world *module.Content) bool {
 	if scroll == nil || scroll.ViewportSize.Y() <= 0 {
 		return false
 	}
-	s.changesPosition, s.changesHeight = max(-scroll.Position.Y(), 0), scroll.ViewportSize.Y()
-	return s.changeRanges() != s.panelKey.Changes || s.changeRevision != s.panelKey.ChangeRevision
+	s.changesHeight = scroll.ViewportSize.Y()
+	if !s.restoreChanges {
+		s.changesPosition = max(-scroll.Position.Y(), 0)
+	}
+	windows := s.changeRanges()
+	if s.restoreChanges {
+		scroll = world.Mut[scene.UIScroll](area)
+		scroll.Position[1], scroll.Momentum[1] = -s.changesPosition, 0
+		s.restoreChanges = false
+	}
+	return windows != s.panelKey.Changes || s.changeRevision != s.panelKey.ChangeRevision
 }
 
 func (m *workspaceModel) bindSourceControls(world *module.Content) {
@@ -1042,16 +1123,6 @@ func (m *workspaceModel) bindSourceControls(world *module.Content) {
 			}
 		}
 	}
-	if s.RestoreGraph && m.bottom.active == pencodePanelSourceControl {
-		if node, ok := world.HTMLNode(m.surface, "sc-graph"); ok {
-			if entity, ok := node.ScrollContainer(); ok {
-				if scroll := world.Mut[scene.UIScroll](entity); scroll != nil {
-					scroll.Position[1] = s.GraphScrollY
-					s.RestoreGraph = false
-				}
-			}
-		}
-	}
 	if s.RestoreMessage && m.bottom.active == pencodePanelSourceControl {
 		// Native controls retain their edited value when the authored value changes.
 		if entity, ok := world.HTMLControl(m.surface, "sc-message"); ok {
@@ -1093,6 +1164,8 @@ func (m *workspaceModel) bindSourceControls(world *module.Content) {
 	}
 	if s.Notice != "" {
 		key, focus = "notice", "sc-notice-close"
+	} else if key == "" && s.graphDialog() != nil {
+		key, focus = "graph-picker", "cg-cancel"
 	}
 	if key != s.FocusedModal {
 		if key == "" {
@@ -1157,7 +1230,11 @@ func (m *workspaceModel) bindSourceControls(world *module.Content) {
 		}
 	}
 	if s.RestoreScroll {
-		if tab := s.activeTab(); tab != nil {
+		if tab := s.activeTab(); tab != nil && tab.branches != nil {
+			if m.syncCompareScroll(world, tab.branches, true) {
+				m.sourceChanged()
+			}
+		} else if tab.textDiff() {
 			var scrolls [2]*scene.UIScroll
 			for side := range scrolls {
 				scrolls[side] = m.diffScroll(world, side)
@@ -1174,7 +1251,7 @@ func (m *workspaceModel) bindSourceControls(world *module.Content) {
 	}
 	m.bindSourceDiffControls(world)
 	m.syncSourceOverview(world)
-	if tab := s.activeTab(); tab != nil && !tab.Binary && (s.gutterTab != tab || s.gutterY != tab.ScrollY || s.gutterRevision != s.RenderRevision) {
+	if tab := s.activeTab(); tab.textDiff() && (s.gutterTab != tab || s.gutterY != tab.ScrollY || s.gutterRevision != s.RenderRevision) {
 		world.HTMLSetOffset(m.surface, "sc-diff-gutter-track", 0, tab.ScrollY)
 		world.HTMLSetOffset(m.surface, "sc-code-left-gutter-track", 0, tab.ScrollY)
 		world.HTMLSetOffset(m.surface, "sc-code-right-gutter-track", 0, tab.ScrollY)
@@ -1186,6 +1263,10 @@ func (m *workspaceModel) sourceShortcut(world *module.Content, state *input.Stat
 	s := m.sourceState()
 	if s.modal() {
 		if m.uiKey(state, input.KeyEscape) {
+			if s.Prompt == "" && s.Notice == "" {
+				m.sourceAction("cg-cancel")
+				return true, true
+			}
 			s.TabClose = nil
 			s.Prompt, s.promptPicker = "", nil
 			s.dismissNotice()
@@ -1288,7 +1369,11 @@ func (m *workspaceModel) sourcePathDirty(name string) bool {
 
 func (s *pencodeSourceControl) graphWindow() []sourceCommit {
 	start := min(s.GraphFirst, len(s.Snapshot.Commits))
-	return s.Snapshot.Commits[start:min(len(s.Snapshot.Commits), start+max(24, s.GraphVisible))]
+	count := s.GraphVisible
+	if count == 0 {
+		count = 24
+	}
+	return s.Snapshot.Commits[start:min(len(s.Snapshot.Commits), start+count)]
 }
 func (m *workspaceModel) loadSourceHistory() {
 	s := m.sourceState()
@@ -1302,9 +1387,6 @@ func (m *workspaceModel) loadSourceHistory() {
 	})
 }
 func (m *workspaceModel) syncSourceGraph(world *module.Content) bool {
-	if world == nil {
-		return false
-	}
 	s := m.sourceState()
 	node, ok := world.HTMLNode(m.surface, "sc-graph")
 	if !ok {
@@ -1314,18 +1396,17 @@ func (m *workspaceModel) syncSourceGraph(world *module.Content) bool {
 	if !ok {
 		return false
 	}
-	scroll := world.Mut[scene.UIScroll](entity)
-	if scroll == nil {
+	scroll := world.Ref[scene.UIScroll](entity)
+	if scroll == nil || scroll.ViewportSize.Y() <= 0 {
 		return false
 	}
+	// A new history or resized file list must paint at its restored offset.
 	if s.RestoreGraph {
-		return false
+		scroll = world.Mut[scene.UIScroll](entity)
+		scroll.Position[1], scroll.Momentum[1] = s.GraphScrollY, 0
+		s.RestoreGraph = false
 	}
-	s.GraphScrollY = scroll.Position[1]
-	first := max(0, s.graphCommitAt(int(-s.GraphScrollY))-5) / 8 * 8
-	visible := int(scroll.ViewportSize.Y())/sourceGraphRowHeight + 12
-	changed := first != s.GraphFirst || visible != s.GraphVisible
-	s.GraphFirst, s.GraphVisible = first, visible
+	changed := s.updateGraphWindow(scroll.Position.Y(), scroll.ViewportSize.Y())
 	if s.Done == nil && !s.modal() && s.Snapshot.HasMore && -s.GraphScrollY+scroll.ViewportSize.Y() >= float32(s.graphOffset(len(s.Snapshot.Commits))-64) {
 		m.loadSourceHistory()
 		return true

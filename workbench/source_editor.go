@@ -10,6 +10,12 @@ import (
 
 func (a *workspaceModel) renderSourceTabs(b *sourceVNodeView) {
 	s := a.sourceState()
+	if tab := s.activeTab(); tab != nil && tab.graph != nil {
+		b.open("section", "code-graph", "class", "sc-editor cg-editor", "role", "tabpanel", "aria-label", a.tr("代码图谱"))
+		tab.graph.render(a, b)
+		b.close()
+		return
+	}
 	b.open("section", "editor", "class", "sc-editor", "id", "sc-editor", "aria-label", "Code comparison editor")
 	tab := s.activeTab()
 	if tab == nil {
@@ -17,15 +23,13 @@ func (a *workspaceModel) renderSourceTabs(b *sourceVNodeView) {
 		return
 	}
 	b.open("div", "code", "id", "sc-code-panel", "class", "sc-code-panel", "role", "tabpanel", "aria-label", tab.Path)
-	if tab.SubmoduleSummary != "" {
+	if tab.branches != nil {
+		tab.branches.render(b)
+	} else if tab.SubmoduleSummary != "" {
 		b.open("pre", "submodule", "class", "sc-submodule-summary", "tabindex", "0", "aria-label", "Submodule changes")
 		sourceDiffText(b, tab.SubmoduleSummary)
 		b.close()
-		b.close()
-		b.close()
-		return
-	}
-	if tab.Binary {
+	} else if tab.Binary {
 		b.text("p", "binary", "Binary files cannot be displayed in the text editor.", "class", "muted")
 	} else if tab.Kind == "merge" {
 		a.renderMergeToolbar(b, tab)
@@ -222,7 +226,7 @@ func sourceCodeCell(b *sourceVNodeView, key, text string, number int, kind sourc
 	b.open("div", key, "class", "sc-code-line "+class)
 	b.open("code", "text", "class", "sc-line-text")
 	if highlight != nil {
-		highlight.renderLine(b, text, number)
+		highlight.renderLine(b, text, number, 0)
 	}
 	b.close()
 	b.close()
@@ -257,9 +261,30 @@ func (a *workspaceModel) renderSourceMenu(b *sourceVNodeView) {
 	s := a.sourceState()
 	b.open("div", "context", "id", "sc-context-menu", "class", "pencode-editor-context sc-context-menu", "role", "menu", "aria-label", "Git actions", "style", fmt.Sprintf("left:%gpx;top:%gpx", s.MenuX, s.MenuY))
 	if s.MenuPath != "" {
-		b.attr("data-merge-menu", "")
-		b.button("sc-use:local", a.tr("使用当前"), "role", "menuitem")
-		b.button("sc-use:incoming", a.tr("使用远程"), "role", "menuitem")
+		b.attr("data-file-menu", "")
+	}
+	if !strings.HasSuffix(s.MenuPath, "/") {
+		b.button("sc-op:code-graph", a.tr("查看代码图谱"), "role", "menuitem")
+	}
+	if s.menuCompare != "" {
+		if tab := s.activeTab(); tab != nil && tab.Key == s.menuCompare {
+			b.button("sc-op:copy", "Copy Commit Hash", "role", "menuitem")
+			b.open("button", "pick", "id", "sc-op:cherry-pick", "type", "button", "role", "menuitem")
+			if reason := tab.branches.pickDisabled(s); reason != "" {
+				b.attr("disabled", "")
+				b.attr("title", reason)
+			}
+			b.content("Cherry-pick Commit…")
+			b.close()
+		}
+		b.close()
+		return
+	}
+	if s.MenuPath != "" {
+		if s.menuGroup == "merge" {
+			b.button("sc-use:local", a.tr("使用当前"), "role", "menuitem")
+			b.button("sc-use:incoming", a.tr("使用远程"), "role", "menuitem")
+		}
 		b.close()
 		return
 	}
@@ -280,6 +305,10 @@ func (a *workspaceModel) renderSourcePrompt(b *sourceVNodeView) {
 		picker := s.promptBranches()
 		var message string
 		switch s.Prompt {
+		case "cherry-pick":
+			if s.promptPicker != nil {
+				message = "Cherry-pick this commit into “" + picker.Current + "”?"
+			}
 		case "merge", "rebase":
 			if branch, ok := picker.branch(s.PromptHash); ok {
 				message = "Merge branch “" + branch.Name + "” into current branch “" + picker.Current + "”?"

@@ -42,7 +42,14 @@ func readMemory() (processMemory, systemMemory) {
 	// the native ABI layout independent of Go struct field alignment.
 	var usage [12]uint64
 	if darwinMemory.rusage(int32(os.Getpid()), 0, &usage) == 0 {
-		p.CPUTimeNS = usage[2] + usage[3]
+		// proc_pid_rusage reports Mach ticks. Getrusage exposes elapsed CPU
+		// time in timevals on both Apple Silicon and Intel.
+		var cpu unix.Rusage
+		if err := unix.Getrusage(unix.RUSAGE_SELF, &cpu); err != nil {
+			p.Error = err.Error()
+		} else {
+			p.CPUTimeNS = uint64(cpu.Utime.Nano() + cpu.Stime.Nano())
+		}
 		p.ResidentBytes, p.FootprintBytes = usage[8], usage[9]
 	} else {
 		p.Error = "proc_pid_rusage failed"

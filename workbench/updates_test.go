@@ -70,7 +70,16 @@ func TestUpdateDownloadReportsBeforeCompletion(t *testing.T) {
 			if !u.busy || u.stage != "" || known != (u.percent == "50") {
 				t.Fatalf("partial transfer: %+v", u)
 			}
+			release := u.release
+			m.handleUpdateEvent("update-action")
+			for u.busy {
+				poll()
+			}
+			if u.message != "下载已取消" || u.release != release || u.stage != "" || u.percent != "" || u.fillStyle != "" {
+				t.Fatalf("cancelled transfer: %+v", u)
+			}
 			close(resume)
+			m.handleUpdateEvent("update-action")
 			for u.busy {
 				poll()
 			}
@@ -214,7 +223,7 @@ func TestUpdateSettingsControls(t *testing.T) {
 	complete(pencodeUpdateResult{release: download.Release{Tag: "v1.1.0", URL: "download"}})
 	assertAction("下载更新", false)
 	u.busy = true
-	assertAction("正在下载…", true)
+	assertAction("取消下载", false)
 	u.progress = make(chan updateProgress, 1)
 	u.progress <- updateProgress{done: 1024, total: -1}
 	if !m.pollUpdates() || u.message != "已下载 1.0 KiB" || u.percent != "" {
@@ -224,7 +233,7 @@ func TestUpdateSettingsControls(t *testing.T) {
 	if !m.pollUpdates() || u.message != "25% · 1.0 KiB / 4.0 KiB" {
 		t.Fatalf("known download size: %+v", u)
 	}
-	assertAction("正在下载…", true)
+	assertAction("取消下载", false)
 	bar, _ := m.fontResources.HTMLNode(m.surface, "update-progress")
 	fill, _ := m.fontResources.HTMLNode(m.surface, "update-progress-fill")
 	if percent, _ := bar.Attribute("aria-valuenow"); percent != "25" {
@@ -247,6 +256,21 @@ func TestUpdateSettingsControls(t *testing.T) {
 	if m.pollUpdates() || u.percent != "" {
 		t.Fatal("progress overwrote the download error")
 	}
+	u.busy = true
+	cancelled := false
+	u.cancel = func() { cancelled = true }
+	assertAction("取消下载", false)
+	editorContextClick(t, app, m, state, "update-action")
+	if !cancelled || !u.cancelling {
+		t.Fatal("cancel click did not stop the download")
+	}
+	assertAction("取消下载", true)
+	stage := t.TempDir()
+	complete(pencodeUpdateResult{release: u.release, stage: stage})
+	if _, err := os.Stat(stage); !os.IsNotExist(err) || u.stage != "" || u.message != "下载已取消" {
+		t.Fatalf("cancelled download kept a late installer: %+v, stat: %v", u, err)
+	}
+	assertAction("下载更新", false)
 	complete(pencodeUpdateResult{release: u.release, stage: "staged"})
 	assertAction("立即安装", false)
 	m.clearCloseRequest()

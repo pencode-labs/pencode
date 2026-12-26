@@ -41,7 +41,7 @@ type Client struct {
 }
 
 func NewClient() Client {
-	return Client{HTTP: &http.Client{Timeout: 15 * time.Minute}, GitHub: "https://github.com"}
+	return Client{HTTP: http.DefaultClient, GitHub: "https://github.com"}
 }
 
 func (c Client) get(ctx context.Context, address string) (*http.Response, error) {

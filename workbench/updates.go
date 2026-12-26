@@ -18,6 +18,12 @@ type pencodeUpdateResult struct {
 	stage   string
 }
 
+func (r pencodeUpdateResult) discard() {
+	if r.err == nil && r.stage != "" {
+		_ = os.RemoveAll(r.stage)
+	}
+}
+
 type updateProgress struct {
 	done, total int64
 }
@@ -35,6 +41,7 @@ type pencodeUpdates struct {
 	percent    string
 	fillStyle  string
 	busy       bool
+	cancelling bool
 	requested  bool
 	approved   bool
 }
@@ -63,6 +70,13 @@ func (m *workspaceModel) handleUpdateEvent(ref string) bool {
 	m.session.initUpdates()
 	u := m.session.updates
 	if u.busy {
+		if u.release.URL != "" && !u.cancelling && u.cancel != nil {
+			u.cancelling = true
+			u.cancel()
+			u.progress = nil
+			u.percent, u.fillStyle = "", ""
+			u.message = m.tr("正在取消…")
+		}
 		return true
 	}
 	if u.stage != "" {
@@ -76,13 +90,17 @@ func (m *workspaceModel) handleUpdateEvent(ref string) bool {
 	m.settingsFeedback = ""
 	check := u.release.URL == ""
 	u.busy = true
-	u.message = m.tr("正在检查 GitHub 发布页…")
-	if !check {
+	ctx := context.Background()
+	var cancel context.CancelFunc
+	if check {
+		ctx, cancel = context.WithTimeout(ctx, 15*time.Minute)
+		u.message = m.tr("正在检查 GitHub 发布页…")
+	} else {
+		ctx, cancel = context.WithCancel(ctx)
 		u.message = m.tr("正在下载并校验更新包…")
 		u.progress = make(chan updateProgress, 1)
 	}
 	u.results = make(chan pencodeUpdateResult, 1)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	u.cancel = cancel
 	results, progress, wake := u.results, u.progress, m.backgroundWake()
 	root, executable, version, release := u.root, u.executable, u.version, u.release
@@ -106,15 +124,6 @@ func (m *workspaceModel) handleUpdateEvent(ref string) bool {
 				}
 			})
 		}
-		if ctx.Err() != nil {
-			if r.stage != "" {
-				_ = os.RemoveAll(r.stage)
-			}
-			r.stage = ""
-			if r.err == nil {
-				r.err = ctx.Err()
-			}
-		}
 		results <- r
 		if wake != nil {
 			wake()
@@ -132,6 +141,13 @@ func (m *workspaceModel) pollUpdates() bool {
 	case r := <-u.results:
 		u.busy, u.results, u.progress, u.cancel = false, nil, nil, nil
 		u.percent, u.fillStyle = "", ""
+		if u.cancelling {
+			// The installer may have finished just before the cancel click.
+			r.discard()
+			u.cancelling = false
+			u.message = m.tr("下载已取消")
+			return true
+		}
 		if r.err != nil {
 			u.message = m.tr("更新失败：") + r.err.Error()
 			return true
@@ -200,7 +216,7 @@ func (m *workspaceModel) renderUpdates(v *htmlui.View) {
 		label = "立即安装"
 	case u.release.URL != "":
 		if u.busy {
-			label = "正在下载…"
+			label = "取消下载"
 		} else {
 			label = "下载更新"
 		}
@@ -208,7 +224,7 @@ func (m *workspaceModel) renderUpdates(v *htmlui.View) {
 		label = "正在检查…"
 	}
 	v.Text("update-action", m.tr(label))
-	if u.busy {
+	if u.busy && (u.release.URL == "" || u.cancelling) {
 		v.Attr("update-action", "disabled", "")
 	} else {
 		v.RemoveAttr("update-action", "disabled")
@@ -258,10 +274,7 @@ func (s *Session) FinishUpdate() string {
 		u.cancel()
 	}
 	if u.busy {
-		r := <-u.results
-		if r.stage != "" {
-			_ = os.RemoveAll(r.stage)
-		}
+		(<-u.results).discard()
 	}
 	if u.approved {
 		return u.stage

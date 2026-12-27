@@ -96,9 +96,17 @@
       <button data-ref="market-install" class="pencode-market-install" type="button">从本地目录安装</button>
     </div>
     <div data-ref="market-feedback" class="pencode-market-feedback" role="status" aria-live="polite"></div>
-    <div class="pencode-market-body">
+    <div class="pencode-market-filters">
+      <div class="pencode-market-tabs" role="tablist" aria-label="扩展列表">
+        <button data-ref="market-all" role="tab" type="button" aria-controls="market-body" aria-selected="true">全部</button>
+        <button data-ref="market-installed" role="tab" type="button" aria-controls="market-body" aria-selected="false">已安装</button>
+        <button data-ref="market-uninstalled" role="tab" type="button" aria-controls="market-body" aria-selected="false">未安装</button>
+        <button data-ref="market-updates" role="tab" type="button" aria-controls="market-body" aria-selected="false"><span>可更新</span><span id="market-update-count" data-ref="market-update-count" class="pencode-market-count" hidden></span></button>
+      </div>
+      <button data-ref="market-update-all" class="pencode-market-update-all" type="button" hidden disabled>全部更新</button>
+    </div>
+    <div id="market-body" data-ref="market-body" class="pencode-market-body" role="tabpanel" aria-labelledby="market-all">
       <div class="pencode-market-sidebar">
-        <h3>全部扩展</h3>
         <nav data-ref="market-list" class="pencode-market-list" aria-label="扩展列表"></nav>
         <p data-ref="market-empty" class="pencode-market-empty">没有找到扩展</p>
       </div>
@@ -106,7 +114,7 @@
         <h3 id="market-extension-name" data-ref="market-name">暂无扩展</h3>
         <div class="pencode-market-summary">
           <p data-ref="market-meta" class="pencode-market-meta"></p>
-          <div class="pencode-market-actions">
+          <div id="market-actions" data-ref="market-actions" class="pencode-market-actions">
             <button data-ref="market-download" class="pencode-market-download" type="button" hidden disabled>安装扩展</button>
             <button data-ref="market-toggle" type="button" disabled>禁用扩展</button>
             <button data-ref="market-uninstall" class="pencode-market-uninstall" type="button" disabled>卸载扩展</button>

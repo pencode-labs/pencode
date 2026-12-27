@@ -332,7 +332,7 @@ func TestMarketplaceRefreshOnlyChecksUpdates(t *testing.T) {
 		if len(model.market.items) != 1 || model.market.items[0].Version != "1.0.0" || model.market.feedback != "" {
 			t.Fatal("update check changed the installed extension", model.market.items, model.market.feedback)
 		}
-		model.cacheMarketDetails(&model.market.items[0])
+		model.cacheMarketRows()
 		if !model.market.download || !strings.Contains(model.market.details[3], "1.1.0") || downloads.Load() != 0 {
 			t.Fatal("update check did not offer a manual update", model.market.details, downloads.Load())
 		}
@@ -352,7 +352,7 @@ func TestMarketplaceRefreshOnlyChecksUpdates(t *testing.T) {
 	forbidden.Store(true)
 	model.startMarketOperation(pencodeMarketRefresh, "", "")
 	waitPencodeMarket(t, model)
-	model.cacheMarketDetails(&model.market.items[0])
+	model.cacheMarketRows()
 	if model.market.items[0].Version != "1.0.0" || !strings.Contains(model.market.details[3], "API rate limit exceeded") || model.market.download {
 		t.Fatal("failed update check changed installed status", model.market.details)
 	}
@@ -419,6 +419,27 @@ func TestMarketplaceCacheSurvivesRestartAndRefreshesWhileClosed(t *testing.T) {
 	}
 }
 
+func marketMarkup(t *testing.T, model *workspaceModel, ref string) string {
+	t.Helper()
+	node, ok := model.fontResources.HTMLNode(model.surface, ref)
+	if !ok {
+		t.Fatalf("missing %s", ref)
+	}
+	text, err := node.Serialize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return text
+}
+
+func syncMarket(t *testing.T, model *workspaceModel) {
+	t.Helper()
+	markPencodeRootDirtyByModel(model.fontResources, model)
+	if err := model.fontResources.SyncHTML(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestMarketplaceConcurrentInstalls(t *testing.T) {
 	_, session := newPencodeTestApp(t)
 	model, market := session.active.model, session.market
@@ -459,23 +480,9 @@ func TestMarketplaceConcurrentInstalls(t *testing.T) {
 		t.Helper()
 		market.selected = id
 		market.revision++
-		markPencodeRootDirtyByModel(model.fontResources, model)
-		if err := model.fontResources.SyncHTML(); err != nil {
-			t.Fatal(err)
-		}
+		syncMarket(t, model)
 	}
-	markup := func(ref string) string {
-		t.Helper()
-		node, ok := model.fontResources.HTMLNode(model.surface, ref)
-		if !ok {
-			t.Fatalf("missing %s", ref)
-		}
-		text, err := node.Serialize()
-		if err != nil {
-			t.Fatal(err)
-		}
-		return text
-	}
+	markup := func(ref string) string { return marketMarkup(t, model, ref) }
 	download := func() {
 		model.handleMarketplaceEvent(&module.ContentEventContext[appProps, appState]{Ref: "market-download"})
 	}
@@ -524,7 +531,7 @@ func TestMarketplaceUpdateCheckFailurePreservesInstalledStatus(t *testing.T) {
 	model := session.active.model
 	model.market.items = []extensions.Installed{{ExtensionManifest: extensions.Manifest{ID: "test", Version: "1.0.0"}}}
 	model.market.listings = []extensions.Listing{{Name: "test", Problem: "HTTP 403"}}
-	model.cacheMarketDetails(&model.market.items[0])
+	model.cacheMarketRows()
 	status := model.market.details[3]
 	if !strings.Contains(status, model.tr("已安装")) || !strings.Contains(status, fmt.Sprintf(model.tr("更新检查失败：%s"), "HTTP 403")) || model.market.download {
 		t.Fatal("update check failure was confused with an installation failure", status)
@@ -538,18 +545,7 @@ func TestMarketplaceDownloadActions(t *testing.T) {
 	m.market.open = true
 	m.market.listings = []extensions.Listing{{Name: id, DisplayName: name, Description: description, Version: "1.10.0", URL: "https://example.com/package.zip"}}
 	m.market.selected, m.market.filter = id, name
-	markup := func(ref string) string {
-		t.Helper()
-		node, ok := m.fontResources.HTMLNode(m.surface, ref)
-		if !ok {
-			t.Fatalf("missing %s", ref)
-		}
-		text, err := node.Serialize()
-		if err != nil {
-			t.Fatal(err)
-		}
-		return text
-	}
+	markup := func(ref string) string { return marketMarkup(t, m, ref) }
 	for _, screen := range [...]pencodeScreen{pencodeWorkspace, pencodeLauncher} {
 		m.screen = screen
 		if err := app.Modules().UpdateFrame(1.0 / 60); err != nil {
@@ -573,10 +569,7 @@ func TestMarketplaceDownloadActions(t *testing.T) {
 				m.market.items = []extensions.Installed{{ExtensionManifest: extensions.Manifest{ID: id, Name: name, Description: description, Version: state.version}}}
 			}
 			m.market.revision++
-			markPencodeRootDirtyByModel(m.fontResources, m)
-			if err := m.fontResources.SyncHTML(); err != nil {
-				t.Fatal(err)
-			}
+			syncMarket(t, m)
 			panel := markup("marketplace-panel")
 			for _, label := range [...]string{name, description} {
 				if strings.Count(panel, ">"+label+"<") != 2 {
@@ -617,5 +610,156 @@ func TestMarketplaceUpdateReplacesLoadedContributions(t *testing.T) {
 	}
 	if len(model.extensionSettings) != 1 || model.extensionSettings[0].schema[0].ID != "new" {
 		t.Fatal("update did not replace extension settings")
+	}
+}
+
+func TestMarketplaceTabsAndSearch(t *testing.T) {
+	app, session := newPencodeTestApp(t)
+	model, m := session.active.model, session.market
+	m.open = true
+	for _, id := range []string{"current", "local", "missing", "newer", "problem"} {
+		m.items = append(m.items, extensions.Installed{ExtensionManifest: extensions.Manifest{ID: id, Version: "1.9.0"}})
+	}
+	m.listings = []extensions.Listing{
+		{Name: "available", DisplayName: "Available", URL: "package"},
+		{Name: "current", Version: "1.9.0", URL: "package"},
+		{Name: "missing", Version: "1.10.0"},
+		{Name: "newer", Version: "1.10.0", URL: "package"},
+		{Name: "problem", Version: "1.10.0", URL: "package", Problem: "offline"},
+	}
+	for _, screen := range [...]pencodeScreen{pencodeWorkspace, pencodeLauncher} {
+		model.screen = screen
+		if err := app.Modules().UpdateFrame(1.0 / 60); err != nil {
+			t.Fatal(err)
+		}
+		if err := app.Modules().Dispatch(); err != nil {
+			t.Fatal(err)
+		}
+		model = session.active.model
+		event := func(ref, value string) {
+			t.Helper()
+			if !model.handleMarketplaceEvent(&module.ContentEventContext[appProps, appState]{Ref: ref, Event: htmlui.Event{Value: value}}) {
+				t.Fatalf("unhandled %s", ref)
+			}
+			syncMarket(t, model)
+		}
+		event("market-search", "")
+		for _, test := range []struct {
+			tab, selected string
+			count         int
+		}{
+			{"market-all", "current", 6},
+			{"market-installed", "current", 5},
+			{"market-uninstalled", "available", 1},
+			{"market-updates", "newer", 1},
+		} {
+			event(test.tab, "")
+			if !strings.Contains(marketMarkup(t, model, test.tab), `aria-selected="true"`) || len(m.rows) != test.count || m.selected != test.selected {
+				t.Fatalf("%s: selection %q, rows %v", test.tab, m.selected, m.rows)
+			}
+			if badge := marketMarkup(t, model, "market-update-count"); strings.Contains(badge, " hidden") || !strings.Contains(badge, ">1<") {
+				t.Fatalf("%s: update badge %s", test.tab, badge)
+			}
+		}
+		event("market-search", "LOCAL")
+		if len(m.rows) != 0 || m.selected != "" || m.download || m.selectedItem != nil || !strings.Contains(marketMarkup(t, model, "market-actions"), " hidden") {
+			t.Fatal("no matches retained a selection or actions")
+		}
+		event("market-installed", "")
+		if len(m.rows) != 1 || m.selected != "local" || m.selectedListing != nil || len(m.updates) != 1 {
+			t.Fatal("search should include local installs without changing the update total")
+		}
+		event("market-search", "no matches")
+	}
+}
+
+func TestMarketplaceUpdateAll(t *testing.T) {
+	app, session := newPencodeTestApp(t)
+	model, m := session.active.model, session.market
+	model.app.GetViewport = func() (int, int) { return 1440, 900 }
+	app.World.InsertResource(scene.ViewportSize{Width: 1440, Height: 900, ScaleFactor: 1})
+	for _, camera := range app.World.Query[scene.Camera]().All {
+		camera.Mut().UpdateViewport(1440, 900)
+	}
+	state, _ := app.World.GetResource[*input.State]()
+	var downloads atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		version, id, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
+		if version == "2.0.0" && downloads.Add(1) == 1 && id == "broken" {
+			http.Error(w, "temporarily unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		z := zip.NewWriter(w)
+		f, err := z.Create(id + "/resources/extension.json")
+		if err == nil {
+			_, err = fmt.Fprintf(f, `{"id":%q,"version":%q,"entry":"fixture","disabled":%t}`, id, version, version == "1.0.0")
+		}
+		if err != nil {
+			t.Error(err)
+		}
+		if err := z.Close(); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer server.Close()
+	defer m.stop()
+	for _, id := range []string{"broken", "good"} {
+		l := extensions.Listing{Name: id, Version: "1.0.0", URL: server.URL + "/1.0.0/" + id}
+		item, _, err := m.source.Install(t.Context(), session.backend, l, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.items = append(m.items, item)
+		m.listings = append(m.listings, extensions.Listing{Name: id, Version: "2.0.0", URL: server.URL + "/2.0.0/" + id})
+	}
+	m.open, m.filter = true, "broken"
+	m.revision++
+	syncMarket(t, model)
+	if _, err := app.Step(); err != nil {
+		t.Fatal(err)
+	}
+	editorContextClick(t, app, model, state, "market-update-count")
+	if m.tab != marketUpdates {
+		t.Fatal("clicking the count did not select the updates tab")
+	}
+	update := func() {
+		model.handleMarketplaceEvent(&module.ContentEventContext[appProps, appState]{Ref: "market-update-all"})
+	}
+	if len(m.rows) != 1 || len(m.updates) != 2 || strings.Contains(marketMarkup(t, model, "market-update-all"), " hidden") {
+		t.Fatal("update all should include updates outside the search results")
+	}
+	editorContextClick(t, app, model, state, "market-update-all")
+	if m.pending[""] == nil {
+		t.Fatal("clicking update all did not start a batch")
+	}
+	update()
+	syncMarket(t, model)
+	if !strings.Contains(marketMarkup(t, model, "market-update-all"), " disabled") || !strings.Contains(m.feedback, "1/2") {
+		t.Fatal("batch did not show progress or guard against repeated clicks", m.feedback)
+	}
+	waitPencodeMarket(t, model)
+	syncMarket(t, model)
+	if downloads.Load() != 2 || len(m.updates) != 1 || m.updates[0].Name != "broken" || m.feedback != fmt.Sprintf(model.tr("更新完成，成功 %d 个，失败 %d 个"), 1, 1) {
+		t.Fatal("a failed update interrupted the batch or was lost", m.updates, m.feedback, downloads.Load())
+	}
+	update()
+	waitPencodeMarket(t, model)
+	syncMarket(t, model)
+	if downloads.Load() != 3 || len(m.rows) != 0 || len(m.updates) != 0 || m.selected != "" || m.details[0] != model.tr("暂无可用更新") {
+		t.Fatal("retry did not clear the updates tab", m.rows, m.feedback, downloads.Load())
+	}
+	for _, ref := range []string{"market-update-count", "market-update-all"} {
+		if !strings.Contains(marketMarkup(t, model, ref), " hidden") {
+			t.Fatalf("%s still visible without updates", ref)
+		}
+	}
+	catalog, err := session.backend.ListExtensions(t.Context())
+	if err != nil || len(catalog.Items) != 2 {
+		t.Fatal(catalog.Items, err)
+	}
+	for _, item := range catalog.Items {
+		if !item.Disabled || item.Version != "2.0.0" {
+			t.Fatal("batch failed to update or changed disabled state", item)
+		}
 	}
 }

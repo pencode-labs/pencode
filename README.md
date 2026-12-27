@@ -50,7 +50,9 @@ UI languages: change **Settings → Appearance → Display language** for Chines
 | Customization | System fonts, VS Code JSON/JSONC color themes, file icon themes, and syntax capture mappings |
 | Extensions | Executable extensions for custom editors, language servers, fonts, themes, icons, actions, dialogs, menus, and panels |
 
-The extension manager currently installs from local directories; there is no online catalog. Pencode does not run VS Code extensions. Theme compatibility is limited to the fields implemented by Pencode.
+Use the **Extensions marketplace** to install extensions from the online catalog or a local directory. Search within **All**, **Installed**, **Not installed**, or **Updates**. **Update all** includes every available update, even those hidden by your search.
+
+Pencode Dark is the default theme. Pencode supports a subset of VS Code theme fields and does not run VS Code extensions.
 
 At startup, the editor, standalone server, and extension installer import manual HTTP/HTTPS system proxies from Windows Internet settings (including machine policy), macOS network settings, or Linux GNOME settings. Extensions and tools inherit them through environment variables. Existing `HTTP_PROXY`, `HTTPS_PROXY`, or `ALL_PROXY` variables (including lowercase forms) take precedence, and explicit `NO_PROXY` settings are preserved. Restart the relevant process after changing system proxies. PAC/WPAD scripts are not evaluated; child processes interpret bypass rules according to their own `NO_PROXY` support.
 

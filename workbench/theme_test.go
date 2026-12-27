@@ -48,9 +48,9 @@ func TestPencodeWorkbenchThemeColors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range syntax.BuiltinThemeIDs {
+	for _, id := range pencodeThemeIDs {
 		t.Run(id, func(t *testing.T) {
-			theme, err := syntax.BuiltinTheme(id)
+			theme, err := pencodeBuiltinTheme(id)
 			if err != nil {
 				t.Fatal(err)
 			}

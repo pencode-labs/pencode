@@ -228,6 +228,9 @@ func TestPencodeEditKeepsHighlightUntilParsed(t *testing.T) {
 func TestPencodeThemeSelectionAndEditorColors(t *testing.T) {
 	app, session := newPencodeTestApp(t)
 	model := session.active.model
+	if model.settings.Theme != pencodeDefaultTheme || model.syntaxTheme.Name != "Pencode Dark" {
+		t.Fatalf("unexpected default theme %q (%s)", model.settings.Theme, model.syntaxTheme.Name)
+	}
 	content := model.fontResources
 	model.settingsOpen = true
 	markPencodeRootDirtyByModel(content, model)
@@ -264,7 +267,7 @@ func TestPencodeThemeSelectionAndEditorColors(t *testing.T) {
 		t.Fatal("theme selector is missing")
 	}
 	control, _ := content.Get[htmlui.Control](selector)
-	if control.Selected != 2 || len(control.Options) != 3 {
+	if control.Selected != slices.Index(pencodeThemeIDs, "light-plus") || len(control.Options) != len(pencodeThemeIDs) {
 		t.Fatalf("theme options or selection are stale: selected=%d options=%d", control.Selected, len(control.Options))
 	}
 	saved, _ := loadPencodeSettings()
@@ -304,7 +307,7 @@ func TestPencodeLoadsCustomThemeAndCaptureDefinitions(t *testing.T) {
 	file := &openFile{Path: "main.go", Name: "main.go", contentSnapshot: snapshotText("// comment\n")}
 	model.files, model.activePath = map[string]*openFile{file.Path: file}, file.Path
 	settlePencodeHighlight(t, &model)
-	if model.syntaxTheme.Name != "Custom" || len(model.themeOptions) != 4 || pencodeTestColour(model.highlightScratch, 3) != graphics.ColorFromRGBA(0x12, 0x34, 0x56, 255) {
+	if model.syntaxTheme.Name != "Custom" || len(model.themeOptions) != len(pencodeThemeIDs)+1 || pencodeTestColour(model.highlightScratch, 3) != graphics.ColorFromRGBA(0x12, 0x34, 0x56, 255) {
 		t.Fatal("custom theme and capture scopes were not applied")
 	}
 }

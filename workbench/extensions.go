@@ -47,17 +47,17 @@ func (model *workspaceModel) unloadContributions(prefix, sourcePrefix string) {
 	model.removeDebugTemplates(prefix)
 	model.removeLanguageServers(prefix)
 	model.removeEditors(prefix)
-	selected, active := model.settings.Theme, "monokai"
+	selected, active := model.settings.Theme, pencodeDefaultTheme
 	if model.workbenchTheme != nil {
 		active = model.workbenchTheme.id
 	}
 	changedSettings := model.removeFonts(prefix)
 	if strings.HasPrefix(selected, prefix) {
-		selected = "monokai"
+		selected = pencodeDefaultTheme
 		changedSettings = true
 	}
 	if strings.HasPrefix(active, prefix) {
-		active = "monokai"
+		active = pencodeDefaultTheme
 	}
 	model.workbenchTheme = nil
 	themes := model.themes[:0]

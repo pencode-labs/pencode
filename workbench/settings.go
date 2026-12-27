@@ -117,7 +117,7 @@ func defaultPencodeSettings() pencodeSettings {
 		FontSize:             pencodeDefaultFontSize, UIFontSize: pencodeDefaultUIFontSize,
 		EditorWidth: pencodeDefaultEditorWidth,
 		CodeFont:    defaultPencodeFont(runtime.GOOS), UIFont: defaultUIFontSelection(), Zoom: pencodeDefaultZoom,
-		Theme: "monokai", Keymap: "default", Language: "zh-CN",
+		Theme: pencodeDefaultTheme, Keymap: "default", Language: "zh-CN",
 	}
 	settings.Bindings = make(map[string]pencodeKeybinding, len(pencodeShortcutDefinitions))
 	for action, definition := range pencodeShortcutDefinitions {

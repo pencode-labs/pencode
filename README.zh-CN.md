@@ -52,7 +52,9 @@ Pencode 将代码编辑、语言工具、终端、Git 和原生进程扩展整�
 
 调试面板的 **添加启动器 → Go: 远程附加** 或 **DAP: 远程附加** 会在项目的 `.pencode/debug.json` 中添加模板。将 `host` 和 `port` 改为工作区主机可访问的 DAP 服务地址和端口，保存后按 F5。Xdebug 的监听端口等适配器参数写在 `configuration` 中。[远程调试配置示例](debugger/README.md#remote-debugging)
 
-扩展管理器目前支持从本地目录安装，尚无线上扩展源。Pencode 不运行 VS Code 扩展；主题文件兼容范围仅限于 Pencode 已实现的字段。
+打开**扩展市场**，可以从线上目录或本地目录安装扩展，也可以在「全部」「已安装」「未安装」「可更新」中分别搜索。「全部更新」会更新所有可更新的扩展，包括被搜索条件隐藏的扩展。
+
+默认主题为 Pencode Dark。Pencode 支持部分 VS Code 主题字段，不运行 VS Code 扩展。
 
 编辑器、独立服务端和扩展安装工具在启动时自动读取系统手动 HTTP/HTTPS 代理：Windows 使用系统 Internet 设置（含机器级策略），macOS 使用当前网络代理，Linux 支持 GNOME 代理设置。代理通过环境变量传给扩展和工具进程；已有的 `HTTP_PROXY`、`HTTPS_PROXY` 或 `ALL_PROXY`（含小写形式）优先，`NO_PROXY` 的显式设置也会保留。修改系统代理后需重启对应进程。暂不解析 PAC/WPAD 自动代理脚本；子进程的绕过规则以其自身对 `NO_PROXY` 的支持为准。
 

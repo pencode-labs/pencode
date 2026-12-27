@@ -2,10 +2,12 @@ package workbench
 
 import (
 	"context"
+	"embed"
 	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/syntax"
@@ -15,13 +17,31 @@ import (
 	"github.com/pencode-labs/pencode/internal/vscodetheme"
 )
 
+const pencodeDefaultTheme = "pencode-dark"
+
+//go:embed themes/pencode-dark.json
+var pencodeThemeFiles embed.FS
+
+var pencodeThemeIDs = slices.Concat([]string{pencodeDefaultTheme}, syntax.BuiltinThemeIDs[:])
+
+var loadDefaultTheme = sync.OnceValues(func() (*syntax.Theme, error) {
+	return vscodetheme.Load(pencodeThemeFiles, "themes/"+pencodeDefaultTheme+".json")
+})
+
+func pencodeBuiltinTheme(id string) (*syntax.Theme, error) {
+	if id == pencodeDefaultTheme {
+		return loadDefaultTheme()
+	}
+	return syntax.BuiltinTheme(id)
+}
+
 func pencodeSyntaxColor(color syntax.Color) graphics.ColorRGBA {
 	return graphics.ColorFromRGBA(color.R, color.G, color.B, color.A)
 }
 
 func (model *workspaceModel) ensureSyntaxTheme() {
 	if model.syntaxTheme == nil {
-		model.syntaxTheme, _ = syntax.BuiltinTheme("monokai")
+		model.syntaxTheme, _ = loadDefaultTheme()
 	}
 }
 
@@ -40,8 +60,8 @@ func (model *workspaceModel) loadSyntaxSettings() error {
 }
 
 func (model *workspaceModel) loadSyntaxResources(snapshot configuration.Snapshot) error {
-	for _, id := range syntax.BuiltinThemeIDs {
-		theme, err := syntax.BuiltinTheme(id)
+	for _, id := range pencodeThemeIDs {
+		theme, err := pencodeBuiltinTheme(id)
 		if err != nil {
 			return err
 		}
@@ -83,7 +103,7 @@ func (model *workspaceModel) loadSyntaxResources(snapshot configuration.Snapshot
 	model.rebuildThemeOptions()
 	requested := model.settings.Theme
 	if !model.selectTheme(requested) {
-		model.selectTheme("monokai")
+		model.selectTheme(pencodeDefaultTheme)
 		if strings.HasPrefix(requested, "extensions/") {
 			model.settings.Theme = requested
 		}

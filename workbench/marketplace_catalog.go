@@ -116,7 +116,6 @@ func (model *workspaceModel) applyMarketCatalog(task *pencodeMarketCatalogTask) 
 	} else {
 		m.listings = task.catalog.Listings
 		m.catalogDue = task.catalog.CheckedAt.Add(pencodeMarketRefreshInterval)
-		m.selectMarketItem(&m.pencodeMarketplaceView)
 		m.revision++
 		model.logProjectOutput(task.owner, extensions.MarketplaceOutputChannelName, "[Info] Available extensions: "+strconv.Itoa(len(m.listings)))
 		for _, listing := range m.listings {

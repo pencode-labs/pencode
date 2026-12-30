@@ -87,7 +87,7 @@ cd pencode
 go mod tidy
 ```
 
-请使用与发布构建一致的 Onix v0.25.1。Pencode 使用 `project.CompiledProject` 和 `piecetree.Snapshot` 类型的 `scene.Text2D.Value`，并通过 `"exitPolicy": "retain"` 在切换启动页和工作区时保留各自的视图状态。在仓库根目录编译 Pencode。
+请使用与发布构建一致的 Onix v0.26.2。Pencode 使用 `project.CompiledProject` 和 `piecetree.Snapshot` 类型的 `scene.Text2D.Value`，并通过 `"exitPolicy": "retain"` 在切换启动页和工作区时保留各自的视图状态。在仓库根目录编译 Pencode。
 
 ```sh
 go build ./...

@@ -3,6 +3,7 @@
 <div id="pencode-root" data-ref="root" class="pencode-root pencode-workspace-root">
   <fieldset data-ref="content" class="pencode-content">
   <header class="pencode-titlebar" data-ref="titlebar">
+    <button id="drawer-toggle" data-ref="drawer-toggle" type="button" class="pencode-drawer-button" title="功能栏" aria-label="功能栏" aria-controls="navigation" aria-expanded="false"><img data-ref="drawer-toggle-icon" src="icons/menu.svg" alt=""></button>
     <div id="file-search" data-ref="open-quick-search" class="pencode-titlebar-search">
       <input id="quick-open-query" data-ref="quick-open-query" type="text" role="combobox" aria-label="搜索项目文件和文件夹" aria-autocomplete="list" aria-controls="quick-open-panel" aria-expanded="false" placeholder="搜索文件或文件夹（文件名:行号）" autocomplete="off" spellcheck="false">
       <kbd data-ref="quick-search-shortcut" class="pencode-titlebar-search-shortcut" aria-hidden="true"></kbd>
@@ -11,6 +12,7 @@
       <div id="project-tabs" data-ref="project-tabs" class="pencode-project-tabs" role="tablist" aria-label="打开的项目"></div>
       <button id="add-project" data-ref="add-project" class="pencode-icon-button" type="button" title="打开项目" aria-label="打开项目" aria-haspopup="menu" aria-controls="project-menu" aria-expanded="false"><img data-ref="add-project-icon" src="icons/add.svg" alt=""></button>
     </div>
+    <button id="drawer-find" data-ref="drawer-find" type="button" class="pencode-drawer-button" title="搜索项目文件和文件夹" aria-label="搜索项目文件和文件夹"><img data-ref="drawer-find-icon" src="icons/search.svg" alt=""></button>
     <button id="connection-open" data-ref="connection-open" class="pencode-icon-button pencode-titlebar-connection" type="button" title="远程管理" aria-label="远程管理" aria-controls="connection-panel" aria-expanded="false"><img data-ref="connection-open-icon" src="icons/remote.svg" alt=""></button>
     <button id="marketplace-button" data-ref="open-marketplace" class="pencode-icon-button pencode-titlebar-marketplace" type="button" title="扩展市场" aria-label="扩展市场" aria-controls="marketplace-panel" aria-expanded="false">
       <img data-ref="open-marketplace-icon" src="icons/extensions.svg" alt="">
@@ -20,7 +22,7 @@
       <img data-ref="open-settings-icon" src="icons/settings.svg" alt="">
     </button>
     <div id="actions-titlebar" data-ref="actions-titlebar" class="pencode-actions pencode-actions-titlebar" role="group" aria-label="标题栏操作"></div>
-    <div data-ref="window-controls" class="pencode-window-controls" aria-label="窗口控制">
+    <div id="window-controls" data-ref="window-controls" class="pencode-window-controls" aria-label="窗口控制">
       <button data-ref="window-minimize" class="pencode-window-control" type="button" title="最小化" aria-label="最小化">
         <img data-ref="window-minimize-icon" src="icons/minimize.svg" alt="">
       </button>
@@ -310,8 +312,9 @@
     </div>
   </section>
 
-  <div class="pencode-quick-anchor">
+  <div data-ref="quick-anchor" class="pencode-quick-anchor">
     <section id="quick-open-panel" data-ref="quick-open" class="pencode-quick-open" role="listbox" aria-label="匹配的文件和文件夹" hidden>
+      <div class="pencode-drawer-heading">搜索结果</div>
       <p data-ref="quick-empty" class="pencode-quick-empty" role="status" hidden>没有匹配的文件或文件夹</p>
       <div class="pencode-quick-open-list">
         <button id="quick-row-0" data-ref="quick-row-0" role="option" tabindex="-1" type="button" hidden><img id="quick-icon-0" data-ref="quick-icon-0" src="icons/file-text.svg" alt=""><span id="quick-label-0" data-ref="quick-label-0" class="pencode-quick-label"></span><span id="quick-path-0" data-ref="quick-path-0" class="pencode-quick-path"></span></button>
@@ -329,39 +332,58 @@
   
 
   <section id="workspace" data-ref="workspace" class="pencode-workspace" aria-label="项目工作区">
-    <nav id="activity-bar" data-ref="activity-bar" class="pencode-activity-bar" aria-label="功能栏">
-      <button id="file-tree" data-ref="file-tree" type="button" title="文件树" aria-label="文件树" aria-controls="sidebar" aria-expanded="true">
-        <img id="file-tree-icon" data-ref="file-tree-icon" src="icons/folders.svg" alt="">
-      </button>
-      <button id="code-graph" data-ref="code-graph" type="button" title="代码图谱" aria-label="代码图谱" aria-controls="source-content" aria-pressed="false">
-        <img id="code-graph-icon" data-ref="code-graph-icon" src="icons/code-graph.svg" alt="">
-      </button>
-    </nav>
-    <div class="pencode-sidebar-group">
-      <aside id="sidebar" data-ref="sidebar" class="pencode-sidebar">
-        <div id="sidebar-actions" class="pencode-sidebar-actions" tabindex="0" role="group" aria-label="项目操作">
-          <button data-ref="collapse-directories" class="pencode-icon-button" type="button" title="折叠所有目录"
-            aria-label="折叠所有目录">
-            <img data-ref="collapse-directories-icon" src="icons/list-collapse.svg" alt="">
-          </button>
-          <button data-ref="reveal-active-file" class="pencode-icon-button" type="button" title="定位当前文件"
-            aria-label="定位当前文件">
-            <img data-ref="reveal-active-file-icon" src="icons/locate-fixed.svg" alt="">
-          </button>
-          <button data-ref="reload-from-disk" class="pencode-icon-button" type="button" title="从磁盘重新加载"
-            aria-label="从磁盘重新加载">
-            <img data-ref="reload-from-disk-icon" src="icons/refresh-cw.svg" alt="">
-          </button>
-          <button id="sidebar-collapse" data-ref="sidebar-collapse" class="pencode-icon-button" type="button" title="收起侧栏" aria-label="收起侧栏" aria-controls="sidebar" aria-expanded="true"><img id="sidebar-collapse-icon" data-ref="sidebar-collapse-icon" src="icons/chevron-right.svg" class="pencode-sidebar-collapse-icon" alt=""></button>
-        </div>
-        <nav data-ref="project-tree" class="pencode-explorer" aria-label="项目目录"></nav>
-      </aside>
-      <div id="sidebar-resize" data-ref="sidebar-resize" class="pencode-sidebar-resize" role="separator" aria-orientation="vertical" aria-label="拖动调整侧栏宽度"></div>
-      <div class="pencode-sidebar-capture" aria-hidden="true"></div>
+    <button id="drawer-shade" data-ref="drawer-shade" class="pencode-drawer-shade" type="button" aria-label="收起侧栏" hidden></button>
+    <div id="navigation" data-ref="navigation" class="pencode-navigation">
+      <nav id="activity-bar" data-ref="activity-bar" class="pencode-activity-bar" aria-label="功能栏">
+        <button id="file-tree" data-ref="file-tree" type="button" title="文件树" aria-label="文件树" aria-controls="sidebar" aria-expanded="true">
+          <span><img id="file-tree-icon" data-ref="file-tree-icon" src="icons/folders.svg" alt=""></span>
+        </button>
+        <button id="drawer-search" data-ref="drawer-search" type="button" class="pencode-drawer-button" title="搜索项目文件和文件夹" aria-label="搜索项目文件和文件夹"><span><img data-ref="drawer-search-icon" src="icons/search.svg" alt=""></span></button>
+        <button id="drawer-status-source-control" data-ref="drawer-status-source-control" type="button" class="pencode-drawer-button" title="源代码管理" aria-label="源代码管理"><span><img data-ref="drawer-status-source-control-icon" src="icons/git-branch.svg" alt=""></span></button>
+        <button id="drawer-status-terminal" data-ref="drawer-status-terminal" type="button" class="pencode-drawer-button" title="终端" aria-label="终端"><span><img data-ref="drawer-status-terminal-icon" src="icons/terminal.svg" alt=""></span></button>
+        <button id="drawer-status-debug" data-ref="drawer-status-debug" type="button" class="pencode-drawer-button" title="调试" aria-label="调试"><span><img data-ref="drawer-status-debug-icon" src="icons/debug-start.svg" alt=""></span></button>
+        <button id="code-graph" data-ref="code-graph" type="button" title="代码图谱" aria-label="代码图谱" aria-controls="source-content" aria-pressed="false">
+          <span><img id="code-graph-icon" data-ref="code-graph-icon" src="icons/code-graph.svg" alt=""></span>
+        </button>
+        <button id="drawer-tools" data-ref="drawer-tools" type="button" class="pencode-drawer-button" title="更多操作" aria-label="更多操作"><span><img data-ref="drawer-tools-icon" src="icons/ellipsis.svg" alt=""></span></button>
+      </nav>
+      <div data-ref="sidebar-group" class="pencode-sidebar-group">
+        <aside id="sidebar" data-ref="sidebar" class="pencode-sidebar">
+          <div id="sidebar-actions" class="pencode-sidebar-actions" tabindex="0" role="group" aria-label="项目操作">
+            <button data-ref="collapse-directories" class="pencode-icon-button" type="button" title="折叠所有目录"
+              aria-label="折叠所有目录">
+              <img data-ref="collapse-directories-icon" src="icons/list-collapse.svg" alt="">
+            </button>
+            <button data-ref="reveal-active-file" class="pencode-icon-button" type="button" title="定位当前文件"
+              aria-label="定位当前文件">
+              <img data-ref="reveal-active-file-icon" src="icons/locate-fixed.svg" alt="">
+            </button>
+            <button data-ref="reload-from-disk" class="pencode-icon-button" type="button" title="从磁盘重新加载"
+              aria-label="从磁盘重新加载">
+              <img data-ref="reload-from-disk-icon" src="icons/refresh-cw.svg" alt="">
+            </button>
+            <button id="sidebar-collapse" data-ref="sidebar-collapse" class="pencode-icon-button" type="button" title="收起侧栏" aria-label="收起侧栏" aria-controls="sidebar" aria-expanded="true"><img id="sidebar-collapse-icon" data-ref="sidebar-collapse-icon" src="icons/chevron-right.svg" class="pencode-sidebar-collapse-icon" alt=""></button>
+          </div>
+          <nav data-ref="project-tree" class="pencode-explorer" aria-label="项目目录"></nav>
+        </aside>
+        <div id="sidebar-resize" data-ref="sidebar-resize" class="pencode-sidebar-resize" role="separator" aria-orientation="vertical" aria-label="拖动调整侧栏宽度"></div>
+        <div class="pencode-sidebar-capture" aria-hidden="true"></div>
+      </div>
+      <div id="drawer-actions" data-ref="drawer-actions" class="pencode-drawer-actions" hidden>
+        <div class="pencode-drawer-heading">更多操作</div>
+        <button id="drawer-panel-close" data-ref="drawer-panel-close" type="button" class="pencode-drawer-button" title="代码编辑器" aria-label="代码编辑器"><img data-ref="drawer-panel-close-icon" src="icons/code.svg" alt=""><span>代码编辑器</span></button>
+        <button id="drawer-status-problems" data-ref="drawer-status-problems" type="button" class="pencode-drawer-button" title="问题" aria-label="问题"><img data-ref="drawer-status-problems-icon" src="icons/warning.svg" alt=""><span>问题</span></button>
+        <button id="drawer-status-output" data-ref="drawer-status-output" type="button" class="pencode-drawer-button" title="输出" aria-label="输出"><img data-ref="drawer-status-output-icon" src="icons/list.svg" alt=""><span>输出</span></button>
+        <button id="drawer-status-ports" data-ref="drawer-status-ports" type="button" class="pencode-drawer-button" title="端口" aria-label="端口"><img data-ref="drawer-status-ports-icon" src="icons/globe.svg" alt=""><span>端口</span></button>
+        <button id="drawer-connection-open" data-ref="drawer-connection-open" type="button" class="pencode-drawer-button" title="远程管理" aria-label="远程管理"><img data-ref="drawer-connection-open-icon" src="icons/remote.svg" alt=""><span>远程管理</span></button>
+        <button id="drawer-open-marketplace" data-ref="drawer-open-marketplace" type="button" class="pencode-drawer-button" title="扩展市场" aria-label="扩展市场"><img data-ref="drawer-open-marketplace-icon" src="icons/extensions.svg" alt=""><span>扩展市场</span></button>
+        <div data-ref="drawer-extensions" class="pencode-drawer-extensions"></div>
+        <button id="drawer-open-settings" data-ref="drawer-open-settings" type="button" class="pencode-drawer-button" title="设置" aria-label="设置"><img data-ref="drawer-open-settings-icon" src="icons/settings.svg" alt=""><span>设置</span></button>
+      </div>
     </div>
 
-    <main class="pencode-editor-shell">
-      <div id="editor-panel" class="pencode-editor-panel">
+    <main id="editor-shell" class="pencode-editor-shell">
+      <div id="editor-panel" data-ref="editor-panel" class="pencode-editor-panel">
         <div id="tabs" data-ref="tabs" class="pencode-tabs" role="tablist" aria-label="打开的文件"></div>
         <div id="editor-header" data-ref="editor-header" class="pencode-editor-header" hidden>
           <nav data-ref="editor-path" class="pencode-editor-path" aria-label="当前文件路径">

@@ -26,7 +26,8 @@ trash.svg: codicon:trash
 
 Pencode redrew debug-start, debug-continue, debug-pause, debug-stop,
 debug-step-into, debug-step-out, debug-step-over and symbol-structure
-with 1px strokes on the 16x16 grid.
+with 1.3px strokes on the 16x16 grid. Pencode added a 0.3px outline
+to the filled Codicon paths.
 Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
 
 Attribution 4.0 International

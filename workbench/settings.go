@@ -426,7 +426,11 @@ func (model *workspaceModel) syncZoom(world *module.Content) {
 	if width <= 0 || height <= 0 {
 		return
 	}
+	if runtime.GOOS == "js" && model.session != nil && model.session.visualHeight > 0 {
+		height = min(height, model.session.visualHeight)
+	}
 	model.viewportWidth, model.viewportHeight = width, height
+	model.syncDrawer(world, width/zoom)
 	if size, ok := world.Get[scene.Size2D](model.windowBorder); ok && (size.Width != width || size.Height != height) {
 		updated := world.Mut[scene.Size2D](model.windowBorder)
 		updated.Width, updated.Height = width, height
@@ -442,7 +446,7 @@ func (model *workspaceModel) syncZoom(world *module.Content) {
 	htmlWidth, htmlHeight := float32(0), float32(0)
 	if model.settings.Zoom != pencodeDefaultZoom {
 		htmlWidth, htmlHeight = width/zoom, height/zoom
-	} else if model.app == nil {
+	} else if model.app == nil || runtime.GOOS == "js" {
 		htmlWidth, htmlHeight = width, height
 	}
 	if html, ok := world.Get[htmlui.Surface](model.surface); ok && (html.Width != htmlWidth || html.Height != htmlHeight) {

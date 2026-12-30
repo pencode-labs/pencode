@@ -66,7 +66,7 @@ func (model *workspaceModel) renderFileName(view *htmlui.View, props treeProps) 
 	if c.creating() {
 		props.Name, props.IsDir = c.name, c.dialog == "new-folder"
 	}
-	view.Attr("edit-row", "style", fmt.Sprintf("padding-left:%dpx", padding+props.Depth*16))
+	view.Attr("edit-row", "style", fmt.Sprintf("padding-left:%dpx", padding+model.treeIndent(props.Depth)))
 	view.Attr("edit-icon", "src", model.themedIcon(treeIcon(&props), treeIconForeground(&props)))
 	view.Attr("edit-name", "value", c.name)
 	view.Attr("edit-name", "aria-label", model.tr(label))

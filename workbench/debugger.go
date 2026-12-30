@@ -488,6 +488,9 @@ func (m *workspaceModel) debugEvent(world *module.Content, ref, value string) bo
 		}
 		if value == "reload" {
 			ref = "debug-reload"
+		} else if u.adding {
+			// A repeated selector change must not reset keyboard navigation.
+			return true
 		} else {
 			ref = "debug-add"
 		}

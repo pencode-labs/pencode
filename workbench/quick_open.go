@@ -60,6 +60,8 @@ func (model *workspaceModel) openQuickOpen() {
 	if model.activeProjectState() == nil && len(model.entries) == 0 {
 		return
 	}
+	model.drawer.tools = false
+	model.setDrawer(true)
 	model.quickOpen = true
 	model.quickNeedsFocus = true
 	model.quickCount = -1
@@ -224,7 +226,7 @@ func (model *workspaceModel) openQuickMatch(world *module.Content, index int) {
 	if directory, ok := strings.CutSuffix(path, "/"); ok {
 		project := model.activeProjectState()
 		model.cancelFileOpens()
-		if project.sidebarCollapsed {
+		if model.sidebarHidden() {
 			model.toggleSidebar()
 		}
 		project.tree.selection.set(directory)

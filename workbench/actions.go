@@ -154,7 +154,11 @@ func (model *workspaceModel) renderActions(view *htmlui.View, definition *htmlui
 			props.Active = model.languageUI.contextGroup == 0 && model.languageUI.contextIndex == right
 			right++
 		}
-		view.AppendComponentChild(pencodeActionSlots[props.Action.Location], componentKey(props.Action.ID), definition, props, struct{}{})
+		slot := pencodeActionSlots[props.Action.Location]
+		if model.drawer.narrow && (props.Action.Location == peb.StatusBar || props.Action.Location == peb.TitleBarRight) {
+			slot = "drawer-extensions"
+		}
+		view.AppendComponentChild(slot, componentKey(props.Action.ID), definition, props, struct{}{})
 	}
 }
 func renderPencodeAction(context module.ContentRenderContext[pencodeActionProps, struct{}], view *htmlui.View) {
@@ -207,6 +211,7 @@ func handlePencodeAction(context *module.ContentEventContext[pencodeActionProps,
 		return
 	}
 	model := context.Props.Model
+	model.setDrawer(false)
 	model.runAction(context.World, context.Props.Action.ID)
 	markPencodeRootDirtyByModel(context.World, model)
 }

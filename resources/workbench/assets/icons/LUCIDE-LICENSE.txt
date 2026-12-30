@@ -16,4 +16,4 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 square-function.svg: lucide:square-function, selected with better-icons and retrieved from https://github.com/lucide-icons/lucide/blob/main/icons/square-function.svg
 Pencode adapted square-function, arrow-right, arrow-up, code, image, remote
-and split-horizontal to the 16x16 grid with 1px strokes.
+and split-horizontal to the 16x16 grid with 1.3px strokes.

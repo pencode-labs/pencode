@@ -332,7 +332,7 @@ Pencode 和引擎的 Markdown 代码块共用 Onix 的 `syntax` 包，使用 Oni
 
 普通操作与文件图标使用 `icon.foreground`；主按钮图标使用 `button.foreground`；选中文件图标使用 `list.activeSelectionForeground`；标签关闭图标和未保存圆点使用 `tab.activeForeground` / `tab.inactiveForeground`。同一个 SVG 按颜色缓存纹理，切换主题或选中状态时更新已有图标，不需要分别维护深浅色 SVG。
 
-工作台单色图标以 [Microsoft Codicons](https://github.com/microsoft/vscode-codicons) 的 16×16 网格和 1px 线宽为基准，使用 `currentColor` 跟随主题。新增描边图标使用圆形端点和圆角连接，水平、垂直线的中心尽量对齐半像素，避免在 1 倍缩放下发虚。关闭图标保留 14px 原生尺寸，调试空状态图标使用 32×32 网格和 2px 描边。工作台图标仅保存在 `resources/workbench/assets/icons/`，应用标志使用 `resources/icons/pencode.svg`。扩展市场的离线图标位于 `resources/workbench/assets/marketplace/`，两个动态资源目录都在 `resources/packages.json` 中声明。图标来源与改动见 `CODICONS-LICENSE.txt` 和 `LUCIDE-LICENSE.txt`。应用标志、语言图标和扩展文件图标沿用各自的品牌或主题样式。
+工作台和内置扩展的功能图标以 16×16 网格、1.3px 线宽为基准。工作台单色图标使用 `currentColor` 跟随主题。对 [Microsoft Codicons](https://github.com/microsoft/vscode-codicons) 等用填充路径画出 1px 线条的图标，沿轮廓增加 0.3px 同色描边。新增描边图标使用圆形端点和圆角连接，水平、垂直线的中心尽量对齐半像素，避免在 1 倍缩放下发虚。关闭图标保留 14px 原生尺寸，调试空状态图标使用 32×32 网格和 2.6px 描边。工作台图标仅保存在 `resources/workbench/assets/icons/`，应用标志使用 `resources/icons/pencode.svg`。扩展市场的离线图标位于 `resources/workbench/assets/marketplace/`，两个动态资源目录都在 `resources/packages.json` 中声明。图标来源与改动见 `CODICONS-LICENSE.txt` 和 `LUCIDE-LICENSE.txt`。应用标志、语言图标和扩展文件图标沿用各自的品牌或主题样式。
 
 构建打包会保留含 `currentColor` 的 SVG 原文，供运行时按主题着色。它们不能提前栅格化或做纹理压缩，否则默认黑色会固化在资源包中。旧版本构建的资源包需要重新构建；构建缓存版本已更新，会自动丢弃旧结果。
 

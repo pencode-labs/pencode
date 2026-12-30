@@ -5,11 +5,13 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"image/png"
 	"os"
 	"os/exec"
 	"path/filepath"
 
 	"github.com/onix-engine/onix/editor"
+	"github.com/onix-engine/onix/images/svg"
 	"github.com/onix-engine/onix/render"
 	buildversion "github.com/pencode-labs/pencode/internal/version"
 )
@@ -51,6 +53,9 @@ func releaseWeb(output, version string) error {
 		return err
 	}
 	webAssets := filepath.Join(project, "packaging", "web")
+	if err := writeWebManifest(webAssets, web); err != nil {
+		return err
+	}
 	fontLoader, err := os.ReadFile(filepath.Join(webAssets, "fonts.js"))
 	if err != nil {
 		return err
@@ -129,4 +134,35 @@ func releaseWeb(output, version string) error {
 		return err
 	}
 	return finishRelease(destination)
+}
+
+// Keep the install URL relative to the deployment directory, including Pages
+// sites hosted under /pencode/. Use the same vector artwork as the favicon.
+func writeWebManifest(assets, web string) error {
+	data, err := os.ReadFile(filepath.Join(web, "icon.svg"))
+	if err != nil {
+		return err
+	}
+	icon, err := svg.Decode(bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	for _, size := range [...]int{192, 512} {
+		raster, err := icon.Rasterize(size, size)
+		if err != nil {
+			return err
+		}
+		file, err := os.Create(filepath.Join(web, fmt.Sprintf("icon-%d.png", size)))
+		if err != nil {
+			return err
+		}
+		if err := errors.Join(png.Encode(file, raster), file.Close()); err != nil {
+			return err
+		}
+	}
+	manifest, err := os.ReadFile(filepath.Join(assets, "manifest.webmanifest"))
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(web, "manifest.webmanifest"), manifest, 0644)
 }

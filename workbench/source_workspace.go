@@ -614,6 +614,9 @@ func (m *workspaceModel) pollSourceResult(s *pencodeSourceControl, project *penc
 			if result.Selection == s.Selection {
 				m.projectActions(project).ui.setEditor(nil)
 				s.Active, s.RestoreScroll = tab.Key, true
+				if s == m.sourceState() && m.bottom.active == pencodePanelSourceControl {
+					m.showEditor()
+				}
 			}
 		}
 		if result.SavedKey != "" {

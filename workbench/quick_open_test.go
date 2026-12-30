@@ -43,13 +43,24 @@ func TestTitlebarSearchResultLayout(t *testing.T) {
 				t.Fatal(err)
 			}
 			search, panel := bounds("file-search"), bounds("quick-open-panel")
-			if math.Abs(float64(search.X+search.Width/2-panel.X-panel.Width/2)) > 1 || panel.Y < search.Y+search.Height {
-				t.Fatalf("dropdown is not centered below search at width %d zoom %d: search=%+v panel=%+v", width, zoom, search, panel)
-			}
-			if panel.X < 0 || (panel.X+panel.Width)*float32(zoom)/100 > float32(width) {
+			if panel.Y < search.Y+search.Height || panel.X < 0 || (panel.X+panel.Width)*float32(zoom)/100 > float32(width) {
 				t.Fatalf("dropdown exceeds viewport: %+v", panel)
 			}
-			row, icon, label := bounds("quick-row-0"), bounds("quick-icon-0"), bounds("quick-label-0")
+			row, label := bounds("quick-row-0"), bounds("quick-label-0")
+			if width*100 < zoom*narrowWidth {
+				bar, path, icon := bounds("activity-bar"), bounds("quick-path-0"), bounds("quick-icon-0")
+				if !model.drawer.open || panel.X != bar.Width || panel.Width != 380-bar.Width ||
+					row.Height < 44 || row.X < panel.X || row.X+row.Width > panel.X+panel.Width ||
+					icon.X < row.X || icon.X+icon.Width >= label.X || icon.Y < row.Y || icon.Y+icon.Height > row.Y+row.Height ||
+					label.Y < row.Y || path.Y < label.Y+label.Height || path.Y+path.Height > row.Y+row.Height {
+					t.Fatalf("invalid drawer results: panel=%+v bar=%+v row=%+v icon=%+v label=%+v path=%+v", panel, bar, row, icon, label, path)
+				}
+				continue
+			}
+			if math.Abs(float64(search.X+search.Width/2-panel.X-panel.Width/2)) > 1 {
+				t.Fatalf("dropdown is not centered below search at width %d zoom %d: search=%+v panel=%+v", width, zoom, search, panel)
+			}
+			icon := bounds("quick-icon-0")
 			for _, rect := range [...]htmlui.Rect{icon, label} {
 				if math.Abs(float64(row.Y+row.Height/2-rect.Y-rect.Height/2)) > 1 {
 					t.Fatalf("result content is not vertically centered: row=%+v child=%+v", row, rect)

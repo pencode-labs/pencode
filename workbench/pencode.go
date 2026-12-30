@@ -300,6 +300,7 @@ type workspaceModel struct {
 	findCachedOptions textsearch.Options
 	screen            pencodeScreen
 
+	drawer                  workbenchDrawer
 	allDirectoriesCollapsed bool
 	settingsRemote          bool
 
@@ -347,7 +348,7 @@ type treeProps struct {
 // Keyed rows retain their last rendered bindings across tree updates.
 type treeRowState struct {
 	rowID, name, class, decoration, arrow, icon string
-	depth                                       int
+	indent                                      int
 	directory, selected, expanded, multiProject bool
 }
 
@@ -467,8 +468,8 @@ func newPencodeDefinitions(content *module.Content, page string) (*pencodeDefini
 				props := context.Props
 				row := treeRowState{
 					rowID: context.State.rowID, name: props.Name, class: treeRowClass(props), decoration: props.Decoration.value(),
-					icon:  props.Model.themedIcon(treeIcon(props), treeIconForeground(props)),
-					depth: props.Depth, directory: props.IsDir, selected: props.Project.tree.selection.contains(props.Path),
+					icon:   props.Model.themedIcon(treeIcon(props), treeIconForeground(props)),
+					indent: props.Model.treeIndent(props.Depth), directory: props.IsDir, selected: props.Project.tree.selection.contains(props.Path),
 					multiProject: len(props.Model.projects) > 1,
 				}
 				if row.rowID == "" || row.multiProject != context.State.multiProject {
@@ -485,7 +486,7 @@ func newPencodeDefinitions(content *module.Content, page string) (*pencodeDefini
 				}
 				*context.State = row
 				view.Attr("row", "id", row.rowID)
-				view.Attr("row", "style", fmt.Sprintf("padding-left:%dpx", 4+row.depth*16))
+				view.Attr("row", "style", fmt.Sprintf("padding-left:%dpx", 4+row.indent))
 				view.Attr("row", "class", row.class)
 				view.Attr("row", "aria-selected", boolAttribute(row.selected))
 				if row.directory {
@@ -871,7 +872,7 @@ func renderPencodeRoot(context module.ContentRenderContext[appProps, appState], 
 		class := "pencode-titlebar native-controls"
 		if runtime.GOOS != "js" {
 			class = "pencode-titlebar native-controls macos-controls"
-			if zoom := model.settings.Zoom; zoom < pencodeDefaultZoom {
+			if zoom := model.settings.Zoom; zoom < pencodeDefaultZoom && !model.drawer.narrow {
 				view.Attr("project-switcher", "style", nativeProjectSwitcherStyles[zoom-pencodeMinZoom])
 			}
 		}
@@ -882,6 +883,7 @@ func renderPencodeRoot(context module.ContentRenderContext[appProps, appState], 
 		view.Attr(icon.ref, "src", model.themedIcon(icon.source, icon.foreground))
 	}
 	model.renderTooltip(view)
+	model.renderDrawer(view)
 	model.renderWorkbenchResize(view)
 	model.renderActivityBar(view)
 	model.renderLanguageTools(view)
@@ -1209,6 +1211,10 @@ func handlePencodeRootEvent(context *module.ContentEventContext[appProps, appSta
 	if overlay := model.actions.ui.overlay; overlay != nil && overlay.ui.Kind == peb.Dialog && model.closing.action == pencodeCloseNone && model.fileContext.dialog == "" && context.Ref != "window-close" {
 		return
 	}
+	if model.drawerEvent(context) {
+		markPencodeRootDirty(context, model)
+		return
+	}
 	if model.connectionEvent(context.Ref, context.Event.Value) {
 		markPencodeRootDirty(context, model)
 		return
@@ -1421,9 +1427,11 @@ func handleTreeEvent(context *module.ContentEventContext[treeProps, treeRowState
 	if !model.canOpenFile(props.Path) {
 		return
 	}
-	preview := !model.fileDoubleClick(context.Component, time.Now())
+	preview := !model.drawer.narrow && !model.fileDoubleClick(context.Component, time.Now())
 	if err := model.requestFileOpen(project, props.Path, preview, false, nil); err != nil {
 		model.setProjectStatus(project, err.Error())
+	} else {
+		model.showEditor()
 	}
 	model.syncActiveProjectFields()
 	// The clicked row is already visible; keep the tree under the pointer.
@@ -2061,7 +2069,7 @@ func (model *workspaceModel) centerRevealedTreeRow(world *module.Content) (moved
 		model.revealProject, model.revealPath = nil, ""
 		return
 	}
-	if project.sidebarCollapsed || project.loadingTree() {
+	if model.sidebarHidden() || project.loadingTree() {
 		return
 	}
 	viewportID := treeRowID(project.Path)
@@ -2104,7 +2112,8 @@ func (model *workspaceModel) centerRevealedTreeRow(world *module.Content) (moved
 	// Every measurement here is a layout-space distance: HTML bounds exclude
 	// scroll offsets, and UIScroll positions are layout-space content offsets.
 	height := scroll.ViewportSize.Y()
-	position := height/2 - float32(5+rowIndex*pencodeTreeRowHeight+pencodeTreeRowHeight/2)
+	rowHeight := model.treeRowHeight()
+	position := height/2 - float32(5+rowIndex*rowHeight+rowHeight/2)
 	// Mirror the scroll system's own clamp: never positive, never past the end
 	// of the content.
 	overflow := max(scroll.ContentSize.Y()-height, 0)
@@ -2534,11 +2543,11 @@ func updatePencodeHighlight(world *module.Content, model *workspaceModel) {
 // Titlebar popups keep their toggle button in the inside region so a second
 // click on the toggle closes them through their own click handler.
 var (
-	pencodeQuickOpenRefs   = [...]string{"file-search", "quick-open-panel"}
-	pencodeMarketplaceRefs = [...]string{"marketplace-button", "marketplace-panel", "launcher-extensions"}
-	pencodeConnectionRefs  = [...]string{"connection-open", "connection-panel", "connection-menu", "launcher-connect"}
+	pencodeQuickOpenRefs   = [...]string{"file-search", "quick-open-panel", "drawer-find", "drawer-search"}
+	pencodeMarketplaceRefs = [...]string{"marketplace-button", "marketplace-panel", "launcher-extensions", "drawer-open-marketplace"}
+	pencodeConnectionRefs  = [...]string{"connection-open", "connection-panel", "connection-menu", "launcher-connect", "drawer-connection-open"}
 	pencodeProjectMenuRefs = [...]string{"add-project", "project-menu", projectMenuRecentList}
-	pencodeSettingsRefs    = [...]string{"settings-button", "settings-panel", "launcher-settings"}
+	pencodeSettingsRefs    = [...]string{"settings-button", "settings-panel", "launcher-settings", "drawer-open-settings"}
 	pencodeSettingsSelects = [...]string{"theme-select", "icon-theme-select", "code-font-select", "ui-font-select"}
 )
 
@@ -2651,6 +2660,10 @@ func updatePencodeShortcuts(world *module.Content, model *workspaceModel) {
 	model.syncZoom(world)
 	state, ok := world.Resource[*input.State]()
 	if !ok {
+		return
+	}
+	if model.updateDrawer(world, state) {
+		markPencodeRootDirtyByModel(world, model)
 		return
 	}
 	if model.sourceState().graphDialog() != nil {
@@ -2934,6 +2947,9 @@ func configurePencodeWindow(app *module.Host, model *workspaceModel) {
 			width = float64(viewportWidth)
 		}
 		zoom := float64(model.settings.Zoom) / 100
+		if model.drawer.narrow {
+			return y >= 0 && y < 44*zoom && !model.pointerInsideRefs(model.fontResources, float32(x/zoom), float32(y/zoom), []string{"drawer-toggle", "drawer-find", "project-tabs", "add-project", "file-search", "window-controls"})
+		}
 		if model.pointerInsideRefs(model.fontResources, float32(x/zoom), float32(y/zoom), []string{"project-tabs", "add-project", "actions-titlebar", "connection-open"}) {
 			return false
 		}

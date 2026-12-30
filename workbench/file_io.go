@@ -627,6 +627,7 @@ func (m *workspaceModel) finishFileNavigation(p *pencodeProject, f *openFile, n 
 	if n == nil || f == nil {
 		return
 	}
+	m.showEditor()
 	m.actions.ui.setEditor(nil)
 	if n.restore {
 		h := &m.navigation

@@ -86,8 +86,8 @@ func TestCodexComposerGrowsUpwardBeforeScrolling(t *testing.T) {
 	}
 	show(strings.Repeat("wide text ", 18))
 	wide := bounds()
-	width = 640
-	app.World.InsertResource(scene.ViewportSize{Width: 640, Height: 768, ScaleFactor: 1})
+	width = 400
+	app.World.InsertResource(scene.ViewportSize{Width: float32(width), Height: 768, ScaleFactor: 1})
 	languageInteractionStep(t, app)
 	if narrow := bounds(); narrow.Height <= wide.Height {
 		t.Fatalf("soft wrapping did not resize the input: wide=%+v narrow=%+v", wide, narrow)

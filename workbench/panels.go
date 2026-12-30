@@ -437,7 +437,7 @@ func (model *workspaceModel) renderBottomPanel(view *htmlui.View, definition *ht
 	view.Attr("status-problems", "aria-expanded", boolAttribute(problems))
 	view.Attr("status-output", "aria-expanded", boolAttribute(out))
 	setPanelVisible(view, "bottom-panel", p.active != pencodePanelClosed)
-	setPanelVisible(view, "panel-resize", p.active != pencodePanelClosed)
+	setPanelVisible(view, "panel-resize", !model.drawer.narrow && p.active != pencodePanelClosed)
 	setPanelVisible(view, "problems-pane", problems)
 	setPanelVisible(view, "problems-title", problems)
 	setPanelVisible(view, "output-pane", out)

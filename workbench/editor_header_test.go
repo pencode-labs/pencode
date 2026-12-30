@@ -51,7 +51,7 @@ func TestPencodeEditorOpenWithToolbarVisibility(t *testing.T) {
 		tabs := editorContextBounds(t, model, "tabs")
 		body := editorContextBounds(t, model, "editor-body")
 		if tabs.X != body.X || tabs.Width != body.Width ||
-			tabs.Y != panel.Y+1 || body.Y+body.Height != panel.Y+panel.Height-1 {
+			tabs.Y != panel.Y || body.Y+body.Height != panel.Y+panel.Height {
 			t.Fatalf("tabs and body do not share the editor panel's edges: panel=%+v tabs=%+v body=%+v", panel, tabs, body)
 		}
 		var headerBounds htmlui.Rect

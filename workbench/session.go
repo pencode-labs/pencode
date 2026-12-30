@@ -46,8 +46,9 @@ type Session struct {
 	treeDrops         []treeDrop
 	stateDirectory    string
 	// Actions accepts native registrations before or after the session starts.
-	Actions actions.Registry
-	Output  output.Store
+	Actions      actions.Registry
+	Output       output.Store
+	visualHeight float32
 }
 
 func (s *Session) SetRemoteListeners(listeners *remotelisten.Controller) {

@@ -864,6 +864,10 @@ func TestDebugTemplateMenuOpensFromButton(t *testing.T) {
 	if m.debug.templateIndex != 1 {
 		t.Fatal("arrow key did not select menu row")
 	}
+	m.debugEvent(m.fontResources, "debug-config", "add")
+	if !m.debug.adding || m.debug.templateIndex != 1 {
+		t.Fatal("repeated launcher action interrupted template navigation")
+	}
 	for range len(want) - 1 {
 		press(input.KeyDown)
 	}

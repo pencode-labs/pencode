@@ -85,7 +85,7 @@ cd pencode
 go mod tidy
 ```
 
-Use Onix v0.25.1 to match the release builds. Pencode uses `project.CompiledProject`, `piecetree.Snapshot` for `scene.Text2D.Value`, and `"exitPolicy": "retain"` to preserve the launcher and workspace state when switching between them. Build Pencode from the repository root.
+Use Onix v0.26.2 to match the release builds. Pencode uses `project.CompiledProject`, `piecetree.Snapshot` for `scene.Text2D.Value`, and `"exitPolicy": "retain"` to preserve the launcher and workspace state when switching between them. Build Pencode from the repository root.
 
 ```sh
 go build ./...

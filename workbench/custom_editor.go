@@ -114,7 +114,7 @@ func (model *workspaceModel) activeCustomEditor() *extensions.Editor {
 }
 func (model *workspaceModel) textEditorActive() bool {
 	file := model.activeFile()
-	return !model.sourceState().visible() && file != nil && file.text() && (model.fileEditor(file) == nil || file.editorSplit)
+	return !model.sourceState().visible() && file != nil && file.text() && (model.fileEditor(file) == nil || file.editorSplit && !model.drawer.narrow)
 }
 
 // Every resource can open a tab; unsupported types show an explicit text choice.
@@ -726,7 +726,7 @@ func (model *workspaceModel) renderCustomEditor(view *htmlui.View) *pencodeCusto
 	view.Attr("editor-text-icon", "src", model.themedIcon("icons/code.svg", "icon.foreground"))
 	selected := model.fileEditor(file)
 	view.Attr("editor-text", "aria-pressed", strconv.FormatBool(selected == nil))
-	split := file.editorSplit && selected != nil && file.text()
+	split := !model.drawer.narrow && file.editorSplit && selected != nil && file.text()
 	view.Attr("editor-split", "aria-pressed", strconv.FormatBool(split))
 	if split {
 		view.Attr("editor-body", "data-editor-split", "")
@@ -740,7 +740,7 @@ func (model *workspaceModel) renderCustomEditor(view *htmlui.View) *pencodeCusto
 	}
 	if available {
 		view.RemoveAttr("editor-text", "hidden")
-		if file.text() {
+		if file.text() && !model.drawer.narrow {
 			view.RemoveAttr("editor-split", "hidden")
 		}
 	} else {

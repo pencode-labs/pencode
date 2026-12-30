@@ -482,6 +482,7 @@ func (a *workspaceModel) sourceAction(id string) {
 				if tab.Key == key && tab.Result != tab.Saved {
 					tab.Preview = false
 					s.Active, s.RestoreScroll = key, true
+					a.showEditor()
 					s.Selection++
 					a.sourceChanged()
 					return

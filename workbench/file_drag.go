@@ -92,7 +92,7 @@ func (model *workspaceModel) updateFileDrag(world *module.Content, state *input.
 	if state.PointerPressed() || model.uiKey(state, input.KeyEnter) || model.uiKey(state, input.KeySpace) {
 		drag.suppressClick = false
 	}
-	if !model.fileDragEnabled() || model.uiKey(state, input.KeyEscape) || state.MousePressed(input.MouseRight) {
+	if model.drawer.narrow && state.Pointer().Device == input.PointerDeviceTouch || !model.fileDragEnabled() || model.uiKey(state, input.KeyEscape) || state.MousePressed(input.MouseRight) {
 		active := drag.active
 		*drag = pencodeFileDrag{suppressClick: drag.suppressClick}
 		return active

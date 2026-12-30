@@ -148,6 +148,7 @@ var pencodeColorParents = map[string]string{
 	"notificationsWarningIcon.foreground": "editorWarning.foreground",
 	"notificationsErrorIcon.foreground":   "editorError.foreground",
 	"titleBar.activeForeground":           "foreground",
+	"activityBar.background":              "sideBar.background",
 	"activityBar.foreground":              "icon.foreground",
 	"activityBar.inactiveForeground":      "descriptionForeground",
 	"sideBar.foreground":                  "foreground",
@@ -376,6 +377,11 @@ func preparePencodeTheme(id string, theme *syntax.Theme, source string) (pencode
 			return pencodeTheme{}, err
 		}
 	}
+	for _, button := range drawerButtons {
+		if err := addIcon(pencodeIconKey{button.source, "icon.foreground"}); err != nil {
+			return pencodeTheme{}, err
+		}
+	}
 	for _, severity := range pencodeProblemSeverities {
 		if err := addIcon(severity.icon); err != nil {
 			return pencodeTheme{}, err
@@ -394,6 +400,8 @@ func preparePencodeTheme(id string, theme *syntax.Theme, source string) (pencode
 	// Retained rows and tabs select their foreground without rebuilding SVGs.
 	for _, key := range [...]pencodeIconKey{
 		{"icons/history.svg", "icon.foreground"},
+		{"icons/search.svg", "activityBar.foreground"},
+		{"icons/ellipsis.svg", "activityBar.foreground"},
 		{"icons/folders.svg", "activityBar.foreground"},
 		{"icons/folders.svg", "activityBar.inactiveForeground"},
 		{"icons/code-graph.svg", "activityBar.foreground"},

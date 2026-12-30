@@ -57,7 +57,7 @@ func (target pencodeResizeTarget) region() pencodeRefresh {
 func (m *workspaceModel) updateWorkbenchResize(world *module.Content, state *input.State) pencodeRefresh {
 	r := &m.resize
 	previous := r.target
-	if m.screen != pencodeWorkspace || m.settingsOpen || m.quickOpen || m.folderSearch.open || m.fileContext.open || m.fileContext.dialog != "" || m.closing.action != pencodeCloseNone || m.market != nil && m.market.open || m.actions.ui.overlay != nil || m.sourceState().modal() {
+	if m.drawer.narrow || m.screen != pencodeWorkspace || m.settingsOpen || m.quickOpen || m.folderSearch.open || m.fileContext.open || m.fileContext.dialog != "" || m.closing.action != pencodeCloseNone || m.market != nil && m.market.open || m.actions.ui.overlay != nil || m.sourceState().modal() {
 		r.target = pencodeResizeNone
 		return previous.region()
 	}
@@ -191,11 +191,20 @@ func paneSizeStyle(previous, property string, size int, suffix string) string {
 }
 
 func (m *workspaceModel) sidebarHidden() bool {
+	if m.drawer.narrow {
+		return !m.drawer.open || m.drawer.tools
+	}
 	project := m.activeProjectState()
 	return project != nil && (project.Loose || project.sidebarCollapsed)
 }
 
 func (m *workspaceModel) toggleSidebar() {
+	if m.drawer.narrow {
+		open := m.sidebarHidden()
+		m.drawer.tools = false
+		m.setDrawer(open)
+		return
+	}
 	project := m.activeProjectState()
 	if project == nil || project.Loose {
 		return
@@ -303,8 +312,14 @@ func (r *sidebarSlide) advance(app *module.Host, now time.Time, collapsed bool, 
 
 func (m *workspaceModel) updateSidebarSlide(world *module.Content, now time.Time) {
 	r := &m.resize
-	if r.slideDistance != 0 && r.advance(m.app, now, m.sidebarHidden(), m.sidebarWidthStyle) {
-		m.refreshRegion(world, pencodeRefreshLayout)
+	if r.slideDistance != 0 {
+		hidden, style := m.sidebarHidden(), m.sidebarWidthStyle
+		if m.drawer.narrow {
+			hidden, style = !m.drawer.open, ""
+		}
+		if r.advance(m.app, now, hidden, style) {
+			m.refreshRegion(world, pencodeRefreshLayout)
+		}
 	}
 	slide := &r.repositories
 	if slide.slideDistance == 0 {
@@ -331,11 +346,13 @@ func (m *workspaceModel) updateSidebarSlide(world *module.Content, now time.Time
 func (m *workspaceModel) renderActivityBar(view *htmlui.View) {
 	project := m.activeProjectState()
 	visible := project != nil && !project.Loose
-	setPanelVisible(view, "activity-bar", visible)
+	setPanelVisible(view, "activity-bar", visible || m.drawer.narrow)
+	setPanelVisible(view, "file-tree", visible)
+	setPanelVisible(view, "code-graph", visible)
 	if !visible {
 		return
 	}
-	tree, graph := !project.sidebarCollapsed, project.sourceControl.Active == "code-graph"
+	tree, graph := !m.sidebarHidden() && !m.quickOpen, project.sourceControl.Active == "code-graph"
 	view.Attr("file-tree", "aria-expanded", boolAttribute(tree))
 	view.Attr("code-graph", "aria-pressed", boolAttribute(graph))
 	view.Attr("file-tree-icon", "src", m.activityIcon("icons/folders.svg", tree))
@@ -352,6 +369,23 @@ func (m *workspaceModel) activityIcon(source string, active bool) string {
 func (m *workspaceModel) renderSidebar(view *htmlui.View) {
 	hidden := m.sidebarHidden()
 	sliding := m.resize.slideDistance > 0
+	narrow := m.drawer.narrow
+	visible := m.drawer.open || sliding
+	setPanelVisible(view, "navigation", !narrow || visible)
+	setPanelVisible(view, "drawer-shade", narrow && visible)
+	setPanelVisible(view, "drawer-actions", narrow && m.drawer.tools)
+	setPanelVisible(view, "sidebar-group", !narrow || !m.drawer.tools)
+	if m.drawer.narrow {
+		setPanelVisible(view, "sidebar", !m.drawer.tools)
+		setPanelVisible(view, "sidebar-resize", false)
+		view.RemoveAttr("sidebar", "style")
+		if sliding {
+			view.Attr("navigation", "style", m.resize.style(""))
+		} else {
+			view.RemoveAttr("navigation", "style")
+		}
+		return
+	}
 	setPanelVisible(view, "sidebar", !hidden || sliding)
 	setPanelVisible(view, "sidebar-resize", !hidden && !sliding)
 	class, style := "pencode-workspace", m.resize.style(m.sidebarWidthStyle)
@@ -368,7 +402,7 @@ func (m *workspaceModel) renderSidebar(view *htmlui.View) {
 
 func (m *workspaceModel) renderWorkbenchResize(view *htmlui.View) {
 	m.renderSidebar(view)
-	if m.bottom.heightStyle != "" {
+	if m.bottom.heightStyle != "" && !m.drawer.narrow {
 		view.Attr("bottom-panel", "style", m.bottom.heightStyle)
 	}
 	sidebar, bottom := "pencode-sidebar-resize", "pencode-panel-resize"
@@ -380,7 +414,7 @@ func (m *workspaceModel) renderWorkbenchResize(view *htmlui.View) {
 	}
 	view.Attr("sidebar-resize", "class", sidebar)
 	view.Attr("panel-resize", "class", bottom)
-	if m.bottom.active == pencodePanelDebug {
+	if m.bottom.active == pencodePanelDebug && !m.drawer.narrow {
 		view.Attr("debug-stack", "style", m.debug.stackStyle)
 		view.Attr("debug-output", "style", m.debug.outputStyle)
 		for _, handle := range [...]struct {

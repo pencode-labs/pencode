@@ -79,7 +79,7 @@ func (paint *pencodeNavigationPaint) sync(world *module.Content, m *workspaceMod
 	// Keep the tint above the editor surface and behind the code glyphs.
 	color := m.workbenchTheme.link
 	color.A *= .10
-	world.SetIfChanged(paint.background, scene.Parent{Entity: m.editor.control})
+	setVisualParent(world, paint.background, m.editor.control)
 	world.SetIfChanged(paint.background, stack-1)
 	world.SetIfChanged(paint.background, scene.Visibility{Visible: true})
 	world.SetIfChanged(paint.background, scene.UITransformFromXY(0, top))

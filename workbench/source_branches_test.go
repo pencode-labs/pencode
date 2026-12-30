@@ -164,7 +164,7 @@ func TestSourceControlBranchMenuInteraction(t *testing.T) {
 		t.Fatal("Escape did not close just the branch menu")
 	}
 	editorContextClick(t, app, m, state, "sc-branches")
-	editorContextClick(t, app, m, state, "sc-message")
+	editorContextClick(t, app, m, state, "sc-view-overview")
 	if s.BranchMenuOpen {
 		t.Fatal("outside click did not dismiss branch menu")
 	}

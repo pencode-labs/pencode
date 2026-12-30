@@ -64,13 +64,15 @@ func (m *workspaceModel) bindSourceDiffControls(world *module.Content) {
 		if field == nil {
 			continue
 		}
+		current := field.Value
 		if side == 1 && tab.editable() {
 			field.Buffer = tab.textBuffer(value)
 			field.Source = snapshotText(value)
+			current = field.CommittedValue
 		} else {
 			field.Buffer = nil
 		}
-		if field.Value != value {
+		if current != value {
 			world.SetControlValue(control, value)
 		}
 		if s.diffPaneTab != tab {

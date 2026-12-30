@@ -346,7 +346,7 @@ func TestMarketplaceRefreshOnlyChecksUpdates(t *testing.T) {
 		t.Fatal("explicit update did not initiate the download", downloads.Load(), model.market.feedback)
 	}
 	logs, _ := model.outputStore().Channel(extensions.MarketplaceOutputChannelName).Snapshot()
-	if !strings.Contains(logs, "download fixture") || !strings.Contains(logs, "[Error] "+model.market.feedback) {
+	if !strings.Contains(logs, "download fixture") || !strings.Contains(logs, "[ERROR] "+model.market.feedback) {
 		t.Fatal("download diagnostics did not reach Output", logs)
 	}
 	forbidden.Store(true)
@@ -357,7 +357,7 @@ func TestMarketplaceRefreshOnlyChecksUpdates(t *testing.T) {
 		t.Fatal("failed update check changed installed status", model.market.details)
 	}
 	logs, _ = model.outputStore().Channel(extensions.MarketplaceOutputChannelName).Snapshot()
-	for _, detail := range [...]string{"[Info] GET ", "HTTP 403", "X-RateLimit-Remaining: 0", "API rate limit exceeded", "[Error] test:"} {
+	for _, detail := range [...]string{"[INFO] GET ", "HTTP 403", "X-RateLimit-Remaining: 0", "API rate limit exceeded", "[ERROR] test:"} {
 		if !strings.Contains(logs, detail) {
 			t.Errorf("missing marketplace Output diagnostic %q in %s", detail, logs)
 		}

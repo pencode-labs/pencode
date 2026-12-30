@@ -12,6 +12,7 @@ import (
 	"github.com/onix-engine/onix"
 	"github.com/onix-engine/onix/module"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	"github.com/onix-engine/onix/resource"
 	"github.com/onix-engine/onix/scene"
 	"github.com/onix-engine/onix/ui"
@@ -40,14 +41,14 @@ func newPencodeTestLauncherWithHistory(b testing.TB, history *RecentProjects) (*
 		source = manager
 		compiled, err = project.ReadCompiledProject(source)
 	} else {
-		compiled, err = project.CompileProject(source, ".")
+		compiled, err = compiler.CompileProject(source, ".")
 	}
 	if err != nil {
 		b.Fatal(err)
 	}
 	session := newPencodeTestSessionWithHistory(b, newPencodeBackend(b), history)
 	registry := module.Registry{}
-	if err := session.Register(&registry); err != nil {
+	if err := session.Register(&registry, source); err != nil {
 		b.Fatal(err)
 	}
 	for _, id := range [...]project.SceneID{"main.json", "workspace.json"} {
@@ -83,10 +84,7 @@ func newPencodeTestLauncherWithHistory(b testing.TB, history *RecentProjects) (*
 	if err := app.InstallSystems[onix.UIHTML](); err != nil {
 		b.Fatal(err)
 	}
-	if err := app.AddSystem(onix.StagePreUpdate, session.ProjectTabDragSystem()); err != nil {
-		b.Fatal(err)
-	}
-	if err := app.AddSystems(onix.StagePostUpdate, session.ScrollSystem(), session.LayoutSystem()); err != nil {
+	if err := session.InstallFrameSystems(app); err != nil {
 		b.Fatal(err)
 	}
 	if _, err := app.LoadModules[module.FullContent](compiled, registry, module.Options{Source: source}); err != nil {
@@ -238,9 +236,19 @@ func TestPencodeOpenFileIdleAndScroll(t *testing.T) {
 	editor := &model.editor
 	textarea := model.fontResources.Mut[ui.Textarea](editor.control)
 	textarea.ScrollY = 120
+	// Wake with no elapsed time. The gutter must follow the scroll even
+	// when this frame does not run a fixed update.
+	app.SetTargetTPS(1)
+	clock, _ := app.World.GetResource[*scene.Time]()
+	fixed, _ := app.World.GetResource[*scene.FixedTime]()
+	tick := fixed.Frame
+	clock.Set(0, clock.Elapsed, clock.Frame)
 	app.RequestRender()
 	if !step() {
 		t.Fatal("scroll did not wake the app")
+	}
+	if fixed.Frame != tick {
+		t.Fatal("expected a scroll frame between fixed updates")
 	}
 	text, _ := model.fontResources.Get[scene.Text2D](editor.text)
 	transform, _ := model.fontResources.Get[scene.UITransform](editor.text)

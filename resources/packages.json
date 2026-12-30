@@ -1,6 +1,7 @@
 {
   "keep": [
-    "resources/workbench/assets/icons/**"
+    "resources/workbench/assets/icons/**",
+    "resources/workbench/assets/marketplace/*.svg"
   ],
   "packages": []
 }

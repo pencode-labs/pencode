@@ -1,9 +1,14 @@
 package protocol
 
-import "path"
+import (
+	"bytes"
+	"path"
+)
 
 // MaxExtensionTransactions bounds simultaneous staged installs and enables per connection.
 const MaxExtensionTransactions = 2
+
+const MaxExtensionIconBytes = 64 << 10
 
 // ExtensionManifest is installed on the server at resources/extension.json.
 type ExtensionManifest struct {
@@ -12,6 +17,7 @@ type ExtensionManifest struct {
 	Version     string   `json:"version,omitempty"`
 	Publisher   string   `json:"publisher,omitempty"`
 	Description string   `json:"description,omitempty"`
+	Icon        string   `json:"icon,omitempty"`
 	Entry       string   `json:"entry"`
 	Args        []string `json:"args,omitempty"`
 	Disabled    bool     `json:"disabled,omitempty"`
@@ -19,6 +25,7 @@ type ExtensionManifest struct {
 
 type ExtensionInfo struct {
 	Path, Problem string
+	IconSVG       []byte
 	ExtensionManifest
 }
 
@@ -45,6 +52,8 @@ func EncodeExtension(e *Encoder, i ExtensionInfo) {
 	e.String(i.Version)
 	e.String(i.Publisher)
 	e.String(i.Description)
+	e.String(i.Icon)
+	e.Bytes(i.IconSVG)
 	e.String(i.Entry)
 	e.U32(uint32(len(i.Args)))
 	for _, a := range i.Args {
@@ -61,8 +70,14 @@ func EncodeExtension(e *Encoder, i ExtensionInfo) {
 
 func DecodeExtension(d *Decoder) ExtensionInfo {
 	i := ExtensionInfo{ExtensionManifest: ExtensionManifest{
-		ID: d.String(), Name: d.String(), Version: d.String(), Publisher: d.String(), Description: d.String(), Entry: d.String(),
+		ID: d.String(), Name: d.String(), Version: d.String(), Publisher: d.String(), Description: d.String(), Icon: d.String(),
 	}}
+	icon := d.Bytes()
+	if len(icon) > MaxExtensionIconBytes {
+		d.Err = ErrProtocol
+		return i
+	}
+	i.IconSVG, i.Entry = bytes.Clone(icon), d.String()
 	n := d.U32()
 	if n > 4096 {
 		d.Err = ErrProtocol

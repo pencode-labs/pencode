@@ -78,6 +78,13 @@ func release(output, version string) error {
 	if err := stageDistribution(stage, artifact, project, version); err != nil {
 		return err
 	}
+	resources := filepath.Join(stage, "Pencode", "resources")
+	if platform == editor.BuildPlatformMacOS {
+		resources = filepath.Join(stage, "Pencode", "Pencode.app", "Contents", "Resources")
+	}
+	if err := verifyPackagedIcons(project, resources); err != nil {
+		return err
+	}
 	if err := buildUpdateHelper(filepath.Join(stage, "Pencode"), project); err != nil {
 		return err
 	}

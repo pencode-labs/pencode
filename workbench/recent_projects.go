@@ -2,11 +2,16 @@ package workbench
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
+	"strings"
 
 	"github.com/onix-engine/onix/html/markup"
+	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/module"
+	"github.com/onix-engine/onix/ui"
 	htmlui "github.com/onix-engine/onix/ui/html"
 	"github.com/pencode-labs/pencode/connection"
 	"github.com/pencode-labs/pencode/internal/localstate"
@@ -16,10 +21,10 @@ import (
 const pencodeRecentProjectLimit = 10
 
 type pencodeRecentProject struct {
-	Path                          string `json:"path"`
-	Name                          string `json:"name"`
-	key, description, removeLabel string
-	Profile                       connection.Profile `json:"profile"`
+	Path                                string `json:"path"`
+	Name                                string `json:"name"`
+	key, description, displayPath, host string
+	Profile                             connection.Profile `json:"profile"`
 }
 
 func (p pencodeRecentProject) same(other pencodeRecentProject) bool {
@@ -40,11 +45,15 @@ func (p *pencodeRecentProject) prepare() {
 	if p.Name == "" {
 		p.Name = filepath.Base(p.Path)
 	}
-	p.key, p.description = p.Profile.Namespace()+p.Path, p.Path
+	p.key, p.description, p.displayPath, p.host = p.Profile.Namespace()+p.Path, p.Path, p.Path, ""
 	if p.Profile.Remote() {
-		p.description = p.Profile.Label() + " · " + p.Path
+		p.host = p.Profile.Label()
+		p.description = p.host + " · " + p.Path
+	} else if home, err := os.UserHomeDir(); err == nil && home != "" {
+		if rest, ok := strings.CutPrefix(p.Path, home); ok && (rest == "" || os.IsPathSeparator(rest[0])) {
+			p.displayPath = "~" + rest
+		}
 	}
-	p.removeLabel = "从最近打开中移除 " + p.Name
 }
 
 // RecentProjects is shared by the window sessions on the application's UI thread.
@@ -114,6 +123,9 @@ func (h *RecentProjects) commit() error {
 			continue
 		}
 		m := active.model
+		if active.screen == pencodeLauncher {
+			m.recentFilter.index, m.recentFilter.count = 0, 0
+		}
 		menu := &m.projectMenu
 		if menu.open && menu.recentStyle != "" {
 			// Indices refer to the old list. Return focus to the submenu trigger.
@@ -154,25 +166,37 @@ func (m *workspaceModel) rememberRecentProject(workspace protocol.Workspace) {
 	}
 	entry.prepare()
 	if err := m.session.recentProjects.remember(entry); err != nil {
-		m.logOutput("pencode", m.tr("保存最近打开的项目失败：")+err.Error())
+		m.logOutput("pencode", "[ERROR] "+m.tr("保存最近打开的项目失败：")+err.Error())
 	}
 }
 
+var recentProjectRefs = func() (refs [pencodeRecentProjectLimit]struct{ open, remove string }) {
+	for i := range refs {
+		refs[i].open = "recent-open:" + strconv.Itoa(i)
+		refs[i].remove = "recent-remove:" + strconv.Itoa(i)
+	}
+	return refs
+}()
+
 type pencodeRecentProjectProps struct {
-	Model *workspaceModel
-	Theme *pencodeTheme
-	Entry pencodeRecentProject
+	Model       *workspaceModel
+	Theme       *pencodeTheme
+	RemoveTitle string
+	Entry       pencodeRecentProject
+	Index       int
+	Active      bool
 }
 
 func newRecentProjectDefinition(content *module.Content) (*htmlui.Definition[pencodeRecentProjectProps, struct{}], error) {
 	template, err := htmlui.BuildTemplate(func(b *markup.Builder) {
-		b.Open("div", "class", "pencode-recent-row", "role", "listitem")
+		b.Open("div", "data-ref", "row", "class", "pencode-recent-row", "role", "listitem")
 		b.Open("button", "data-ref", "open", "class", "pencode-recent-open", "type", "button")
 		b.Element("img", "data-ref", "icon", "src", "icons/folder-opened.svg", "alt", "")
 		b.Open("span", "class", "pencode-recent-copy")
 		b.Element("span", "data-ref", "name", "class", "pencode-recent-name")
 		b.Element("span", "data-ref", "path", "class", "pencode-recent-path")
 		b.End()
+		b.Element("span", "data-ref", "host", "class", "pencode-recent-host")
 		b.End()
 		b.Open("button", "data-ref", "remove", "class", "pencode-icon-button", "type", "button", "title", "从最近打开中移除")
 		b.Element("img", "data-ref", "remove-icon", "class", "pencode-close-icon", "src", "icons/close.svg", "alt", "")
@@ -187,11 +211,22 @@ func newRecentProjectDefinition(content *module.Content) (*htmlui.Definition[pen
 		module.ContentBehavior[pencodeRecentProjectProps, struct{}]{
 			Render: func(c module.ContentRenderContext[pencodeRecentProjectProps, struct{}], view *htmlui.View) {
 				m, entry := c.Props.Model, c.Props.Entry
+				refs := recentProjectRefs[c.Props.Index]
+				view.Attr("open", "id", refs.open)
+				view.Attr("remove", "id", refs.remove)
+				if c.Props.Active {
+					view.Attr("row", "class", "pencode-recent-row active")
+				} else {
+					view.Attr("row", "class", "pencode-recent-row")
+				}
 				view.Text("name", entry.Name)
-				view.Text("path", entry.description)
+				view.Text("path", entry.displayPath)
+				view.Text("host", entry.host)
+				setPanelVisible(view, "host", entry.host != "")
 				view.Attr("open", "title", entry.description)
-				view.Attr("remove", "aria-label", entry.removeLabel)
-				view.Attr("remove", "title", m.tr("从最近打开中移除"))
+				view.Attr("remove", "aria-label", c.Props.RemoveTitle)
+				view.Attr("remove", "aria-description", entry.Name)
+				view.Attr("remove", "title", c.Props.RemoveTitle)
 				view.Attr("icon", "src", m.themedIcon(entry.icon(), "icon.foreground"))
 				view.Attr("remove-icon", "src", m.themedIcon("icons/close.svg", "icon.foreground"))
 				view.Event("open", htmlui.EventClick)
@@ -204,7 +239,7 @@ func newRecentProjectDefinition(content *module.Content) (*htmlui.Definition[pen
 					m.openRecentProject(entry)
 				case "remove":
 					if err := m.session.recentProjects.remove(entry); err != nil {
-						m.status = "保存最近打开的项目失败：" + err.Error()
+						m.status = m.tr("保存最近打开的项目失败：") + err.Error()
 					} else {
 						m.status = ""
 					}
@@ -214,17 +249,113 @@ func newRecentProjectDefinition(content *module.Content) (*htmlui.Definition[pen
 		})
 }
 
-func (m *workspaceModel) renderRecentProjects(view *htmlui.View, definition *htmlui.Definition[pencodeRecentProjectProps, struct{}]) {
-	if m.session == nil || m.session.recentProjects == nil || m.session.recentProjects.count == 0 {
-		view.RemoveAttr("recent-projects-empty", "hidden")
-		return
+type recentProjectFilter struct {
+	query               string
+	index, count        int // Position and length in the filtered list.
+	current             int // Corresponding position in the shared history.
+	open, focus, reveal bool
+}
+
+func (m *workspaceModel) renderLauncher(view *htmlui.View, definition *htmlui.Definition[pencodeRecentProjectProps, struct{}]) {
+	for _, ref := range [...]string{"open-project", "launcher-connect", "launcher-window", "launcher-extensions", "launcher-settings", "recent-search", "recent-cancel"} {
+		view.Event(ref, htmlui.EventClick)
 	}
-	view.Attr("recent-projects-empty", "hidden", "")
-	h := m.session.recentProjects
-	for _, entry := range h.entries[:h.count] {
-		view.AppendComponentChild("recent-projects", componentKey(entry.key), definition,
-			pencodeRecentProjectProps{Model: m, Theme: m.workbenchTheme, Entry: entry}, struct{}{})
+	setPanelVisible(view, "launcher-connect", m.session.connection != nil)
+	setPanelVisible(view, "launcher-window", m.session.openWindow != nil)
+	for _, hint := range [...]struct {
+		ref    string
+		action pencodeShortcutAction
+	}{
+		{"launcher-folder-key", pencodeShortcutOpenFolder},
+		{"launcher-window-key", pencodeShortcutNewWindow},
+		{"launcher-settings-key", pencodeShortcutSettings},
+	} {
+		view.Text(hint.ref, m.shortcutLabels[hint.action])
+		setPanelVisible(view, hint.ref, m.settings.Bindings[pencodeShortcutDefinitions[hint.action].id].Key != 0)
 	}
+	f := &m.recentFilter
+	entries := m.projectMenuRecentEntries()
+	setPanelVisible(view, "recent-heading", !f.open)
+	setPanelVisible(view, "recent-search", len(entries) != 0)
+	setPanelVisible(view, "recent-filter", f.open)
+	view.Event("recent-query", htmlui.EventInput)
+	view.Attr("recent-query", "value", f.query)
+	query := strings.TrimSpace(f.query)
+	removeTitle := m.tr("从最近打开中移除")
+	f.count = 0
+	for i := range entries {
+		entry := &entries[i]
+		if query != "" && !pencodeContainsFold(entry.Name, query) && !pencodeContainsFold(entry.description, query) &&
+			(entry.displayPath == entry.Path || !pencodeContainsFold(entry.displayPath, query)) {
+			continue
+		}
+		active := f.open && f.count == f.index
+		if active {
+			f.current = i
+		}
+		view.AppendComponentChild("recent-projects", componentKey(entry.key), definition, pencodeRecentProjectProps{
+			Model: m, Theme: m.workbenchTheme, RemoveTitle: removeTitle, Entry: *entry, Index: i, Active: active,
+		}, struct{}{})
+		f.count++
+	}
+	setPanelVisible(view, "recent-projects-empty", f.count == 0)
+	if f.count == 0 {
+		message := "暂无最近打开的项目"
+		if len(entries) != 0 {
+			message = "没有匹配的项目"
+		}
+		view.Text("recent-projects-empty", m.tr(message))
+	}
+	if f.open && f.count > 0 {
+		view.Attr("recent-query", "aria-activedescendant", recentProjectRefs[f.current].open)
+	} else {
+		view.RemoveAttr("recent-query", "aria-activedescendant")
+	}
+}
+
+func (m *workspaceModel) focusRecentFilter(world *module.Content) {
+	f := &m.recentFilter
+	if f.focus {
+		ref := "recent-search"
+		if f.open {
+			ref = "recent-query"
+		} else if f.count == 0 {
+			ref = "open-project"
+		}
+		if control, ok := world.HTMLControl(m.surface, ref); ok && (!f.open || world.Has[ui.TextField](control)) && world.Focus(control) {
+			if f.open {
+				// A hidden native input retains the text from its previous session.
+				world.SetControlValue(control, f.query)
+			}
+			f.focus = false
+		}
+	}
+	if f.reveal {
+		m.revealMenuItem(world, "launcher", recentProjectRefs[f.current].open)
+		f.reveal = false
+	}
+}
+
+func (m *workspaceModel) recentFilterKeys(world *module.Content, state *input.State) bool {
+	if !pencodeControlFocused(world, m.surface, "recent-query") {
+		return false
+	}
+	f := &m.recentFilter
+	switch {
+	case m.uiKey(state, input.KeyEscape):
+		*f = recentProjectFilter{focus: true}
+	case f.count == 0:
+		return false
+	case m.uiKey(state, input.KeyEnter):
+		m.openRecentProject(m.session.recentProjects.entries[f.current])
+	case m.uiKey(state, input.KeyUp):
+		f.index, f.reveal = (f.index+f.count-1)%f.count, true
+	case m.uiKey(state, input.KeyDown):
+		f.index, f.reveal = (f.index+1)%f.count, true
+	default:
+		return false
+	}
+	return true
 }
 
 func (m *workspaceModel) openRecentProject(entry pencodeRecentProject) {

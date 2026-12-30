@@ -73,7 +73,7 @@ func TestSourceControlProjectActivationRefreshesHistory(t *testing.T) {
 			found := false
 			for _, group := range s.panelView.groups[:s.panelView.used] {
 				found = found || group.node.Text == "project history"
-				if strings.HasPrefix(group.node.Text, "No commits yet") {
+				if group.node.Text == "暂无 Git 提交" {
 					t.Fatal("activated project rendered an empty history")
 				}
 			}
@@ -272,7 +272,7 @@ func TestSourceControlBackgroundStatusOutsideRepository(t *testing.T) {
 		found := false
 		for _, group := range s.panelView.groups[:s.panelView.used] {
 			found = found || group.node.Text == "当前文件夹未检测到 Git 仓库。"
-			if group.node.Text == "No changes" || strings.HasPrefix(group.node.Text, "No commits yet") {
+			if group.node.Text == "工作区干净" || group.node.Text == "暂无 Git 提交" {
 				t.Fatal("non-repository displayed repository empty states")
 			}
 		}
@@ -342,7 +342,7 @@ func TestSourceControlBackgroundStatusOutsideRepository(t *testing.T) {
 	checkRefreshButtons("sc-repositories-refresh")
 	wait()
 	checkRefreshButtons("")
-	if s.RepositoryError != "" || s.modal() || s.Snapshot.Repository.Root == "" || !slices.Contains(s.panelView.clicks, "sc-create-commit") {
+	if s.RepositoryError != "" || s.modal() || s.Snapshot.Repository.Root == "" || !slices.Contains(s.panelView.clicks, "sc-view-changes") {
 		t.Fatal("initializing a repository did not restore the source control panel")
 	}
 	sourceTestWrite(t, r, "file.txt", "content")

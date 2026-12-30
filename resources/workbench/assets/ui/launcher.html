@@ -86,48 +86,70 @@
 
   <section id="marketplace-panel" data-ref="marketplace-panel" class="pencode-marketplace" role="dialog" aria-labelledby="marketplace-title" hidden>
     <header class="pencode-market-header">
+      <img data-ref="market-title-icon" src="icons/extensions.svg" alt="">
       <h2 id="marketplace-title">扩展市场</h2>
       <button data-ref="close-marketplace" class="pencode-icon-button" type="button" title="关闭扩展市场" aria-label="关闭扩展市场"><img data-ref="close-marketplace-icon" class="pencode-close-icon" src="icons/close.svg" alt=""></button>
     </header>
     <div class="pencode-market-toolbar">
-      <input id="market-search" data-ref="market-search" type="search" placeholder="搜索扩展" aria-label="搜索扩展">
-      <button data-ref="market-refresh" type="button">刷新</button>
-      <button data-ref="market-install" class="pencode-market-install" type="button">从本地目录安装</button>
+      <div class="pencode-market-search">
+        <img data-ref="market-search-icon" src="icons/search.svg" alt="">
+        <input id="market-search" data-ref="market-search" type="search" placeholder="搜索扩展名称、ID 或发布者" aria-label="搜索扩展">
+      </div>
+      <button data-ref="market-refresh" class="pencode-market-refresh" type="button" title="刷新" aria-label="刷新"><img data-ref="market-refresh-icon" src="icons/refresh-cw.svg" alt=""></button>
+      <button data-ref="market-install" class="pencode-market-install" type="button" title="从本地目录安装" aria-label="本地安装"><img data-ref="market-install-icon" src="icons/arrow-up.svg" alt=""><span>本地安装</span></button>
     </div>
-    <div data-ref="market-feedback" class="pencode-market-feedback" role="status" aria-live="polite"></div>
+    <div data-ref="market-feedback" class="pencode-market-feedback" role="status" aria-live="polite" hidden></div>
     <div class="pencode-market-filters">
       <div class="pencode-market-tabs" role="tablist" aria-label="扩展列表">
-        <button data-ref="market-all" role="tab" type="button" aria-controls="market-body" aria-selected="true">全部</button>
-        <button data-ref="market-installed" role="tab" type="button" aria-controls="market-body" aria-selected="false">已安装</button>
-        <button data-ref="market-uninstalled" role="tab" type="button" aria-controls="market-body" aria-selected="false">未安装</button>
-        <button data-ref="market-updates" role="tab" type="button" aria-controls="market-body" aria-selected="false"><span>可更新</span><span id="market-update-count" data-ref="market-update-count" class="pencode-market-count" hidden></span></button>
+        <button data-ref="market-all" role="tab" type="button" aria-controls="market-body" aria-selected="true"><span>全部</span><span data-ref="market-all-count" class="pencode-market-count"></span><span class="pencode-market-underline" aria-hidden="true"></span></button>
+        <button data-ref="market-installed" role="tab" type="button" aria-controls="market-body" aria-selected="false"><span>已安装</span><span data-ref="market-installed-count" class="pencode-market-count"></span><span class="pencode-market-underline" aria-hidden="true"></span></button>
+        <button data-ref="market-uninstalled" role="tab" type="button" aria-controls="market-body" aria-selected="false"><span>未安装</span><span data-ref="market-uninstalled-count" class="pencode-market-count"></span><span class="pencode-market-underline" aria-hidden="true"></span></button>
+        <button data-ref="market-updates" role="tab" type="button" aria-controls="market-body" aria-selected="false"><span>可更新</span><span id="market-update-count" data-ref="market-update-count" class="pencode-market-count" hidden></span><span class="pencode-market-underline" aria-hidden="true"></span></button>
       </div>
       <button data-ref="market-update-all" class="pencode-market-update-all" type="button" hidden disabled>全部更新</button>
     </div>
     <div id="market-body" data-ref="market-body" class="pencode-market-body" role="tabpanel" aria-labelledby="market-all">
       <div class="pencode-market-sidebar">
-        <nav data-ref="market-list" class="pencode-market-list" aria-label="扩展列表"></nav>
+        <nav id="market-list" data-ref="market-list" class="pencode-market-list" aria-label="扩展列表"></nav>
         <p data-ref="market-empty" class="pencode-market-empty">没有找到扩展</p>
       </div>
       <section class="pencode-market-detail" aria-labelledby="market-extension-name">
-        <h3 id="market-extension-name" data-ref="market-name">暂无扩展</h3>
         <div class="pencode-market-summary">
-          <p data-ref="market-meta" class="pencode-market-meta"></p>
-          <div id="market-actions" data-ref="market-actions" class="pencode-market-actions">
-            <button data-ref="market-download" class="pencode-market-download" type="button" hidden disabled>安装扩展</button>
-            <button data-ref="market-toggle" type="button" disabled>禁用扩展</button>
-            <button data-ref="market-uninstall" class="pencode-market-uninstall" type="button" disabled>卸载扩展</button>
+          <img id="market-logo" data-ref="market-logo" class="pencode-market-logo" alt="">
+          <div class="pencode-market-identity">
+            <h3 id="market-extension-name" data-ref="market-name">暂无扩展</h3>
+            <p data-ref="market-meta" class="pencode-market-meta"></p>
           </div>
+          <div data-ref="market-badge" class="pencode-market-status"><span class="pencode-market-dot" aria-hidden="true"></span><span data-ref="market-status"></span></div>
+        </div>
+        <div id="market-actions" data-ref="market-actions" class="pencode-market-actions">
+          <button data-ref="market-download" class="pencode-market-download" type="button" hidden disabled>安装扩展</button>
+          <button data-ref="market-toggle" type="button" disabled>禁用</button>
+          <button id="market-more" data-ref="market-more" aria-haspopup="menu" class="pencode-market-more" type="button" aria-label="更多操作" title="更多操作" aria-expanded="false" aria-controls="market-menu"><img data-ref="market-more-icon" src="icons/ellipsis.svg" alt=""></button>
+        </div>
+        <div id="market-confirmation" data-ref="market-confirmation" class="pencode-market-options" hidden>
+          <span data-ref="market-prompt"></span>
+          <button data-ref="market-cancel" type="button">取消</button>
+          <button data-ref="market-confirm" class="pencode-market-uninstall" type="button">确认卸载</button>
         </div>
         <p data-ref="market-description" class="pencode-market-description"></p>
-        <p data-ref="market-status" class="pencode-market-status"></p>
-        <p data-ref="market-path" class="pencode-market-path"></p>
+        <div id="market-info" data-ref="market-info" class="pencode-market-info">
+          <div><span>扩展 ID</span><span data-ref="market-id"></span></div>
+          <div data-ref="market-version-row"><span>最新版本</span><span data-ref="market-latest"></span></div>
+          <div data-ref="market-path-row"><span>安装位置</span><span data-ref="market-path"></span></div>
+        </div>
       </section>
     </div>
     <footer class="pencode-market-footer">
-      <div class="pencode-market-directory"><span>扩展安装目录</span><span data-ref="market-directory"></span></div>
-      <button id="market-open-directory" data-ref="market-open-directory" type="button" hidden disabled>打开扩展目录</button>
+      <img data-ref="market-folder-icon" src="icons/folder.svg" alt="">
+      <span class="pencode-market-directory-label">扩展目录</span>
+      <span data-ref="market-directory" class="pencode-market-directory"></span>
+      <button id="market-open-directory" data-ref="market-open-directory" type="button" title="打开扩展目录" hidden disabled><span>打开目录</span><img data-ref="market-open-icon" src="icons/arrow-right.svg" alt=""></button>
     </footer>
+    <div id="market-menu" data-ref="market-menu" class="pencode-editor-context pencode-market-menu" role="menu" aria-labelledby="market-more" hidden>
+      <button id="market-menu-directory" data-ref="market-menu-directory" type="button" role="menuitem"><img data-ref="market-menu-folder-icon" src="icons/folder.svg" alt=""><span>打开扩展目录</span></button>
+      <button id="market-uninstall" data-ref="market-uninstall" class="danger" type="button" role="menuitem" disabled><img data-ref="market-trash-icon" src="icons/trash.svg" alt=""><span>卸载扩展</span></button>
+    </div>
   </section>
 
   <section id="settings-panel" data-ref="settings-panel" class="pencode-settings" role="dialog" aria-label="编辑器设置" hidden>
@@ -304,21 +326,43 @@
     </section>
   </div>
 
-  <section data-ref="launcher" class="pencode-launcher" aria-labelledby="launcher-title">
+  <section id="launcher" data-ref="launcher" class="pencode-launcher" aria-labelledby="launcher-title">
     <div class="pencode-launcher-panel">
-      <div class="pencode-launcher-kicker">PROJECT WORKSPACE</div>
-      <h1 id="launcher-title">打开项目</h1>
-      <p class="pencode-launcher-copy">选择一个项目目录，开始浏览和编辑源文件。</p>
-      <button data-ref="open-project" class="pencode-primary-action" type="button">
-        <img data-ref="open-project-icon" src="icons/folder-opened.svg" alt="">
-        <span>打开项目目录</span>
-      </button>
-      <div data-ref="launcher-status" class="pencode-launcher-status" role="status" aria-live="polite"></div>
-      <section class="pencode-recent" aria-labelledby="recent-projects-title">
-        <h2 id="recent-projects-title">最近打开</h2>
-        <p data-ref="recent-projects-empty" class="pencode-recent-empty">暂无最近打开的项目</p>
-        <div data-ref="recent-projects" class="pencode-recent-list" role="list"></div>
-      </section>
+      <div class="pencode-launcher-brand"><img src="resources/icons/pencode.svg" alt=""><h1 id="launcher-title">Pencode</h1></div>
+      <div class="pencode-launcher-columns">
+        <section class="pencode-launcher-actions" aria-labelledby="launcher-start">
+          <h2 id="launcher-start">开始</h2>
+          <button id="open-project" data-ref="open-project" type="button">
+            <img data-ref="open-project-icon" src="icons/folder-opened.svg" alt=""><span>打开文件夹</span><kbd data-ref="launcher-folder-key"></kbd>
+          </button>
+          <button id="launcher-connect" data-ref="launcher-connect" type="button" aria-controls="connection-panel">
+            <img data-ref="launcher-connect-icon" src="icons/remote.svg" alt=""><span>连接到主机</span>
+          </button>
+          <button id="launcher-window" data-ref="launcher-window" type="button">
+            <img data-ref="launcher-window-icon" src="icons/add.svg" alt=""><span>新建窗口</span><kbd data-ref="launcher-window-key"></kbd>
+          </button>
+          <div class="pencode-launcher-divider"></div>
+          <button id="launcher-extensions" data-ref="launcher-extensions" type="button" aria-controls="marketplace-panel">
+            <img data-ref="launcher-extensions-icon" src="icons/extensions.svg" alt=""><span>扩展</span>
+          </button>
+          <button id="launcher-settings" data-ref="launcher-settings" type="button" aria-controls="settings-panel">
+            <img data-ref="launcher-settings-icon" src="icons/settings.svg" alt=""><span>设置</span><kbd data-ref="launcher-settings-key"></kbd>
+          </button>
+          <div data-ref="launcher-status" class="pencode-launcher-status" role="status" aria-live="polite"></div>
+        </section>
+        <section class="pencode-recent" aria-label="最近打开">
+          <div class="pencode-recent-heading" data-ref="recent-heading">
+            <h2 id="recent-projects-title">最近打开</h2>
+            <button id="recent-search" data-ref="recent-search" class="pencode-icon-button" type="button" title="筛选最近项目" aria-label="筛选最近项目" aria-controls="recent-query"><img data-ref="recent-search-icon" src="icons/search.svg" alt=""></button>
+          </div>
+          <div class="pencode-recent-heading" data-ref="recent-filter" hidden>
+            <input id="recent-query" data-ref="recent-query" type="text" placeholder="筛选最近项目" aria-label="筛选最近项目" autocomplete="off" spellcheck="false">
+            <button id="recent-cancel" data-ref="recent-cancel" class="pencode-icon-button" type="button" title="关闭搜索" aria-label="关闭搜索"><img data-ref="recent-cancel-icon" class="pencode-close-icon" src="icons/close.svg" alt=""></button>
+          </div>
+          <p data-ref="recent-projects-empty" class="pencode-recent-empty" role="status"></p>
+          <div id="recent-projects" data-ref="recent-projects" class="pencode-recent-list" role="list"></div>
+        </section>
+      </div>
     </div>
   </section>
 

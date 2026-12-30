@@ -92,6 +92,19 @@ func TestSourceGraphScrollFrame(t *testing.T) {
 	bounds, _ = graph.Bounds()
 	m.sourceChanged()
 	wheel(-32)
+	position := s.GraphScrollY
+	editorContextClick(t, app, m, state, "sc-view-changes")
+	if _, ok := m.fontResources.HTMLNode(m.surface, "sc-graph"); ok {
+		t.Fatal("changes view still mounts the commit graph")
+	}
+	editorContextClick(t, app, m, state, "sc-view-overview")
+	graph, _ = m.fontResources.HTMLNode(m.surface, "sc-graph")
+	area, _ = graph.ScrollContainer()
+	bounds, _ = graph.Bounds()
+	if s.GraphScrollY != position {
+		t.Fatalf("switching views moved the graph from %g to %g", position, s.GraphScrollY)
+	}
+	check()
 	// A changed history resets the viewport before the first new row paints.
 	next := s.Snapshot
 	next.HistoryRefs = "new tip"

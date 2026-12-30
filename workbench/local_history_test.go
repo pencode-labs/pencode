@@ -33,7 +33,8 @@ func TestLocalHistoryTreeMenuRestore(t *testing.T) {
 	h := &s.history
 	editorContextClick(t, app, m, state, "status-source-control")
 	sourceWait(t, app, m)
-	if h.expanded || editorContextBounds(t, m, "sc-local-history").Width != 36 {
+	history, _ := m.fontResources.HTMLNode(m.surface, "sc-local-history")
+	if _, visible := history.Bounds(); h.expanded || visible {
 		t.Fatal("local history did not start collapsed")
 	}
 	// Give the restore target its own save interval.
@@ -101,9 +102,58 @@ func TestLocalHistoryTreeMenuRestore(t *testing.T) {
 	if _, err := os.Stat(filename); !os.IsNotExist(err) {
 		t.Fatalf("viewing history recreated the deleted file: %v", err)
 	}
-	editorContextClick(t, app, m, state, "sc-local-toggle")
+	editorContextClick(t, app, m, state, "sc-view-overview")
 	if h.expanded || h.menu {
 		t.Fatal("history did not collapse")
+	}
+}
+
+func TestLocalHistoryEmptyViewSwitch(t *testing.T) {
+	app, m, state := sourceGraphApp(t)
+	m.changeLanguage("en")
+	// Leave the graph narrow enough to hide commit metadata on its second layout.
+	m.sourceChangesWidthStyle = "width:640px"
+	s := m.sourceState()
+	s.Snapshot.Files = []sourceFile{{Path: "README.md", Work: 'M'}}
+	s.Snapshot.Groups[2] = s.Snapshot.Files
+	m.sourceChanged()
+	languageInteractionStep(t, app)
+
+	for _, target := range []string{"sc-view-overview", "sc-view-changes"} {
+		editorContextClick(t, app, m, state, "sc-view-local")
+		languageInteractionStep(t, app)
+		if err := awaitFileIO(t, m); err != nil {
+			t.Fatal(err)
+		}
+		m.sourceChanged()
+		languageInteractionStep(t, app)
+		body := editorContextBounds(t, m, "sc-local-history")
+		check := func(open bool) {
+			t.Helper()
+			var title, empty bool
+			for entity, access := range app.World.Query2[scene.Text2D, scene.UIGlobalTransform]().All {
+				pos := access.B.Ref().Matrix
+				if pos[12] < body.X || pos[13] < body.Y || pos[13] >= body.Y+body.Height {
+					continue
+				}
+				if visible := app.World.GetRef[scene.Visibility](entity); visible != nil && !visible.Visible {
+					continue
+				}
+				switch access.A.Ref().Value.String() {
+				case "Local":
+					title = true
+				case "yet":
+					empty = true
+				}
+			}
+			if title != open || empty != open {
+				t.Fatalf("%s: local history open=%v, painted title=%v empty message=%v", target, open, title, empty)
+			}
+		}
+		check(true)
+		editorContextClick(t, app, m, state, target)
+		editorContextBounds(t, m, "sc-message")
+		check(false)
 	}
 }
 
@@ -129,12 +179,10 @@ func TestLocalHistoryExpandedLayout(t *testing.T) {
 		}
 		panel := editorContextBounds(t, m, "sc-panel")
 		history := editorContextBounds(t, m, "sc-local-history")
-		toggle := editorContextBounds(t, m, "sc-local-toggle")
-		title := editorContextBounds(t, m, "sc-local-title")
 		row := editorContextBounds(t, m, h.rows[0].id)
-		gap := history.X + history.Width - (toggle.X + toggle.Width)
-		if history.Width < 100 || history.Width > 261 || history.X != panel.X || row.Width > history.Width || title.X+title.Width > toggle.X+1 || toggle.Width != 24 || gap < 0 || gap > 7 || row.Height < 34 {
-			t.Fatalf("history layout at %d%%: panel=%+v history=%+v toggle=%+v row=%+v", zoom, panel, history, toggle, row)
+		repos := editorContextBounds(t, m, "sc-repositories")
+		if history.X < repos.X+repos.Width || history.X+history.Width > panel.X+panel.Width+1 || row.Width > history.Width || row.Height < 34 {
+			t.Fatalf("history layout at %d%%: panel=%+v history=%+v row=%+v", zoom, panel, history, row)
 		}
 		// Inspect the rendered labels as well as their enclosing button.
 		var nameY, pathY, clockY float32
@@ -155,13 +203,10 @@ func TestLocalHistoryExpandedLayout(t *testing.T) {
 		if nameY == 0 || clockY < nameY-3 || clockY > nameY+3 || pathY-nameY < 13 || pathY+12 > row.Y+row.Height+1 {
 			t.Fatalf("overlapping or clipped labels at %d%%: name y=%g, time y=%g, path y=%g, row=%+v", zoom, nameY, clockY, pathY, row)
 		}
-		edge := history.X + history.Width
-		for _, id := range []string{"sc-repositories", "sc-changes", "sc-history"} {
-			column := editorContextBounds(t, m, id)
-			if column.X < edge-1 || column.X+column.Width > panel.X+panel.Width+1 {
-				t.Fatalf("column %s at %d%%: %+v, previous edge %g, panel %+v", id, zoom, column, edge, panel)
+		for _, id := range []string{"sc-changes", "sc-history", "sc-changes-resize"} {
+			if _, mounted := m.fontResources.HTMLNode(m.surface, id); mounted {
+				t.Fatalf("history view retained %s", id)
 			}
-			edge = column.X + column.Width
 		}
 	}
 	editorContextClick(t, app, m, state, "sc-local-title")
@@ -196,23 +241,20 @@ func TestLocalHistoryExpandedLayout(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	job := &fileIOJob{kind: fileHistoryList, project: m.activeProjectState(), cancel: cancel}
 	h.loading = job
-	editorContextClick(t, app, m, state, "sc-local-toggle")
+	editorContextClick(t, app, m, state, "sc-view-overview")
 	if h.expanded || h.loading != nil || ctx.Err() == nil {
 		t.Fatal("collapsing did not cancel the pending list request")
 	}
-	m.resize.history.slideStart = time.Now().Add(-sidebarSlideDuration)
-	languageInteractionStep(t, app)
-	if editorContextBounds(t, m, "sc-local-history").Width != 36 {
-		t.Fatal("clicking the arrow did not collapse the populated list")
+	if _, mounted := m.fontResources.HTMLNode(m.surface, "sc-local-list"); mounted {
+		t.Fatal("switching back to the overview kept the history list")
 	}
 	m.acceptLocalHistory(&fileIOResult{job: job})
 	if len(h.rows) != protocol.FileHistoryPageSize {
 		t.Fatal("collapsed history accepted a stale result")
 	}
-	if list, ok := m.fontResources.HTMLNode(m.surface, "sc-local-list"); ok {
-		if bounds, laidOut := list.Bounds(); laidOut {
-			t.Errorf("collapsed history still lays out the list: %+v", bounds)
-		}
+	history, _ := m.fontResources.HTMLNode(m.surface, "sc-local-history")
+	if bounds, visible := history.Bounds(); visible {
+		t.Errorf("collapsed history still occupies space: %+v", bounds)
 	}
 	if _, ok := m.fontResources.HTMLControl(m.surface, h.rows[0].id); ok {
 		t.Error("collapsed history retains an actionable file row")
@@ -225,10 +267,9 @@ func TestLocalHistoryExpandedLayout(t *testing.T) {
 			}
 		}
 	}
-	editorContextClick(t, app, m, state, "sc-local-toggle")
-	m.resize.history.slideStart = time.Now().Add(-sidebarSlideDuration)
+	editorContextClick(t, app, m, state, "sc-view-local")
 	languageInteractionStep(t, app)
 	if !h.expanded || editorContextBounds(t, m, "sc-local-history").Width <= 36 {
-		t.Fatal("clicking the arrow did not reopen the history column")
+		t.Fatal("local history tab did not reopen the list")
 	}
 }

@@ -61,6 +61,21 @@ func TestPencodeWorkbenchThemeColors(t *testing.T) {
 			if strings.Contains(prepared.css, "var(") {
 				t.Fatal("unresolved theme color")
 			}
+			tabs := pencodeComputedTheme(t, prepared, `<div class="pencode-tabs" id="strip">
+				<div class="pencode-tab" id="idle"><button class="pencode-tab-close"><img id="idle-close"></button></div>
+				<div class="pencode-tab active" id="selected"><button class="pencode-tab-close"><img id="selected-close"></button></div>
+			</div>`)
+			selected := tabs["selected"]
+			if selected.BorderRadius.TopLeft.Horizontal != style.LengthPx(6) || selected.BackgroundColor == tabs["strip"].BackgroundColor ||
+				selected.BackgroundColor.Color.A == 0 || tabs["idle"].BackgroundColor.Color.A != 0 {
+				t.Fatal("only the selected tab should have a distinct rounded background")
+			}
+			if tabs["idle-close"].Opacity.Number != 0 || tabs["selected-close"].Opacity.Number == 0 {
+				t.Fatal("only the selected tab should show a close icon at rest")
+			}
+			if strings.Contains(prepared.resolveCSS("var(--vscode-tab-border) var(--vscode-tab-activeBorder) var(--vscode-tab-inactiveBackground)"), "var(") {
+				t.Fatal("extension tab colors were left unresolved")
+			}
 			completionColors := make(map[string]int)
 			for _, kind := range []int{3, 7, 8, 14, 21} {
 				icon := languageCompletionIcon(kind)
@@ -152,12 +167,22 @@ func TestPencodeWorkbenchThemeColors(t *testing.T) {
 				}
 				computed := pencodeComputedTheme(t, prepared, string(page))
 				pairs := []struct{ ref, key string }{
-					{"root", "editor.background"},
 					{"settings-panel", "editorWidget.background"}, {"theme-select", "settings.dropdownBackground"},
 					{"storage-large", "settings.dropdownBackground"},
 					{"quick-open", "quickInput.background"},
 				}
 				if pageName == "workspace.html" {
+					frame := computed["root"].BackgroundColor.Color
+					editor := style.Color(theme.EditorBackground())
+					if frame.A == 0 || frame == editor || frame.R > editor.R || frame.G > editor.G || frame.B > editor.B {
+						t.Fatalf("workspace background %v should be darker than editor %v", frame, editor)
+					}
+					for _, ref := range []string{"sidebar", "editor-panel", "bottom-panel"} {
+						panel := computed[ref]
+						if panel.BackgroundColor.Color != editor || panel.BorderWidth.Top != style.LengthPx(0) || panel.BorderWidth.Left != style.LengthPx(0) {
+							t.Fatalf("%s should use the editor background without a frame", ref)
+						}
+					}
 					for _, ref := range []string{"file-context-delete", "file-context-delete-shortcut"} {
 						if computed[ref].Color.Color != style.Color(*theme.Colors.ErrorForeground) {
 							t.Fatalf("%s did not use the theme's error foreground", ref)
@@ -167,10 +192,14 @@ func TestPencodeWorkbenchThemeColors(t *testing.T) {
 					if completion == nil || completion.ScrollbarWidth != style.Keyword("thin") || completion.ScrollbarThumbColor != style.ColorValue(style.Color(*theme.Colors.ScrollbarSliderBackground)) || completion.ScrollbarTrackColor != style.ColorValue(style.Color{}) {
 						t.Fatal("completion scrollbar did not follow the workbench theme")
 					}
-					pairs = append(pairs, struct{ ref, key string }{"tabs", "editorGroupHeader.tabsBackground"}, struct{ ref, key string }{"find-bar", "editorWidget.background"})
-					if projects := computed["project-tree"]; projects == nil || projects.BackgroundColor.Color.A != 0 {
-						t.Fatal("file explorer should have a transparent background")
+					pairs = append(pairs, struct{ ref, key string }{"tabs", "editor.background"}, struct{ ref, key string }{"find-bar", "editorWidget.background"})
+					for _, ref := range []string{"workspace", "project-tree", "activity-bar", "file-tree", "code-graph"} {
+						if node := computed[ref]; node == nil || node.BackgroundColor.Color.A != 0 {
+							t.Fatalf("%s should have a transparent background", ref)
+						}
 					}
+				} else {
+					pairs = append(pairs, struct{ ref, key string }{"root", "editor.background"})
 				}
 				for _, pair := range pairs {
 					value := computed[pair.ref]

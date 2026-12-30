@@ -1,11 +1,13 @@
 package workbench
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
 	"time"
 
+	"github.com/onix-engine/onix"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/module"
@@ -104,9 +106,18 @@ func (s *Session) Close() {
 	}
 }
 
-// ScrollSystem synchronizes virtual views after wheel/drag input and before
+// InstallFrameSystems keeps workbench input and layout in the same stages as
+// the Onix UI, even on frames with zero or multiple fixed updates.
+func (s *Session) InstallFrameSystems(app *onix.App) error {
+	if err := app.AddSystem(onix.StageFrameStart, s.projectTabDragSystem()); err != nil {
+		return err
+	}
+	return app.AddSystems(onix.StageFrameEnd, s.scrollSystem(), s.layoutSystem())
+}
+
+// scrollSystem synchronizes virtual views after wheel/drag input and before
 // HTML culling and native control layout consume their scroll positions.
-func (s *Session) ScrollSystem() ecs.SystemConfig {
+func (s *Session) scrollSystem() ecs.SystemConfig {
 	return ecs.SystemConfig{
 		Name: "sync_pencode_source_scroll", After: []string{"ui_scroll"}, Before: []string{"sync_ui"},
 		System: func(*ecs.SystemContext) error {
@@ -125,6 +136,7 @@ func (s *Session) ScrollSystem() ecs.SystemConfig {
 					model.refreshRegion(model.fontResources, pencodeRefreshSourcePanel)
 				}
 				model.syncTreeScroll(model.fontResources)
+				model.syncOutputScroll(model.fontResources)
 				model.syncCustomGrid(model.fontResources)
 			}
 			return nil
@@ -132,9 +144,9 @@ func (s *Session) ScrollSystem() ecs.SystemConfig {
 	}
 }
 
-// LayoutSystem aligns decorations with the final native textarea scroll and
+// layoutSystem aligns decorations with the final native textarea scroll and
 // HTML bounds in the same frame, including when the next frame is far away.
-func (s *Session) LayoutSystem() ecs.SystemConfig {
+func (s *Session) layoutSystem() ecs.SystemConfig {
 	return ecs.SystemConfig{
 		Name: "sync_pencode_editor_layout", After: []string{"sync_ui_text_input"},
 		System: func(context *ecs.SystemContext) error {
@@ -168,6 +180,9 @@ func (s *Session) LayoutSystem() ecs.SystemConfig {
 			if s.active != nil {
 				model := s.active.model
 				world := model.fontResources
+				if err := model.editor.bindGitAnnotationWheel(context.World); err != nil {
+					return err
+				}
 				// A focus change after the regular IME pass resets the candidate
 				// rectangle. Publish the final caret before the window reads it.
 				if config := state.TextInputConfig(); config.Active && (changed || diagnosticLayoutChanged || config.Revision != previousRevision) {
@@ -206,10 +221,12 @@ func (s *Session) syncLayout(state *input.State, caretVisible bool) (scrollChang
 	defer model.syncTooltip(model.fontResources, time.Now())
 	model.syncProjectTabScroll(model.fontResources)
 	if s.active.screen != pencodeWorkspace {
+		model.focusRecentFilter(model.fontResources)
 		return
 	}
 	model.bindSourceControls(model.fontResources)
-	if model.syncSourcePanelScroll(model.fontResources) {
+	sourceChanged := model.syncSourcePanelScroll(model.fontResources)
+	if sourceChanged {
 		model.refreshRegion(model.fontResources, pencodeRefreshSourcePanel)
 	}
 	model.bindTerminal(model.fontResources, caretVisible)
@@ -217,7 +234,8 @@ func (s *Session) syncLayout(state *input.State, caretVisible bool) (scrollChang
 	model.focusPorts(model.fontResources)
 	model.syncTabScroll(model.fontResources)
 	centered := model.centerRevealedTreeRow(model.fontResources)
-	if model.syncTreeScroll(model.fontResources) || centered {
+	outputChanged := model.bindOutput(model.fontResources)
+	if model.syncTreeScroll(model.fontResources) || centered || sourceChanged || outputChanged {
 		if err := model.fontResources.SyncHTML(); err != nil {
 			model.setActiveStatus(err.Error())
 		}
@@ -269,9 +287,9 @@ func (s *Session) syncLayout(state *input.State, caretVisible bool) (scrollChang
 	return
 }
 
-func (s *Session) Register(registry *module.Registry) error {
+func (s *Session) Register(registry *module.Registry, source fs.FS) error {
 	return registry.RegisterMod("resources/workbench", func() Mod { return Mod{session: s} }, module.Lifecycle[Mod]{
-		Install:     func(c *module.Context, m *Mod) error { return m.Install(c) },
+		Install:     func(c *module.Context, m *Mod) error { return m.Install(c, source) },
 		Enter:       func(c *module.Context, m *Mod, v module.SceneStartup) error { return m.Enter(c, v) },
 		Resume:      func(c *module.Context, m *Mod, v module.SceneStartup) error { return m.Resume(c, v) },
 		FrameUpdate: func(c *module.Context, m *Mod, v module.Tick) error { return m.Update(c, v) },

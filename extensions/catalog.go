@@ -39,6 +39,7 @@ type Listing struct {
 	Repository                    string `json:"repository"`
 	DisplayName                   string `json:"displayName,omitempty"`
 	Publisher                     string `json:"publisher,omitempty"`
+	Icon                          string `json:"icon,omitempty"`
 	Description                   string `json:"description"`
 	Version, URL, Digest, Problem string
 }
@@ -64,7 +65,7 @@ func (m Marketplace) get(ctx context.Context, address string) (*http.Response, e
 	var logs *output.Channel
 	if store := output.FromContext(ctx); store != nil {
 		logs = store.Channel(MarketplaceOutputChannelName)
-		fmt.Fprintf(logs, "[Info] GET %s\n", address)
+		fmt.Fprintf(logs, "[INFO] GET %s\n", address)
 	}
 	c := m.Client
 	if c == nil {
@@ -73,7 +74,7 @@ func (m Marketplace) get(ctx context.Context, address string) (*http.Response, e
 	response, err := c.Do(req)
 	if err != nil {
 		if logs != nil {
-			fmt.Fprintf(logs, "[Error] GET %s: %v\n", address, err)
+			fmt.Fprintf(logs, "[ERROR] GET %s: %v\n", address, err)
 		}
 		return nil, fmt.Errorf("GET %s: %w", address, err)
 	}
@@ -90,7 +91,7 @@ func (m Marketplace) get(ctx context.Context, address string) (*http.Response, e
 		}
 		if logs != nil {
 			var detail strings.Builder
-			fmt.Fprintf(&detail, "[Error] %v\n", err)
+			fmt.Fprintf(&detail, "[ERROR] %v\n", err)
 			for _, name := range [...]string{"Content-Type", "X-GitHub-Request-Id", "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset", "Retry-After"} {
 				if value := response.Header.Get(name); value != "" {
 					fmt.Fprintf(&detail, "%s: %s\n", name, value)
@@ -108,7 +109,7 @@ func (m Marketplace) get(ctx context.Context, address string) (*http.Response, e
 		return nil, err
 	}
 	if logs != nil {
-		fmt.Fprintf(logs, "[Info] HTTP %d: %s\n", response.StatusCode, address)
+		fmt.Fprintf(logs, "[INFO] HTTP %d: %s\n", response.StatusCode, address)
 	}
 	return response, nil
 }

@@ -161,6 +161,22 @@ func (a *workspaceModel) sourceAction(id string) {
 		}
 		return
 	}
+	switch id {
+	case "sc-view-overview", "sc-view-changes", "sc-view-local":
+		local := id == "sc-view-local"
+		if s.history.expanded != local {
+			s.history.expanded, s.history.refresh, s.history.menu = local, local, false
+			if !local && s.history.loading != nil {
+				s.history.loading.cancel()
+				s.history.loading = nil
+			}
+			s.history.revision++
+		}
+		s.changesOnly = id == "sc-view-changes"
+		s.RestoreGraph, s.restoreChanges = true, true
+		a.sourceChanged()
+		return
+	}
 	if strings.HasPrefix(id, "sc-local-") {
 		a.localHistoryAction(id)
 		a.sourceChanged()
@@ -248,7 +264,7 @@ func (a *workspaceModel) sourceAction(id string) {
 	}
 	if id == "sc-repositories-toggle" && a.bottom.active == pencodePanelSourceControl {
 		s.RepositoriesCollapsed = !s.RepositoriesCollapsed
-		a.toggleSourceSlide(pencodeResizeSourceRepositories)
+		a.toggleRepositorySlide()
 		s.BranchMenuOpen, s.BranchSubmenu, s.BranchFocus = false, false, false
 		a.sourceChanged()
 		return
@@ -338,8 +354,10 @@ func (a *workspaceModel) sourceAction(id string) {
 			s.Prompt, s.PromptHash, s.PromptValue = "rename-branch", branch.Ref, branch.Name
 		case "sc-branch-delete":
 			s.Prompt, s.PromptHash = "delete-branch", branch.Ref
-		case "sc-branch-merge", "sc-branch-rebase":
-			s.Prompt, s.PromptHash = strings.TrimPrefix(action.ID, "sc-branch-"), branch.Ref
+		case "sc-branch-merge":
+			s.Prompt, s.PromptHash, s.mergeBranch = "merge", branch.Ref, branch
+		case "sc-branch-rebase":
+			s.Prompt, s.PromptHash = "rebase", branch.Ref
 		}
 		if s.Prompt != "" {
 			s.promptPicker = s.branchPicker
@@ -676,7 +694,10 @@ func (a *workspaceModel) sourceAction(id string) {
 		} else if op == "fetch" {
 			a.sourceMutation(r, "Fetch completed", func() error { _, err := r.command("fetch", "--all", "--prune"); return err })
 		} else {
-			if op == "cherry-pick" && s.menuCompare != "" {
+			if op == "merge" {
+				// Keep the displayed branch for the merge message, but merge the selected hash.
+				s.mergeBranch = s.Snapshot.branchAt(s.MenuHash)
+			} else if op == "cherry-pick" && s.menuCompare != "" {
 				tab := s.activeTab()
 				if tab == nil || tab.Key != s.menuCompare || tab.branches.pickDisabled(s) != "" {
 					break
@@ -833,10 +854,7 @@ func (a *workspaceModel) confirmSourceOperation() {
 	case "tag":
 		args = []string{"tag", "--", value, hash}
 	case "merge":
-		var ok bool
-		if mergeBranch, ok = picker.branch(hash); !ok {
-			mergeBranch = s.Snapshot.branchAt(hash)
-		}
+		mergeBranch = s.mergeBranch
 	case "rebase":
 		args = []string{"rebase", "--no-autostash", hash}
 	case "rebase-continue":
@@ -911,7 +929,10 @@ func (a *workspaceModel) renderSourceControl(b *sourceVNodeView) {
 	if a.bottom.active != pencodePanelSourceControl {
 		return
 	}
-	windows := s.changeRanges()
+	var windows [3]sourceRowRange
+	if !s.history.expanded {
+		windows = s.changeRanges()
+	}
 	key := sourcePanelKey{
 		HistoryRevision: s.history.revision, Locale: a.locale.ID,
 		Theme: a.workbenchTheme, Icons: a.fileIcons, Files: sourceFirst(s.Snapshot.Files), CommitFiles: sourceFirst(s.CommitFiles), Commits: sourceFirst(s.Snapshot.Commits),
@@ -922,7 +943,7 @@ func (a *workspaceModel) renderSourceControl(b *sourceVNodeView) {
 		Syncing:           s.repositoryJobs[s.Snapshot.Repository.Root].Name == sourceRepositorySync,
 		RepositoryError:   s.RepositoryError,
 		Repositories:      a.sourceRepositoryKey(),
-		ChangesWidthStyle: a.sourceChangesWidthStyle, HistoryWidthStyle: a.resize.history.style(s.HistoryWidthStyle), Resizing: a.resize.target,
+		ChangesWidthStyle: a.sourceChangesWidthStyle, ChangesOnly: s.changesOnly, Resizing: a.resize.target,
 		Rebasing: s.Snapshot.Rebasing, GraphRefreshing: s.refreshButton == "sc-refresh",
 	}
 	if b.used != 0 && s.panelKey == key {
@@ -930,38 +951,61 @@ func (a *workspaceModel) renderSourceControl(b *sourceVNodeView) {
 	}
 	s.panelKey = key
 	b.reset()
-	b.open("section", "source", "id", "sc-panel", "class", "sc-panel", "aria-label", "Source Control")
+	b.open("section", "source", "id", "sc-panel", "class", "sc-panel", "aria-label", a.tr("源代码管理"))
 	b.open("fieldset", "controls", "class", "sc-content-frame")
 	if s.modal() {
 		b.attr("disabled", "")
 	}
-	b.open("div", "columns", "class", "sc-body")
-	a.renderLocalHistory(b, key.HistoryWidthStyle)
-	if s.history.expanded && a.resize.history.slideDistance == 0 {
-		b.resizeSeparator("sc-local-resize", "sc-local-history", a.tr("拖动调整侧栏宽度"), key.Resizing == pencodeResizeFileHistory)
-	}
 	b.open("div", "body", "id", "sc-body", "class", "sc-body")
 	a.renderSourceRepositories(b, key.Repositories)
+	b.open("section", "workspace", "class", "sc-workspace-panel")
+	a.renderSourceGraphHeader(b)
+	b.open("div", "main", "id", "sc-main", "class", "sc-main")
+	a.renderLocalHistory(b)
+	if !s.history.expanded {
+		a.renderRepositoryContent(b, s, &key)
+	}
+	b.close()
+	b.close()
+	b.close()
+	b.close()
+	b.close()
+}
+
+func (a *workspaceModel) renderRepositoryContent(b *sourceVNodeView, s *pencodeSourceControl, key *sourcePanelKey) {
 	if s.RepositoryError != "" {
-		b.open("div", "unavailable", "class", "sc-panel")
-		a.renderSourceGraphHeader(b)
-		b.close()
-		b.close()
-		b.close()
-		b.close()
-		b.close()
+		b.text("p", "repository-error", a.tr("当前文件夹未检测到 Git 仓库。"), "id", "sc-repository-error", "class", "muted", "role", "status", "title", s.RepositoryError)
 		return
 	}
-	b.open("div", "main", "id", "sc-main", "class", "sc-main")
-	b.open("aside", "changes", "id", "sc-changes", "class", "sc-changes", "aria-label", "Repository changes")
-	if key.ChangesWidthStyle != "" {
+	if s.changesOnly || s.splitChanges() {
+		a.renderSourceChanges(b, key)
+		if !s.changesOnly {
+			b.resizeSeparator("sc-changes-resize", "sc-changes", a.tr("拖动调整改动列表宽度"), key.Resizing == pencodeResizeSourceChanges)
+		}
+	}
+	if !s.changesOnly {
+		a.renderSourceGraph(b)
+	}
+}
+
+func (s *pencodeSourceControl) splitChanges() bool {
+	return len(s.changeSections) > 0 || len(s.Snapshot.Files) > 0 || s.CommitMessage != "" ||
+		s.Snapshot.MergeMessage != "" || s.Snapshot.Rebasing || s.Snapshot.syncPending()
+}
+
+func (a *workspaceModel) renderSourceChanges(b *sourceVNodeView, key *sourcePanelKey) {
+	s := a.sourceState()
+	b.open("aside", "changes", "id", "sc-changes", "class", "sc-changes", "aria-label", a.tr("更改"))
+	if key.ChangesOnly {
+		b.attr("data-full", "")
+	} else if key.ChangesWidthStyle != "" {
 		b.attr("style", key.ChangesWidthStyle)
 	}
 	messageTag, messageClass := "input", "sc-message"
 	if s.MessageMultiline {
 		messageTag, messageClass = "textarea", "sc-message sc-message-multiline"
 	}
-	b.open(messageTag, "message", "id", "sc-message", "aria-label", "Commit message", "placeholder", "Commit message", "class", messageClass)
+	b.open(messageTag, "message", "id", "sc-message", "aria-label", a.tr("提交说明"), "placeholder", a.tr("提交说明"), "class", messageClass)
 	if s.busy() {
 		b.attr("readonly", "")
 	}
@@ -979,12 +1023,12 @@ func (a *workspaceModel) renderSourceControl(b *sourceVNodeView) {
 	if s.busy() || len(s.Snapshot.Files) == 0 && s.Snapshot.MergeMessage == "" && !s.Snapshot.Rebasing && !s.Snapshot.syncPending() {
 		b.attr("disabled", "")
 	}
-	icon, label, iconClass := "git-commit", "Commit", "sc-icon"
+	icon, label, iconClass := "git-commit", a.tr("提交"), "sc-icon"
 	if s.Snapshot.Rebasing {
-		label = "Continue Rebase"
+		label = a.tr("继续变基")
 	}
 	if s.Snapshot.syncPending() {
-		icon, label = "refresh-cw", "Sync Changes"
+		icon, label = "refresh-cw", a.tr("同步更改")
 		b.attr("aria-label", fmt.Sprintf("Sync Changes, %d incoming, %d outgoing", s.Snapshot.Sync.Behind, s.Snapshot.Sync.Ahead))
 		if key.Syncing {
 			b.attr("aria-busy", "true")
@@ -1022,7 +1066,7 @@ func (a *workspaceModel) renderSourceControl(b *sourceVNodeView) {
 			a.renderSourceSection(b, section)
 		}
 	} else if len(s.Snapshot.Files) == 0 {
-		b.text("p", "empty", "No changes", "class", "muted")
+		b.text("p", "empty", a.tr("工作区干净"), "class", "muted")
 	} else {
 		for i, group := range sourceChangeGroups {
 			if len(s.Snapshot.Groups[i]) > 0 {
@@ -1032,12 +1076,14 @@ func (a *workspaceModel) renderSourceControl(b *sourceVNodeView) {
 	}
 	b.close()
 	b.close()
-	b.resizeSeparator("sc-changes-resize", "sc-changes", a.tr("拖动调整改动列表宽度"), key.Resizing == pencodeResizeSourceChanges)
-	b.open("section", "history", "id", "sc-history", "class", "sc-history", "aria-label", "Source Control Graph")
-	a.renderSourceGraphHeader(b)
+}
+
+func (a *workspaceModel) renderSourceGraph(b *sourceVNodeView) {
+	s := a.sourceState()
+	b.open("section", "history", "id", "sc-history", "class", "sc-history", "aria-label", a.tr("提交记录"))
 	b.open("div", "graph", "id", "sc-graph", "class", "sc-graph")
 	if len(s.Snapshot.Commits) == 0 {
-		b.text("p", "empty", "No commits yet. Commit changes to create your first commit.", "class", "muted")
+		b.text("p", "empty", a.tr("暂无 Git 提交"), "class", "muted")
 	}
 	b.open("div", "graph-height", "class", "sc-graph-height", "style", fmt.Sprintf("height:%dpx", s.graphOffset(len(s.Snapshot.Commits))))
 	b.open("div", "graph-window", "class", "sc-graph-window", "style", fmt.Sprintf("top:%dpx", s.graphOffset(s.GraphFirst)))
@@ -1051,17 +1097,20 @@ func (a *workspaceModel) renderSourceControl(b *sourceVNodeView) {
 		width := renderSourceGraphLanes(b, c)
 		b.text("span", "subject", c.Subject, "class", "sc-subject")
 		if c.Refs != "" {
-			b.text("span", "refs", c.Refs, "class", "sc-refs")
+			ref, _, _ := strings.Cut(strings.TrimPrefix(c.Refs, "HEAD -> "), ", ")
+			b.text("span", "refs", ref, "class", "sc-refs", "title", c.Refs)
 		}
 		date, _, _ := strings.Cut(c.Date, " ")
-		b.text("span", "meta", c.Hash[:8]+" · "+c.Author+" · "+date, "class", "sc-meta")
+		b.text("span", "hash", c.Hash[:7], "class", "sc-meta sc-hash")
+		b.text("span", "author", c.Author, "class", "sc-meta sc-author")
+		b.text("span", "date", date, "class", "sc-meta sc-date")
 		b.close()
 		if expanded {
 			b.open("div", "details", "class", "sc-commit-details", "style", fmt.Sprintf("height:%dpx", s.graphDetailsHeight()))
 			renderSourceGraphContinuation(b, c, width)
 			b.open("div", "commit-files", "id", "sc-commit-files", "class", "sc-commit-files", "role", "region", "aria-label", "Commit files", "aria-busy", strconv.FormatBool(s.Done != nil && s.CommitFiles == nil))
 			rows := s.historyTree()
-			a.sourceFileTree(b, scope, "history", "Commit files", rows, sourceRowRange{End: len(rows)}, width+12)
+			a.sourceFileTree(b, sourceTreeScope{collapsed: s.Collapsed, busy: s.busy()}, "history", "Commit files", rows, sourceRowRange{End: len(rows)}, width+12)
 			b.close()
 			b.close()
 		}
@@ -1069,13 +1118,8 @@ func (a *workspaceModel) renderSourceControl(b *sourceVNodeView) {
 	b.close()
 	b.close()
 	if s.Snapshot.HasMore {
-		sourceButton(b, "sc-more", "Load more commits", s.busy())
+		sourceButton(b, "sc-more", a.tr("加载更多提交"), s.busy())
 	}
-	b.close()
-	b.close()
-	b.close()
-	b.close()
-	b.close()
 	b.close()
 	b.close()
 }
@@ -1102,7 +1146,7 @@ func (a *workspaceModel) sourceFileTree(b *sourceVNodeView, scope sourceTreeScop
 			icon = "chevron-right"
 		}
 		a.sourceIcon(b, "arrow", icon, "")
-		b.text("span", "label", label, "class", "sc-group-label")
+		b.text("span", "label", a.tr(label), "class", "sc-group-label")
 		b.close()
 		switch kind {
 		case "merge":
@@ -1199,17 +1243,38 @@ func (a *workspaceModel) sourceFileTreeRow(b *sourceVNodeView, scope sourceTreeS
 		}
 		a.sourceIconButton(b, scope.prefix+id+name, title+" "+f.Path, icon, scope.busy, "sc-file-action")
 	}
-	b.text("span", "status", string(status), "class", "sc-file-status sc-status-"+strings.ToLower(string(status)))
+	b.fileStatus(status)
 	b.close()
+}
+
+func (b *sourceVNodeView) fileStatus(status byte) {
+	b.text("span", "status", string(status), "class", "sc-file-status sc-status-"+strings.ToLower(string(status)))
 }
 
 func (a *workspaceModel) renderSourceGraphHeader(b *sourceVNodeView) {
 	s := a.sourceState()
-	b.open("header", "graph-header", "class", "sc-graph-header")
+	b.open("header", "graph-header", "id", "sc-graph-header", "class", "sc-graph-header")
+	b.open("nav", "views", "class", "sc-views", "aria-label", a.tr("源代码管理"))
+	overview := a.tr("提交记录")
+	if s.RepositoryError != "" {
+		overview = a.tr("源代码管理")
+	} else if s.splitChanges() {
+		overview = a.tr("变更与历史")
+	}
+	b.button("sc-view-overview", overview, "aria-pressed", boolAttribute(!s.history.expanded && (!s.changesOnly || s.RepositoryError != "")), "aria-controls", "sc-main")
 	if s.RepositoryError == "" {
-		b.text("h2", "title", "Source Control Graph", "class", "sc-heading")
-	} else {
-		b.text("p", "repository-error", a.tr("当前文件夹未检测到 Git 仓库。"), "id", "sc-repository-error", "class", "muted", "role", "status", "title", s.RepositoryError)
+		b.open("button", "changes", "id", "sc-view-changes", "type", "button", "aria-pressed", boolAttribute(s.changesOnly && !s.history.expanded), "aria-controls", "sc-main")
+		b.text("span", "label", a.tr("更改"))
+		s.lineTotals.render(b)
+		b.close()
+	}
+	b.button("sc-view-local", a.tr("历史"), "aria-pressed", boolAttribute(s.history.expanded), "aria-controls", "sc-main")
+	b.close()
+	if s.Snapshot.Branch != "" {
+		b.open("span", "branch", "class", "sc-current-branch", "title", s.Snapshot.Branch)
+		a.sourceIcon(b, "icon", "git-branch", "")
+		b.text("span", "branch-name", s.Snapshot.Branch, "class", "sc-branch")
+		b.close()
 	}
 	a.renderSourceToolbar(&s.toolsView)
 	b.append(s.toolsView.nodes())

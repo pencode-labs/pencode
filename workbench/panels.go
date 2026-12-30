@@ -93,7 +93,8 @@ type pencodeBottomPanel struct {
 	problemGroups                    []*pencodeProblemGroup
 	channels, windowChannels         []*output.Channel
 	options                          []htmlui.VNode
-	outputRevision, storeRevision    uint64
+	logs                             outputView
+	storeRevision                    uint64
 	problemRevision                  uint64
 	diagnosticRevision               uint64
 	problemsDirty                    bool
@@ -154,18 +155,16 @@ func (model *workspaceModel) pollOutput() bool {
 	return model.bottom.active == pencodePanelOutput
 }
 
-func languageMessageLevel(level int) string {
+func languageMessageLevel(level int) output.Level {
 	switch level {
 	case 1:
-		return "Error"
+		return output.Error
 	case 2:
-		return "Warning"
-	case 3:
-		return "Info"
-	case 5:
-		return "Debug"
+		return output.Warn
+	case 4, 5:
+		return output.Debug
 	default:
-		return "Log"
+		return output.Info
 	}
 }
 
@@ -424,8 +423,9 @@ func (model *workspaceModel) renderBottomPanel(view *htmlui.View, definition *ht
 	model.renderTerminal(view)
 	model.syncProblems()
 	p := &model.bottom
+	setPanelVisible(view, "status-problem-count", p.count != "" && p.count != "0")
 	view.Text("status-problem-count", p.count)
-	for _, ref := range [...]string{"status-problems", "status-output", "panel-close", "output-clear"} {
+	for _, ref := range [...]string{"status-problems", "status-output", "panel-close", "output-clear", "output-errors", "output-warnings", "output-wrap", "output-raw"} {
 		view.Event(ref, htmlui.EventClick)
 	}
 	view.Event("output-source", htmlui.EventChange)
@@ -458,7 +458,9 @@ func (model *workspaceModel) renderBottomPanel(view *htmlui.View, definition *ht
 		model.syncOutput()
 		view.Keyed("output-source", p.options)
 		view.Attr("output-filter", "value", p.filter)
-		view.Text("output-content", p.outputText)
+		model.renderOutput(view)
+	} else {
+		p.logs.bind = true
 	}
 }
 
@@ -491,27 +493,23 @@ func (model *workspaceModel) syncOutput() {
 	if p.source == nil {
 		p.source = model.outputStore().Channel("pencode")
 	}
-	if len(p.options) != len(p.channels) {
+	if len(p.options) != len(p.channels) || p.source != p.cachedSource {
 		p.options = p.options[:0]
 		for i, c := range p.channels {
 			p.options = append(p.options, appearanceOption(uint64(i+1), c.Name, c.Name, c == p.source))
 		}
 	}
-	text, revision := p.source.Snapshot()
-	if p.cachedSource == p.source && p.outputRevision == revision && p.cachedFilter == p.filter {
+	v := &p.logs
+	if p.cachedSource != p.source {
+		v.level, v.expanded, v.paused = "", 0, false
+	}
+	changed := v.stream.Read(p.source)
+	reset := p.cachedSource != p.source || p.cachedFilter != p.filter || v.cachedLevel != v.level
+	if !changed && !reset {
 		return
 	}
-	p.cachedSource, p.outputRevision, p.cachedFilter = p.source, revision, p.filter
-	p.outputText = text
-	if p.filter != "" {
-		var filtered strings.Builder
-		for line := range strings.SplitAfterSeq(text, "\n") {
-			if strings.Contains(line, p.filter) {
-				filtered.WriteString(line)
-			}
-		}
-		p.outputText = filtered.String()
-	}
+	p.cachedSource, p.cachedFilter, v.cachedLevel = p.source, p.filter, v.level
+	p.outputText = v.filter(p.filter, reset)
 }
 
 func (model *workspaceModel) handleBottomPanelEvent(world *module.Content, ref, value string) bool {
@@ -571,6 +569,21 @@ func (model *workspaceModel) handleBottomPanelEvent(world *module.Content, ref, 
 		}
 	case "output-filter":
 		p.filter = value
+	case "output-errors", "output-warnings":
+		level := output.Error
+		if ref == "output-warnings" {
+			level = output.Warn
+		}
+		if p.logs.level == level {
+			level = ""
+		}
+		p.logs.level = level
+	case "output-wrap":
+		p.logs.noWrap = !p.logs.noWrap
+		p.logs.bind, p.logs.tail = true, !p.logs.paused
+	case "output-raw":
+		p.logs.raw = !p.logs.raw
+		p.logs.dirty, p.logs.tail = true, !p.logs.paused
 	case "output-clear":
 		if p.source != nil {
 			p.source.Clear()

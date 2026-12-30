@@ -54,7 +54,7 @@ func TestSourceChangesResize(t *testing.T) {
 			handle := editorContextBounds(t, m, "sc-changes-resize")
 			checkGraphActions := func() {
 				t.Helper()
-				history := editorContextBounds(t, m, "sc-history")
+				history := editorContextBounds(t, m, "sc-graph-header")
 				list := editorContextBounds(t, m, "sc-graph")
 				left := history.X
 				for _, id := range []string{"sc-refresh", "sc-op:fetch", "sc-op:pull", "sc-op:push", "sc-op:abort", "sc-panel-close"} {
@@ -70,19 +70,20 @@ func TestSourceChangesResize(t *testing.T) {
 			}
 			checkGraphActions()
 			panel := editorContextBounds(t, m, "bottom-panel")
-			if history.Y-panel.Y > 2 {
+			if header := editorContextBounds(t, m, "sc-graph-header"); header.Y-panel.Y > 2 || header.Y+header.Height != history.Y || before.Y != history.Y {
 				t.Fatalf("the source panel has an extra title row: panel=%+v history=%+v", panel, history)
 			}
-			if math.Abs(float64(before.Width-min(max(body.Width*.65, 190), body.Width-206))) > 1 {
+			if math.Abs(float64(before.Width-min(max(body.Width*.39, 190), body.Width-206))) > 1 {
 				t.Fatalf("unexpected default changes width: changes=%+v body=%+v", before, body)
 			}
 			if handle.Width != 6 || handle.X < before.X+before.Width-1 || handle.X+handle.Width > history.X+1 || handle.Height != body.Height {
 				t.Fatalf("separator is outside the boundary: changes=%+v handle=%+v history=%+v", before, handle, history)
 			}
-			drag("sc-changes-resize", pencodeResizeSourceChanges, -40, false)
+			delta := max(-40, 190-before.Width)
+			drag("sc-changes-resize", pencodeResizeSourceChanges, float64(delta), false)
 			after := editorContextBounds(t, m, "sc-changes")
 			nextHistory := editorContextBounds(t, m, "sc-history")
-			if math.Abs(float64(after.Width-before.Width)+40) > 1 || math.Abs(float64(history.Width-nextHistory.Width)+40) > 1 {
+			if math.Abs(float64(after.Width-before.Width-delta)) > 1 || math.Abs(float64(history.Width-nextHistory.Width-delta)) > 1 {
 				t.Fatalf("drag did not resize both panes: changes %v -> %v, history %v -> %v", before, after, history, nextHistory)
 			}
 			drag("sc-changes-resize", pencodeResizeSourceChanges, 20, true)
@@ -208,33 +209,22 @@ func TestSourceChangesResize(t *testing.T) {
 			if current, _ := world.HTMLNode(m.surface, "sc-message"); current != message {
 				t.Fatal("collapsing the repository sidebar replaced the commit input")
 			}
-			togglePane(&m.resize.history, "sc-local", "sc-local-history", "sc-body")
-			local := editorContextBounds(t, m, "sc-local-history")
-			divider := editorContextBounds(t, m, "sc-local-resize")
-			if divider.X != local.X+local.Width || divider.Height != local.Height || divider.Width != 6 {
-				t.Fatalf("history divider is outside the pane boundary: history=%+v divider=%+v", local, divider)
+			editorContextClick(t, app, m, state, "sc-view-changes")
+			if changes := editorContextBounds(t, m, "sc-changes"); changes.Width != editorContextBounds(t, m, "sc-main").Width {
+				t.Fatalf("changes view did not expand: %+v", changes)
 			}
-			drag("sc-local-resize", pencodeResizeFileHistory, -24, false)
-			narrow := editorContextBounds(t, m, "sc-local-history")
-			if math.Abs(float64(narrow.Width-max(120, local.Width-24))) > 1 {
-				t.Fatalf("history drag changed width from %v to %v", local.Width, narrow.Width)
+			editorContextClick(t, app, m, state, "sc-view-local")
+			local := editorContextBounds(t, m, "sc-local-history")
+			if local.Width != editorContextBounds(t, m, "sc-main").Width || editorContextBounds(t, m, "sc-repositories").Width != resized.Width {
+				t.Fatal("local history did not share the available workspace")
 			}
 			editorContextClick(t, app, m, state, "sc-local-git-mode")
-			if git := editorContextBounds(t, m, "sc-local-history"); git.Width != narrow.Width {
-				t.Fatalf("switching to Git history reset the width to %v", git.Width)
+			if git := editorContextBounds(t, m, "sc-local-history"); git.Width != local.Width {
+				t.Fatal("switching to Git history changed the view width")
 			}
-			drag("sc-local-resize", pencodeResizeFileHistory, 40, true)
-			wide := editorContextBounds(t, m, "sc-local-history")
-			if math.Abs(float64(wide.Width-narrow.Width)-40) > 1 {
-				t.Fatalf("Git history drag changed width from %v to %v", narrow.Width, wide.Width)
-			}
-			togglePane(&m.resize.history, "sc-local", "sc-local-history", "sc-body")
-			if _, ok := world.HTMLNode(m.surface, "sc-local-resize"); ok {
-				t.Fatal("collapsed history kept its divider")
-			}
-			togglePane(&m.resize.history, "sc-local", "sc-local-history", "sc-body")
-			if next := editorContextBounds(t, m, "sc-local-history"); next.Width != wide.Width {
-				t.Fatalf("reopening history reset the width to %v", next.Width)
+			editorContextClick(t, app, m, state, "sc-view-overview")
+			if next := editorContextBounds(t, m, "sc-changes"); next.Width != 190 || m.sourceState().CommitMessage != "resize retained" {
+				t.Fatal("returning from history lost the width or draft")
 			}
 			state.PressMouse(input.MouseLeft, 0, 0)
 			state.EndFrame()
@@ -282,19 +272,19 @@ func TestSourcePaneSlideReversal(t *testing.T) {
 	}
 }
 
-func TestSourcePanesSlideTogether(t *testing.T) {
+func TestSourceRepositorySlideInHistory(t *testing.T) {
 	app, m := sourceChangesApp(t, 1)
 	state, _ := app.World.GetResource[*input.State]()
-	editorContextClick(t, app, m, state, "sc-local-toggle")
+	editorContextClick(t, app, m, state, "sc-view-local")
 	editorContextClick(t, app, m, state, "sc-repositories-toggle")
 	r := &m.resize
 	start := time.Now().Add(-sidebarSlideDuration / 2)
-	r.history.slideStart, r.repositories.slideStart = start, start
+	r.repositories.slideStart = start
 	languageInteractionStep(t, app)
 	body := editorContextBounds(t, m, "sc-body")
 	repos := editorContextBounds(t, m, "sc-repositories")
-	main := editorContextBounds(t, m, "sc-main")
-	if r.history.slideDistance == 0 || r.repositories.slideDistance == 0 ||
+	main := editorContextBounds(t, m, "sc-local-history")
+	if r.repositories.slideDistance == 0 ||
 		math.Abs(float64(repos.Width-36-r.repositories.slideDistance)) > 1 ||
 		main.X <= body.X+36 || main.X >= body.X+repos.Width {
 		t.Fatalf("repository slide did not track the space left by history: body=%+v repositories=%+v main=%+v", body, repos, main)
@@ -305,8 +295,8 @@ func TestSourcePanesSlideTogether(t *testing.T) {
 	m.bottom.active = pencodePanelSourceControl
 	m.sourceChanged()
 	languageInteractionStep(t, app)
-	if r.history.slideDistance != 0 || r.repositories.slideDistance != 0 || editorContextBounds(t, m, "sc-repositories").Width != 36 {
+	if r.repositories.slideDistance != 0 || editorContextBounds(t, m, "sc-repositories").Width != 36 {
 		t.Fatal("reopening Source Control retained a partial slide")
 	}
-	editorContextBounds(t, m, "sc-local-resize")
+	editorContextBounds(t, m, "sc-local-history")
 }

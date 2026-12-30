@@ -155,9 +155,9 @@ func TestTreeAndTabNamesRenderWithGitThemeColor(t *testing.T) {
 		{Path: "clean", IsDir: true},
 	}
 	const tabPath = "changed/deep/file.go"
-	p.Files[tabPath] = &openFile{Path: tabPath, Name: "file.go"}
+	// Distinguish tab labels from the tree and breadcrumb in the rendered text.
+	p.Files[tabPath] = &openFile{Path: tabPath, Name: "inactive-tab.go"}
 	p.Tabs = append(p.Tabs, tabPath)
-	// Distinguish the active tab from its breadcrumb in the rendered text.
 	m.activeFile().Name = "active-tab.php"
 	p.ExpandedDirs = map[string]bool{"changed": false}
 	p.tree.entriesChanged()
@@ -194,14 +194,17 @@ func TestTreeAndTabNamesRenderWithGitThemeColor(t *testing.T) {
 					if text.Color != want {
 						t.Errorf("status=%d expanded=%v name=%s color=%v, want %v", status, expanded, text.Value.String(), text.Color, want)
 					}
-				case "active-tab.php":
+				case "active-tab.php", "inactive-tab.go":
 					found++
-					activeColor := want
+					tabColor := want
 					if status == treeGitClean {
-						activeColor = pencodeSyntaxColor(*m.syntaxTheme.Colors.ListActiveSelectionForeground)
+						tabColor = pencodeSyntaxColor(*m.syntaxTheme.Colors.TabInactiveForeground)
+						if text.Value.String() == "active-tab.php" {
+							tabColor = pencodeSyntaxColor(*m.syntaxTheme.Colors.TabActiveForeground)
+						}
 					}
-					if text.Color != activeColor {
-						t.Errorf("active tab status=%d color=%v, want %v", status, text.Color, activeColor)
+					if text.Color != tabColor {
+						t.Errorf("tab %s status=%d color=%v, want %v", text.Value.String(), status, text.Color, tabColor)
 					}
 				case "clean":
 					if text.Color != pencodeSyntaxColor(*m.syntaxTheme.Colors.SideBarForeground) {

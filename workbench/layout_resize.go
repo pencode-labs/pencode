@@ -16,12 +16,14 @@ const (
 	pencodeResizeNone pencodeResizeTarget = iota
 	pencodeResizeSidebar
 	pencodeResizeBottom
+	pencodeResizeDebugStack
+	pencodeResizeDebugOutput
 	pencodeResizeSourceChanges
 	pencodeResizeSourceRepositories
-	pencodeResizeFileHistory
 )
 
 const (
+	sourceRailWidth      = 36
 	sidebarSlideDuration = 160 * time.Millisecond
 	sidebarSlideStep     = 8 * time.Millisecond
 	sidebarSlideFrames   = int(sidebarSlideDuration / sidebarSlideStep)
@@ -32,21 +34,20 @@ type sidebarSlide struct {
 	slideStyles   [sidebarSlideFrames + 1]string
 	slideFrame    int
 	slideDistance float32
-	slideExtent   float32
 }
 
 type pencodeWorkbenchResize struct {
 	sidebarSlide
-	history, repositories sidebarSlide
-	origin, size          float32
-	target                pencodeResizeTarget
+	repositories sidebarSlide
+	origin, size float32
+	target       pencodeResizeTarget
 }
 
 func (target pencodeResizeTarget) region() pencodeRefresh {
 	switch target {
 	case pencodeResizeNone:
 		return 0
-	case pencodeResizeSidebar, pencodeResizeBottom:
+	case pencodeResizeSidebar, pencodeResizeBottom, pencodeResizeDebugStack, pencodeResizeDebugOutput:
 		return pencodeRefreshLayout
 	default:
 		return pencodeRefreshSourcePanel
@@ -64,7 +65,8 @@ func (m *workspaceModel) updateWorkbenchResize(world *module.Content, state *inp
 	sidebarHidden := m.sidebarHidden()
 	source := m.sourceState()
 	sourceVisible := m.bottom.active == pencodePanelSourceControl
-	changesVisible := sourceVisible && source.RepositoryError == ""
+	debugVisible := m.bottom.active == pencodePanelDebug && !m.debug.adding
+	changesVisible := sourceVisible && source.RepositoryError == "" && !source.history.expanded && !source.changesOnly && source.splitChanges()
 	zoom := max(float32(m.settings.Zoom)/100, .01)
 	x, y := p.X/zoom, p.Y/zoom
 	if p.Pressed {
@@ -76,12 +78,14 @@ func (m *workspaceModel) updateWorkbenchResize(world *module.Content, state *inp
 			r.target, r.origin, ref = pencodeResizeSidebar, px, "sidebar"
 		case m.bottom.active != pencodePanelClosed && m.pointerInsideRefs(world, px, py, []string{"panel-resize"}):
 			r.target, r.origin, ref = pencodeResizeBottom, py, "bottom-panel"
+		case debugVisible && m.pointerInsideRefs(world, px, py, []string{"debug-stack-resize"}):
+			r.target, r.origin, ref = pencodeResizeDebugStack, px, "debug-stack"
+		case debugVisible && m.pointerInsideRefs(world, px, py, []string{"debug-output-resize"}):
+			r.target, r.origin, ref = pencodeResizeDebugOutput, px, "debug-output"
 		case changesVisible && m.pointerInsideRefs(world, px, py, []string{"sc-changes-resize"}):
 			r.target, r.origin, ref = pencodeResizeSourceChanges, px, "sc-changes"
 		case sourceVisible && !source.RepositoriesCollapsed && m.pointerInsideRefs(world, px, py, []string{"sc-repositories-resize"}):
 			r.target, r.origin, ref = pencodeResizeSourceRepositories, px, "sc-repositories"
-		case sourceVisible && source.history.expanded && m.pointerInsideRefs(world, px, py, []string{"sc-local-resize"}):
-			r.target, r.origin, ref = pencodeResizeFileHistory, px, "sc-local-history"
 		}
 		if r.target != pencodeResizeNone {
 			node, _ := world.HTMLNode(m.surface, ref)
@@ -104,9 +108,9 @@ func (m *workspaceModel) updateWorkbenchResize(world *module.Content, state *inp
 	if !p.Down && !p.Released ||
 		r.target == pencodeResizeSidebar && sidebarHidden ||
 		r.target == pencodeResizeBottom && m.bottom.active == pencodePanelClosed ||
+		(r.target == pencodeResizeDebugStack || r.target == pencodeResizeDebugOutput) && !debugVisible ||
 		r.target == pencodeResizeSourceChanges && !changesVisible ||
-		r.target == pencodeResizeSourceRepositories && (!sourceVisible || source.RepositoriesCollapsed) ||
-		r.target == pencodeResizeFileHistory && (!sourceVisible || !source.history.expanded) {
+		r.target == pencodeResizeSourceRepositories && (!sourceVisible || source.RepositoriesCollapsed) {
 		r.target = pencodeResizeNone
 	}
 	if r.target == pencodeResizeNone {
@@ -117,13 +121,36 @@ func (m *workspaceModel) updateWorkbenchResize(world *module.Content, state *inp
 	bounds, _ := workspace.Bounds()
 	switch r.target {
 	case pencodeResizeSidebar:
-		changed = resizePaneWidth(&m.sidebarWidthStyle, r.size+x-r.origin, 220, min(bounds.Width*.6, bounds.Width-206)) || changed
+		node, _ := world.HTMLNode(m.surface, "sidebar")
+		sidebar, _ := node.Bounds()
+		width := bounds.X + bounds.Width - sidebar.X
+		changed = resizePaneWidth(&m.sidebarWidthStyle, r.size+x-r.origin, 220, min(width*.6, width-206)) || changed
 	case pencodeResizeBottom:
 		limit := max(100, min(bounds.Height*.75, bounds.Height-160))
 		height := int(min(max(100, r.size+r.origin-y), limit))
 		style := paneSizeStyle(m.bottom.heightStyle, "height:", height, "px;max-height:75%;")
 		changed = changed || style != m.bottom.heightStyle
 		m.bottom.heightStyle = style
+	case pencodeResizeDebugStack, pencodeResizeDebugOutput:
+		style, other, width := &m.debug.stackStyle, "debug-output", r.size+x-r.origin
+		if r.target == pencodeResizeDebugOutput {
+			style, other, width = &m.debug.outputStyle, "debug-stack", r.size+r.origin-x
+		}
+		columns, _ := world.HTMLNode(m.surface, "debug-columns")
+		body, _ := columns.Bounds()
+		sibling, _ := world.HTMLNode(m.surface, other)
+		fixed, _ := sibling.Bounds()
+		if body.Width > 0 {
+			// Keep the opposite pane fixed and reserve space for variables and both handles.
+			minimum := min(float32(160), body.Width*.22)
+			width = max(minimum, min(width, body.Width-fixed.Width-minimum-12))
+			var buffer [32]byte
+			next := strconv.AppendFloat(append(buffer[:0], "width:"...), float64(100*width/body.Width), 'f', 2, 32)
+			next = append(next, '%', ';')
+			if *style != string(next) {
+				*style, changed = string(next), true
+			}
+		}
 	case pencodeResizeSourceChanges:
 		node, _ := world.HTMLNode(m.surface, "sc-main")
 		body, _ := node.Bounds()
@@ -132,10 +159,6 @@ func (m *workspaceModel) updateWorkbenchResize(world *module.Content, state *inp
 		node, _ := world.HTMLNode(m.surface, "sc-body")
 		body, _ := node.Bounds()
 		changed = resizePaneWidth(&source.RepositoriesWidthStyle, r.size+x-r.origin, 120, min(420, body.Width-402)) || changed
-	case pencodeResizeFileHistory:
-		node, _ := world.HTMLNode(m.surface, "sc-panel")
-		panel, _ := node.Bounds()
-		changed = resizePaneWidth(&source.HistoryWidthStyle, r.size+x-r.origin, 120, min(420, panel.Width*.4)) || changed
 	}
 	if !changed && !p.Released {
 		return 0
@@ -186,7 +209,7 @@ func (m *workspaceModel) toggleSidebar() {
 	if width == 0 {
 		width = 270
 		if m.viewportWidth <= 900*float32(m.settings.Zoom)/100 {
-			width = 230
+			width = 220
 		}
 	}
 	r.sidebarSlide.begin(m, project.sidebarCollapsed, width, m.sidebarWidthStyle)
@@ -201,46 +224,31 @@ func paneWidth(style string) float32 {
 	return float32(width)
 }
 
-func (s *pencodeSourceControl) repositoryPaneWidth(body float32) float32 {
-	width := paneWidth(s.RepositoriesWidthStyle)
-	if width == 0 {
-		width = body * .24
-	}
-	return max(120, min(width, 420, body-402))
-}
-
-// The collapsed rail has no expanded bounds. Match the responsive widths
-// against the containing column, including any saved divider position.
-func (m *workspaceModel) toggleSourceSlide(target pencodeResizeTarget) {
+func (m *workspaceModel) toggleRepositorySlide() {
 	if m.fontResources == nil || m.bottom.active != pencodePanelSourceControl {
 		return
 	}
 	s, r := m.sourceState(), &m.resize
-	if r.target == target {
+	if r.target == pencodeResizeSourceRepositories {
 		r.target = pencodeResizeNone
 	}
-	if target == pencodeResizeFileHistory {
-		node, _ := m.fontResources.HTMLNode(m.surface, "sc-panel")
-		panel, _ := node.Bounds()
-		width := min(paneWidth(s.HistoryWidthStyle), panel.Width*.4)
-		if width == 0 {
-			width = min(260, panel.Width*.25)
-		}
-		r.history.begin(m, !s.history.expanded, max(120, width), s.HistoryWidthStyle)
-	} else {
-		node, _ := m.fontResources.HTMLNode(m.surface, "sc-body")
-		body, _ := node.Bounds()
-		r.repositories.begin(m, s.RepositoriesCollapsed, s.repositoryPaneWidth(body.Width), s.RepositoriesWidthStyle)
+	node, _ := m.fontResources.HTMLNode(m.surface, "sc-body")
+	body, _ := node.Bounds()
+	width := paneWidth(s.RepositoriesWidthStyle)
+	if width == 0 {
+		width = 190
 	}
+	distance := max(120, min(width, 420, body.Width-402)) - sourceRailWidth
+	r.repositories.begin(m, s.RepositoriesCollapsed, distance, s.RepositoriesWidthStyle)
 }
 
-func (r *sidebarSlide) begin(m *workspaceModel, collapsed bool, width float32, style string) {
+func (r *sidebarSlide) begin(m *workspaceModel, collapsed bool, distance float32, style string) {
 	if m.fontResources == nil || m.app == nil || m.app.WakeAt == nil {
 		return
 	}
 	// Frame zero is fully open. Reverse from the last displayed frame.
 	if r.slideDistance == 0 {
-		r.slideDistance = width - 36
+		r.slideDistance = distance
 		r.slideFrame = 0
 		if !collapsed {
 			r.slideFrame = sidebarSlideFrames
@@ -263,7 +271,6 @@ func (r *sidebarSlide) setSlideStyle(width string) {
 	t = t * t * (3 - 2*t)
 	offset := int(r.slideDistance*t + .5)
 	gap := int(6*(1-t) + .5)
-	r.slideExtent = 36 + r.slideDistance + float32(gap-offset)
 	style := &r.slideStyles[r.slideFrame]
 	*style = paneSizeStyle(*style, "margin:0 "+strconv.Itoa(gap)+"px 0 ", -offset, "px;"+width)
 }
@@ -278,10 +285,6 @@ func (r *sidebarSlide) style(width string) string {
 func (r *sidebarSlide) advance(app *module.Host, now time.Time, collapsed bool, width string) bool {
 	elapsed := now.Sub(r.slideStart)
 	if elapsed >= sidebarSlideDuration {
-		r.slideExtent = 36
-		if !collapsed {
-			r.slideExtent += r.slideDistance + 6
-		}
 		r.slideDistance = 0
 		return true
 	}
@@ -303,47 +306,52 @@ func (m *workspaceModel) updateSidebarSlide(world *module.Content, now time.Time
 	if r.slideDistance != 0 && r.advance(m.app, now, m.sidebarHidden(), m.sidebarWidthStyle) {
 		m.refreshRegion(world, pencodeRefreshLayout)
 	}
-	if r.history.slideDistance == 0 && r.repositories.slideDistance == 0 {
+	slide := &r.repositories
+	if slide.slideDistance == 0 {
 		return
 	}
 	if m.bottom.active != pencodePanelSourceControl {
-		r.history.slideDistance, r.repositories.slideDistance = 0, 0
+		slide.slideDistance = 0
 		return
 	}
 	s := m.sourceState()
-	if r.history.slideDistance != 0 {
-		m.updateSourceSlide(world, now, &r.history, "sc-local-history", !s.history.expanded, s.HistoryWidthStyle)
-		if r.repositories.slideDistance != 0 {
-			// The repository percentage is relative to the space left by history.
-			node, _ := world.HTMLNode(m.surface, "sc-panel")
-			panel, _ := node.Bounds()
-			r.repositories.slideDistance = s.repositoryPaneWidth(panel.Width-r.history.slideExtent) - 36
-		}
-	}
-	if r.repositories.slideDistance != 0 {
-		m.updateSourceSlide(world, now, &r.repositories, "sc-repositories", s.RepositoriesCollapsed, s.RepositoriesWidthStyle)
-	}
-}
-
-func (m *workspaceModel) updateSourceSlide(world *module.Content, now time.Time, r *sidebarSlide, id string, collapsed bool, width string) {
-	if !r.advance(m.app, now, collapsed, width) {
+	if !slide.advance(m.app, now, s.RepositoriesCollapsed, s.RepositoriesWidthStyle) {
 		return
 	}
-	if r.slideDistance == 0 {
+	if slide.slideDistance == 0 {
 		m.refreshRegion(world, pencodeRefreshSourcePanel)
 		return
 	}
 	// Only the endpoints need to reconcile the lists and resize handles.
-	node, _ := world.HTMLNode(m.surface, id)
-	node.SetAttribute("style", r.style(width))
+	node, _ := world.HTMLNode(m.surface, "sc-repositories")
+	node.SetAttribute("style", slide.style(s.RepositoriesWidthStyle))
 	m.app.RequestRender()
 }
 
-func (m *workspaceModel) renderSidebar(view *htmlui.View) {
+func (m *workspaceModel) renderActivityBar(view *htmlui.View) {
 	project := m.activeProjectState()
+	visible := project != nil && !project.Loose
+	setPanelVisible(view, "activity-bar", visible)
+	if !visible {
+		return
+	}
+	tree, graph := !project.sidebarCollapsed, project.sourceControl.Active == "code-graph"
+	view.Attr("file-tree", "aria-expanded", boolAttribute(tree))
+	view.Attr("code-graph", "aria-pressed", boolAttribute(graph))
+	view.Attr("file-tree-icon", "src", m.activityIcon("icons/folders.svg", tree))
+	view.Attr("code-graph-icon", "src", m.activityIcon("icons/code-graph.svg", graph))
+}
+
+func (m *workspaceModel) activityIcon(source string, active bool) string {
+	if active {
+		return m.themedIcon(source, "activityBar.foreground")
+	}
+	return m.themedIcon(source, "activityBar.inactiveForeground")
+}
+
+func (m *workspaceModel) renderSidebar(view *htmlui.View) {
 	hidden := m.sidebarHidden()
 	sliding := m.resize.slideDistance > 0
-	setPanelVisible(view, "sidebar-collapsed", project != nil && !project.Loose && project.sidebarCollapsed && !sliding)
 	setPanelVisible(view, "sidebar", !hidden || sliding)
 	setPanelVisible(view, "sidebar-resize", !hidden && !sliding)
 	class, style := "pencode-workspace", m.resize.style(m.sidebarWidthStyle)
@@ -372,4 +380,18 @@ func (m *workspaceModel) renderWorkbenchResize(view *htmlui.View) {
 	}
 	view.Attr("sidebar-resize", "class", sidebar)
 	view.Attr("panel-resize", "class", bottom)
+	if m.bottom.active == pencodePanelDebug {
+		view.Attr("debug-stack", "style", m.debug.stackStyle)
+		view.Attr("debug-output", "style", m.debug.outputStyle)
+		for _, handle := range [...]struct {
+			ref    string
+			target pencodeResizeTarget
+		}{{"debug-stack-resize", pencodeResizeDebugStack}, {"debug-output-resize", pencodeResizeDebugOutput}} {
+			class := "pencode-sidebar-resize"
+			if m.resize.target == handle.target {
+				class += " resizing"
+			}
+			view.Attr(handle.ref, "class", class)
+		}
+	}
 }

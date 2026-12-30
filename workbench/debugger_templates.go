@@ -92,11 +92,17 @@ func (m *workspaceModel) toggleDebugTemplateMenu(world *module.Content) {
 	if world == nil {
 		return
 	}
-	if entity, ok := world.HTMLControl(m.surface, "debug-add"); ok && !world.Has[engineui.TextFieldKeyHandler](entity) {
-		_ = world.Insert(entity, engineui.TextFieldKeyHandler{Handle: m.menuActivationHandled})
+	ref := "debug-add"
+	if len(u.configs) != 0 {
+		ref = "debug-config"
+	}
+	if entity, ok := world.HTMLControl(m.surface, ref); ok && !world.Has[engineui.TextFieldKeyHandler](entity) {
+		_ = world.Insert(entity, engineui.TextFieldKeyHandler{Handle: func(state *input.State) bool {
+			return m.debug.adding || m.menuActivationHandled(state)
+		}})
 	}
 	root, rootOK := world.HTMLNode(m.surface, "pencode-root")
-	anchor, anchorOK := world.HTMLNode(m.surface, "debug-add")
+	anchor, anchorOK := world.HTMLNode(m.surface, ref)
 	if !rootOK || !anchorOK {
 		return
 	}

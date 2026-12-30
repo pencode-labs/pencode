@@ -9,7 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix"
 	"github.com/pencode-labs/pencode/connection"
 	"github.com/pencode-labs/pencode/internal/desktopopen"
 	"github.com/pencode-labs/pencode/internal/environment"
@@ -109,7 +109,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "Pencode profiling:", err)
 	}
 	defer recorder.Close()
-	compiled, source, err := project.OpenModuleProject()
+	compiled, source, err := onix.OpenModuleProject()
 	if err != nil {
 		panic(err)
 	}

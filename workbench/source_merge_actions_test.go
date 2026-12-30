@@ -89,11 +89,11 @@ func TestSourceControlStageAllMergeChanges(t *testing.T) {
 
 func TestSourceControlMergeGraphCommit(t *testing.T) {
 	for _, tc := range [...]struct {
-		name, ref, subject string
+		name, ref, source, subject string
 	}{
-		{"local", "refs/heads/fix/合并,标题", "Merge branch 'fix/合并,标题' into main"},
-		{"remote", "refs/remotes/origin/topic", "Merge remote-tracking branch 'origin/topic' into main"},
-		{"unlabelled", "", ""},
+		{"local", "refs/heads/fix/合并,标题", "fix/合并,标题", "Merge branch 'fix/合并,标题' into main"},
+		{"remote", "refs/remotes/origin/topic", "origin/topic", "Merge remote-tracking branch 'origin/topic' into main"},
+		{"unlabelled", "", "topic", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := sourceTestRepository(t)
@@ -116,6 +116,26 @@ func TestSourceControlMergeGraphCommit(t *testing.T) {
 			s.Snapshot = sourceTestSnapshot(t, r)
 			s.MenuHash = topic
 			m.sourceAction("sc-op:merge")
+			label := "源分支"
+			if tc.ref == "" {
+				label = "源提交"
+			}
+			var view sourceVNodeView
+			if n := testing.AllocsPerRun(10, func() {
+				view.reset()
+				m.renderSourcePrompt(&view)
+			}); n != 0 {
+				t.Fatalf("merge prompt allocated %g times", n)
+			}
+			var text []string
+			for _, g := range view.groups[:view.used] {
+				if g.node.Text != "" {
+					text = append(text, g.node.Text)
+				}
+			}
+			if !slices.Equal(text, []string{"确认合并", label, tc.source, topic[:8], "合并到", "main", "取消", "合并"}) {
+				t.Fatalf("unexpected merge prompt: %q", text)
+			}
 			if tc.name == "local" {
 				// A ref update while the prompt is open must not change the merge parent.
 				sourceTestGit(t, r, "update-ref", tc.ref, before)

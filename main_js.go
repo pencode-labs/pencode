@@ -5,7 +5,6 @@ import (
 	"errors"
 
 	"github.com/onix-engine/onix"
-	"github.com/onix-engine/onix/project"
 	"github.com/pencode-labs/pencode/client"
 	"github.com/pencode-labs/pencode/connection"
 	"github.com/pencode-labs/pencode/remote"
@@ -19,7 +18,7 @@ func main() {
 }
 
 func runBrowser() error {
-	compiled, source, err := project.OpenModuleProject()
+	compiled, source, err := onix.OpenModuleProject()
 	if err != nil {
 		return err
 	}

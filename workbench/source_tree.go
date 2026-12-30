@@ -20,7 +20,7 @@ type sourceTreeRow struct {
 }
 
 var sourceChangeGroups = [...]struct{ Kind, Label string }{
-	{"merge", "Merge Changes"}, {"staged", "Staged Changes"}, {"changes", "Changes"},
+	{"merge", "合并更改"}, {"staged", "暂存的更改"}, {"changes", "更改"},
 }
 
 type sourceRowRange struct{ First, End int }

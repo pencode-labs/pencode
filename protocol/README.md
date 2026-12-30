@@ -1,4 +1,6 @@
-# Pencode CS v33
+# Pencode CS v34
+
+v34 的 ExtensionInfo 包含扩展图标路径和 SVG 数据，禁用的扩展也可展示图标。客户端和服务端需同时更新。
 
 v33 增加 GitSnapshotOpen 和 GitSnapshotClose，供历史代码图谱在工作区主机上分析指定提交。客户端和服务端需同时更新。
 
@@ -165,7 +167,7 @@ PathSearch 将索引快照中的路径以 NUL 分隔，交给随服务端发布�
 
 解析会话由客户端分配 ID，每连接最多 8 个，初始 baseVersion 为 0。增量范围采用 UTF-8 字节边界；结果只包含语言和 capture，不含颜色、字体、HTML、ECS 或 GPU 数据。captures 编码为 `prefix:u32, removed:u32, inserted:u32 + {start:u32, end:u32, captureID:u32, [name:string, scopes:string]}[inserted]`。保留上次结果的前 prefix 项，将之后的 removed 项替换为传回的 inserted 项，并将剩余后缀的起止位置加上本次源码字节长度变化。服务端比较解析后的真实 capture，允许多行注释等语法变化扩大替换范围；初次返回完整列表。名称表在解析会话内保留，captureID 从零递增；ID 首次出现时紧跟类别名称和空格分隔的完整 TextMate scope 栈，后续复用 ID。释放会话后清空 capture 和名称表。本地按主题和 capture 映射着色，主题切换不发送解析请求。
 
-`ExtensionInfo` 按顺序编码为 `id:string, name:string, version:string, publisher:string, description:string, entry:string, args:string[], disabled:u32, path:string, problem:string`。路径属于服务端文件系统；GUI 仅用于展示，不据此读取或执行。contributions 使用现有 peb v20 编码，CS 与 peb 的帧版本独立。
+`ExtensionInfo` 按顺序编码为 `id:string, name:string, version:string, publisher:string, description:string, icon:string, iconSVG:bytes, entry:string, args:string[], disabled:u32, path:string, problem:string`。路径属于服务端文件系统；GUI 仅用于展示，不据此读取或执行。contributions 使用现有 peb v20 编码，CS 与 peb 的帧版本独立。
 
 扩展安装是单连接事务：同时最多两个暂存包；文件路径必须是有效相对路径，拒绝符号链接和特殊文件，单包最多 256 MiB / 4096 项。Prepare 在暂存目录执行 peb 注册；GUI 完成字体、主题和图标验证后调用 Commit 发布，失败调用 Abort 清理。禁用、卸载和连接关闭撤销资源句柄并回收扩展进程，未提交的暂存包随连接释放。禁用扩展的 Load 返回零句柄，不执行扩展或占用注册预算。
 

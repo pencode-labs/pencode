@@ -877,10 +877,7 @@ func (s *pencodeExtensionTextSelection) sync(world *module.Content, m *workspace
 				stack, _ := world.Get[scene.UIStackIndex](span.entity)
 				sprite := scene.NewSprite2D()
 				sprite.Width, sprite.Height, sprite.Shape = rect.Width, rect.Height, scene.RoundedRectShape2D(color, 0)
-				if parent, _ := world.Get[scene.Parent](entity); parent.Entity != span.entity {
-					// Parent is protected; Insert performs the module's reparent operation.
-					changed = world.Insert(entity, scene.Parent{Entity: span.entity}) == nil || changed
-				}
+				changed = setVisualParent(world, entity, span.entity) || changed
 				changed = world.SetIfChanged(entity, scene.UITransformFromXY(rect.X, rect.Y)) || changed
 				changed = world.SetIfChanged(entity, scene.Size2D{Width: rect.Width, Height: rect.Height}) || changed
 				changed = world.SetIfChanged(entity, stack+1) || changed

@@ -24,53 +24,53 @@ func (s graphScope) contains(name string) bool {
 	return ok
 }
 
+// Preserve the sorted Git records for files reached later through the LSP.
+// Apply the same comparison to the selection and its callers.
+func (b *graphScan) change(name string) sourceFile {
+	i, ok := slices.BinarySearchFunc(b.files, name, compareSourceFilePath)
+	if !ok {
+		return sourceFile{}
+	}
+	f := b.files[i]
+	switch b.scope.group {
+	case "staged":
+		if f.Conflict || f.Index == ' ' || f.Index == '?' {
+			return sourceFile{}
+		}
+		f.Work = ' '
+	case "changes":
+		if f.Conflict || f.Work == ' ' {
+			return sourceFile{}
+		}
+		// The unstaged comparison starts at the index, even after a rename.
+		if f.Index != '?' {
+			f.Index, f.Previous = ' ', ""
+		}
+	case "merge":
+		if !f.Conflict {
+			return sourceFile{}
+		}
+	}
+	return f
+}
+
 // Discover the paths before reading blobs, computing diffs or starting LSP.
 // Never replace a vanished selection with unrelated files on refresh.
-func (b *graphScan) selectChanges(files []sourceFile) []sourceFile {
-	if b.scope.group != "" {
-		i, ok := slices.BinarySearchFunc(files, b.scope.paths[0], compareSourceFilePath)
-		if !ok {
-			return nil
-		}
-		f := &files[i]
-		switch b.scope.group {
-		case "staged":
-			if f.Conflict || f.Index == ' ' || f.Index == '?' {
-				return nil
-			}
-			f.Work = ' '
-		case "changes":
-			if f.Conflict || f.Work == ' ' {
-				return nil
-			}
-			// The unstaged comparison starts at the index, even for a
-			// newly staged or renamed path with subsequent edits.
-			if f.Index != '?' {
-				f.Index, f.Previous = ' ', ""
-			}
-		case "merge":
-			if !f.Conflict {
-				return nil
-			}
-		}
-		return files[i : i+1]
-	}
-	options := make([]string, len(files))
-	selected := files[:0]
-	for i, file := range files {
+func (b *graphScan) selectChanges() {
+	options := make([]string, len(b.files))
+	selected := 0
+	for i, file := range b.files {
 		options[i] = file.Path
-		if b.scope.contains(file.Path) {
-			selected = append(selected, file)
+		if selected < len(b.scope.paths) && b.scope.paths[selected] == file.Path {
+			selected++
 		}
 	}
-	slices.Sort(options)
 	b.delta.options = options
-	if len(files) == 1 && len(b.scope.paths) == 0 {
+	if len(options) == 1 && len(b.scope.paths) == 0 {
 		b.scope.paths = options
-		return files
+		return
 	}
-	b.delta.choose = len(selected) == 0 || len(selected) != len(b.scope.paths)
-	return selected
+	b.delta.choose = selected == 0 || selected != len(b.scope.paths)
 }
 
 type graphPickEntry struct {

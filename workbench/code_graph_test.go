@@ -66,7 +66,7 @@ func TestCodeGraphChooseChanges(t *testing.T) {
 	sourceWait(t, app, m)
 	m.languages.servers = nil
 	click := func(ref string) { t.Helper(); editorContextClick(t, app, m, state, ref) }
-	click("sidebar-code-graph")
+	click("code-graph")
 	tab := m.sourceState().activeTab()
 	g := tab.graph
 	wait := func() {
@@ -395,7 +395,7 @@ func TestCodeGraphCommentEdits(t *testing.T) {
 			d.client = &lsp.Client{Encoding: lsp.UTF16}
 			d.declare(graphSymbol{Name: "run", Kind: 6, Range: lsp.Range{End: lsp.Position{Line: len(d.rowIndex)}}})
 			b := graphScan{index: make(map[graphKey]int)}
-			b.seed(d)
+			b.addEdits(d, 0)
 			if len(b.queue) != 0 || len(b.delta.changes) != 1 || len(b.delta.nodes) != 1 || b.delta.nodes[0].name != tt.path {
 				t.Fatalf("comment edits should be review-only: %+v, queue %v", b.delta, b.queue)
 			}
@@ -414,7 +414,7 @@ func TestCodeGraphMixedComments(t *testing.T) {
 	d.client = &lsp.Client{Encoding: lsp.UTF16}
 	d.declare(graphSymbol{Name: "run", Kind: 12, Range: lsp.Range{End: lsp.Position{Line: 6}}})
 	b := graphScan{index: make(map[graphKey]int)}
-	b.seed(d)
+	b.addEdits(d, 0)
 	if len(b.queue) != 1 || len(b.delta.nodes) != 1 || b.delta.nodes[0].anchor != d.rowIndex[3] {
 		t.Fatalf("wanted one chain anchored on send: %+v", b.delta)
 	}
@@ -485,9 +485,9 @@ func Daily(n int) {
 			t.Fatalf("unexpected impact for %+v: files %v, links %+v", scope, g.files, g.edges)
 		}
 		for name, want := range map[string][]string{
-			"daily.go":  {"\tBuild(n)", "\tBuild(n+1)"},
-			"build.go":  {"func Build(n int) {"},
-			"caller.go": {"func Caller() {", " Daily(2)"},
+			"daily.go":  {"func Daily(n int) {", "\tBuild(n)", "\tBuild(n+1)", "}"},
+			"build.go":  {"func Build(n int) {", "}"},
+			"caller.go": {"func Caller() {", " Daily(2)", "}"},
 		} {
 			var got []string
 			c := &g.cards[g.files[name]]
@@ -504,6 +504,65 @@ func Daily(n int) {
 			if g.nodes[e.from].name == "Daily" && e.row != 6 || g.nodes[e.to].name == "Daily" && e.y2 != g.cards[g.files["daily.go"]].lineY(6) {
 				t.Fatalf("wrong change anchor %+v", e)
 			}
+		}
+	}
+}
+
+func TestCodeGraphCallerChanges(t *testing.T) {
+	command, err := exec.LookPath("gopls")
+	if err != nil {
+		t.Skip("gopls unavailable")
+	}
+	r := sourceTestRepository(t)
+	sourceTestWrite(t, r, "go.mod", "module example.com/chain\n\ngo 1.26.0\n")
+	write := func(value int) {
+		sourceTestWrite(t, r, "root.go", fmt.Sprintf("package demo\nfunc Root(i int) int { return i + %d }\n", value))
+		sourceTestWrite(t, r, "caller.go", fmt.Sprintf("package demo\nfunc Caller() int {\n n := %d\n println(n)\n return Root(n + %d)\n}\n", value, value))
+	}
+	write(1)
+	sourceTestGit(t, r, "add", ".")
+	sourceTestGit(t, r, "commit", "-m", "base")
+	write(2)
+	sourceTestGit(t, r, "commit", "-am", "update")
+	hash := sourceTestGit(t, r, "rev-parse", "HEAD")
+	write(3)
+	sourceTestGit(t, r, "add", ".")
+	write(4)
+	launch := languageLaunch{server: extensions.LanguageServer{LanguageServer: peb.LanguageServer{
+		Command: command, LanguageID: "go", Selectors: []peb.DocumentSelector{{Match: peb.FileSuffix, Pattern: ".go"}},
+	}}}
+	for _, tt := range []struct {
+		group, revision, before, after string
+		fromFiles                      bool
+	}{
+		{"", "", "2", "4", false},
+		{"", "", "2", "4", true},
+		{"staged", "", "2", "3", false},
+		{"changes", "", "3", "4", false},
+		{"history", hash, "1", "2", false},
+	} {
+		scope := graphScope{paths: []string{"root.go"}, group: tt.group, fromFiles: tt.fromFiles}
+		g := scanGraph(t, r, tt.revision, scope, launch)
+		g.layout()
+		if len(g.cards) != 2 || len(g.edges) != 1 || len(g.changes) != 1 || len(g.columns[-1]) != 1 {
+			t.Fatalf("%+v: unexpected graph %v, %d links, %d roots", tt, g.files, len(g.edges), len(g.changes))
+		}
+		c := &g.cards[g.columns[-1][0]]
+		if !c.caller || !c.file.changed || c.file.path != "caller.go" || len(c.slots) != 5 || c.lines[c.slots[2].right].node >= 0 || c.file.rows[c.lines[c.slots[4].right].row].text != "}" {
+			t.Fatalf("%+v: missing caller declaration, two edits or folded gap: %+v", tt, c.slots)
+		}
+		for i, prefix := range map[int]string{1: " n := ", 3: " return Root(n + "} {
+			pair := c.slots[i]
+			if pair.left < 0 || pair.right < 0 {
+				t.Fatalf("%+v: missing side at %d", tt, i)
+			}
+			left, right := c.file.rows[c.lines[pair.left].row], c.file.rows[c.lines[pair.right].row]
+			if !strings.HasPrefix(left.text, prefix+tt.before) || !strings.HasPrefix(right.text, prefix+tt.after) {
+				t.Fatalf("%+v: wrong caller diff %q -> %q", tt, left.text, right.text)
+			}
+		}
+		if e := g.edges[0]; e.row != c.lines[c.slots[3].right].row || e.y1 != c.lineY(e.row) {
+			t.Fatalf("%+v: wrong call anchor %+v", tt, e)
 		}
 	}
 }
@@ -661,7 +720,7 @@ func TestCodeGraphPlainFileWithoutGit(t *testing.T) {
 	}
 	r.Root = workspace.Path
 	const name = "notes.txt"
-	text := strings.Repeat("no symbols\n", 12) + strings.Repeat("x", graphCodeColumns*2+1)
+	text := strings.Repeat("no symbols\n", 12) + strings.Repeat("x", graphDiffColumns*2+1)
 	sourceTestWrite(t, r, name, text)
 	g := scanGraph(t, r, "", graphScope{paths: []string{name}, fromFiles: true})
 	if len(g.cards) != 0 {
@@ -752,14 +811,13 @@ func TestCodeGraphDocumentSymbolOwnership(t *testing.T) {
 	if err := json.Unmarshal([]byte(`[{"name":"Box","kind":5,"range":{"start":{"line":0},"end":{"line":6}},"children":[{"name":"compute","kind":6,"selectionRange":{"start":{"line":1,"character":3}},"range":{"start":{"line":1},"end":{"line":5}},"children":[{"name":"local","kind":13,"range":{"start":{"line":3},"end":{"line":4}}}]}]}]`), &items); err != nil {
 		t.Fatal(err)
 	}
-	d := graphDocument{owners: make([]int, 7)}
+	d := graphDocument{file: &graphFile{path: "code.ts"}, owners: make([]int, 7)}
 	d.declarations(items)
-	if s := d.owner(3); s.Name != "compute" || s.SelectionRange.Start.Character != 3 || d.owner(5).Name != "Box" || d.owner(6).Name != "" {
+	if s := d.owner(3); s.Name != "compute" || s.parent != 1 || s.SelectionRange.Start.Character != 3 || d.owner(5).Name != "Box" || d.owner(6).Name != "" {
 		t.Fatalf("unexpected owner %+v", s)
 	}
 	d.client = &lsp.Client{}
 	b := graphScan{sourceRepository: sourceRepository{Root: t.TempDir()}, index: make(map[graphKey]int)}
-	d.file = &graphFile{path: "code.ts"}
 	for range 10 {
 		b.node(&d, d.owner(3), 3, 0, graphBoth, 0)
 	}
@@ -768,6 +826,166 @@ func TestCodeGraphDocumentSymbolOwnership(t *testing.T) {
 	}
 	if b.document(lsp.FileURI(filepath.Join(t.TempDir(), "outside.go"))) != nil {
 		t.Fatal("read reference outside repository")
+	}
+}
+
+func TestCodeGraphPHPMethodBlocks(t *testing.T) {
+	r := sourceTestRepository(t)
+	name := "notice/app/logic/build/" + strings.Repeat("module/", 8) + "Plan.php"
+	const old = `<?php
+class Plan {
+    private static function autoPlans(int $level): iterable
+    {
+        $text = "} function fake() {";
+        // } class Hidden {
+        if ($level) {
+            yield 1;
+        }
+        yield 2;
+    }
+    public function collect() {
+        return 3;
+    }
+}
+`
+	sourceTestWrite(t, r, name, old)
+	sourceTestGit(t, r, "add", ".")
+	sourceTestGit(t, r, "commit", "-m", "base")
+	sourceTestWrite(t, r, name, strings.NewReplacer("1;", "4;", "2;", "5;", "3;", "6;").Replace(old))
+	g := scanGraph(t, r, "", graphScope{})
+	g.width, g.height, g.scale = graphCardWidth, 500, 1
+	g.layout()
+	if len(g.changes) != 2 || len(g.cards) != 1 {
+		t.Fatalf("expected two methods on one card, got %+v", g.nodes)
+	}
+	c := &g.cards[0]
+	var visible []int
+	for i, pair := range c.slots {
+		line := c.lines[pair.right]
+		if line.node < 0 {
+			visible = append(visible, 0)
+			continue
+		}
+		row := c.file.rows[line.row]
+		visible = append(visible, row.number)
+		if row.kind == sourceAdded {
+			id, focus := g.hit(graphCardWidth-10, float32(graphHeader+i*graphLineHeight+10))
+			if id != line.node || focus != line.row || c.lineY(focus) != c.lineY(focus-1) {
+				t.Fatalf("line %d selected node %d, row %d, slots %+v", row.number, id, focus, c.slots)
+			}
+		}
+	}
+	if !slices.Equal(visible, []int{2, 3, 4, 0, 8, 0, 10, 11, 12, 13, 14, 15}) {
+		t.Fatalf("unexpected source lines, 0 marks a fold: %v", visible)
+	}
+	m := &workspaceModel{backend: r.Backend}
+	defer m.closeHighlightWorker()
+	var view sourceVNodeView
+	view.reset()
+	g.renderPlane(m, &view)
+	text := hoverNodeText(view.nodes())
+	if strings.Count(text, "private static function autoPlans(int $level): iterable") != 1 ||
+		strings.Count(text, "public function collect() {") != 1 || strings.Count(text, "...") != 2 ||
+		strings.Contains(text, "Plan::") || strings.Contains(text, "fake") {
+		t.Fatalf("missing PHP method context in %q", text)
+	}
+}
+
+func TestCodeGraphRenamedMethodBlock(t *testing.T) {
+	const old = `<?php
+class Plans
+{
+    private static function autoPlan(
+        int $level
+    ): iterable
+    {
+        prepare();
+        yield 1;
+        finish();
+    }
+}
+`
+	current := strings.NewReplacer("autoPlan(", "autoPlans(", "yield 1", "yield 2").Replace(old)
+	d := graphReview(&graphFile{path: "Plans.php"}, current, old, "@@ -4 +4 @@\n@@ -9 +9 @@", true)
+	// LSP supplies declaration extents but not the lines of the opening braces.
+	symbol := func(name string, kind graphSymbolKind, first, end int) graphDocumentSymbol {
+		at := lsp.Position{Line: first}
+		return graphDocumentSymbol{graphSymbol: graphSymbol{Name: name, Kind: kind,
+			Range: lsp.Range{Start: at, End: lsp.Position{Line: end}}, SelectionRange: lsp.Range{Start: at}}}
+	}
+	class := symbol("Plans", 5, 1, 12)
+	class.Children = []graphDocumentSymbol{symbol("autoPlans", 6, 3, 11)}
+	d.declarations([]graphDocumentSymbol{class})
+	b := graphScan{index: make(map[graphKey]int)}
+	b.addEdits(d, 0)
+	var g codeGraph
+	g.merge(b.delta)
+	g.layout()
+	c := &g.cards[0]
+	var got []string
+	for _, pair := range c.slots {
+		line := c.lines[pair.right]
+		switch {
+		case line.node < 0:
+			got = append(got, "...")
+		case pair.left != pair.right:
+			got = append(got, c.file.rows[c.lines[pair.left].row].text, c.file.rows[line.row].text)
+		default:
+			got = append(got, c.file.rows[line.row].text)
+		}
+	}
+	want := []string{"class Plans", "{", "    private static function autoPlan(", "    private static function autoPlans(",
+		"        int $level", "    ): iterable", "    {", "...", "        yield 1;", "        yield 2;", "...", "    }", "}"}
+	if len(g.changes) != 1 || !slices.Equal(got, want) {
+		t.Fatalf("expected one method with a paired rename and edit, got %q", got)
+	}
+}
+
+func TestCodeGraphAdjacentMethods(t *testing.T) {
+	const old = "package demo\nfunc (b *Box[K, V]) Run() { f() }\nfunc (c Cache) Run() { f() }\n"
+	d := graphReview(&graphFile{path: "main.go"}, strings.ReplaceAll(old, "f()", "g()"), old, "@@ -2,2 +2,2 @@", true)
+	d.goDeclarations()
+	b := graphScan{index: make(map[graphKey]int)}
+	b.addEdits(d, 0)
+	g := codeGraph{scale: 1}
+	g.merge(b.delta)
+	g.layout()
+	c := &g.cards[0]
+	if len(c.slots) != 2 || len(g.nodes) != 2 {
+		t.Fatalf("one-line methods should appear exactly once: %+v, %+v", g.nodes, c.slots)
+	}
+	for i := range 2 {
+		if c.lineY(1+i) != c.lineY(3+i) {
+			t.Fatalf("method %d lost its paired row: %+v", i, c.slots)
+		}
+		for side := range 2 {
+			id, row := g.hit(float32(20+side*graphCardWidth/2), float32(c.lineY(1+i)))
+			if id != i || row != 1+i+2*side {
+				t.Fatalf("method %d, side %d hit node %d row %d", i, side, id, row)
+			}
+		}
+	}
+}
+
+func TestCodeGraphRelatedMethods(t *testing.T) {
+	const old = "package demo\nfunc A() {\n f()\n}\nfunc B() {\n f()\n}\n"
+	d := graphReview(&graphFile{path: "caller.go"}, strings.ReplaceAll(old, "f()", "g()"), old, "@@ -3 +3 @@\n@@ -6 +6 @@", true)
+	d.goDeclarations()
+	d.client = &lsp.Client{Encoding: lsp.UTF16}
+	b := graphScan{scope: graphScope{full: true}, index: make(map[graphKey]int)}
+	b.node(d, d.owner(5), d.rowIndex[5], -1, graphUp, 1)
+	g := codeGraph{scale: 1}
+	g.merge(b.delta)
+	g.layout()
+	if len(g.changes) != 0 || len(b.queue) != 1 || len(g.cards) != 1 {
+		t.Fatalf("related edits seeded extra changes or traversals: %+v, %+v", g.changes, b.queue)
+	}
+	c := &g.cards[0]
+	for line, want := range map[int]string{2: "A", 5: "B"} {
+		id, row := g.hit(-graphPitchX+graphCardWidth-5, float32(c.lineY(d.rowIndex[line])))
+		if id < 0 || g.nodes[id].name != want || row != d.rowIndex[line] {
+			t.Fatalf("caller edit in %s points at node %d row %d", want, id, row)
+		}
 	}
 }
 
@@ -789,7 +1007,12 @@ func TestCodeGraphTabAndViewport(t *testing.T) {
 	sourceWait(t, app, m)
 	m.languages.servers = nil
 	click := func(ref string) { t.Helper(); editorContextClick(t, app, m, state, ref) }
-	click("sidebar-code-graph")
+	checkGraph := func(active bool) {
+		t.Helper()
+		checkActivityButton(t, m, "code-graph", "aria-pressed", "icons/code-graph.svg", active)
+	}
+	checkGraph(false)
+	click("code-graph")
 	tab := s.activeTab()
 	if tab == nil || tab.graph == nil || tab.textDiff() || tab.Preview || m.languageDiffTab() != nil {
 		t.Fatal("expected pinned graph tab")
@@ -808,6 +1031,7 @@ func TestCodeGraphTabAndViewport(t *testing.T) {
 		}
 	}
 	settle()
+	checkGraph(true)
 	if len(g.nodes) != 160 || len(g.cards) != 1 || len(g.changes) != 160 || len(s.Tabs) != 1 {
 		t.Fatalf("got %d nodes, %d tabs", len(g.nodes), len(s.Tabs))
 	}
@@ -894,13 +1118,15 @@ func TestCodeGraphTabAndViewport(t *testing.T) {
 	m.selectTab("resources/main.go")
 	m.sourceChanged()
 	languageInteractionStep(t, app)
-	click("sc-tab:code-graph")
+	checkGraph(false)
+	click("code-graph")
 	if s.activeTab() != tab || g.y != pan {
 		t.Fatal("view not preserved")
 	}
 	m.activeProjectState().sidebarCollapsed = true
 	m.sourceChanged()
 	languageInteractionStep(t, app)
+	checkGraph(true)
 	click("code-graph")
 	if s.activeTab() != tab || len(s.Tabs) != 1 {
 		t.Fatal("graph duplicated")
@@ -914,6 +1140,46 @@ func TestCodeGraphTabAndViewport(t *testing.T) {
 	click("sc-close-tab:code-graph")
 	if s.visible() || len(s.Tabs) != 0 || m.activePath != "resources/main.go" {
 		t.Fatal("closing graph did not restore editor")
+	}
+}
+
+func TestCodeGraphSplitRows(t *testing.T) {
+	long := strings.Repeat("x", graphDiffColumns+1)
+	short := strings.Repeat("y", 64)
+	file := &graphFile{path: "diff.txt"}
+	graphReview(file, short+"\n"+long+"\nkeep\nextra\n", long+"\n"+short+"\ngone\nkeep\n", "@@ -1,3 +1,2 @@\n@@ -4,0 +4 @@\n", true)
+	g := codeGraph{scale: 1, selected: -1}
+	g.merge(graphDelta{nodes: []graphNode{{file: file, focus: 3, anchor: 3}}, changes: []graphRegion{{0, 5, 0, 0}, {6, 7, 6, 0}}})
+	g.layout()
+	c := &g.cards[0]
+	if len(c.slots) != 7 || c.lineY(0) != c.lineY(3) || c.lineY(1) != c.lineY(4) || c.lineY(2) != c.lineY(4)+2*graphLineHeight {
+		t.Fatalf("misaligned replacement rows: %+v", c.slots)
+	}
+	for i, want := range [][2]int{{0, 3}, {0, -1}, {1, 4}, {-1, 4}, {2, -1}, {5, 5}, {-1, 6}} {
+		pair := c.slots[i]
+		for side, index := range [2]int{pair.left, pair.right} {
+			if want[side] < 0 {
+				if index >= 0 {
+					t.Fatalf("expected blank side %d at %d", side, i)
+				}
+				continue
+			}
+			if index < 0 || c.lines[index].row != want[side] {
+				t.Fatalf("slot %d side %d points to wrong line: %+v", i, side, pair)
+			}
+			if i != 5 {
+				y := graphHeader + i*graphLineHeight + graphLineHeight/2
+				if _, row := g.hit(float32(side*graphCardWidth/2+20), float32(y)); row != want[side] {
+					t.Fatalf("slot %d side %d hit row %d", i, side, row)
+				}
+			}
+		}
+	}
+	if file.rows[1].currentLine != 1 || file.rows[2].currentLine != 2 {
+		t.Fatal("old lines must navigate to their replacement or the next surviving line")
+	}
+	if c.anchorY(4, graphDiffColumns) != c.lineY(4)+graphLineHeight {
+		t.Fatal("continuation anchor missed its visual row")
 	}
 }
 
@@ -979,7 +1245,7 @@ func TestCodeGraphSyntaxHighlight(t *testing.T) {
 		t.Fatalf("warm highlighted plane allocated %g times", n)
 	}
 	g.selectNode(-1)
-	g.x = -1000
+	g.x = -graphPitchX
 	render()
 	if len(g.highlights) != 0 {
 		t.Fatal("offscreen file retained its syntax paint")
@@ -1344,6 +1610,25 @@ func TestCodeGraphSourceFileMenus(t *testing.T) {
 		return tab
 	}
 	index := open("staged", "", committed, staged)
+	languageInteractionStep(t, app)
+	card := editorContextBounds(t, m, "cg-node-0")
+	var oldX, oldY, newX, newY float32
+	for entity, values := range m.fontResources.Query2[scene.Text2D, scene.UIGlobalTransform]() {
+		if visible, _ := m.fontResources.Get[scene.Visibility](entity); !visible.Visible {
+			continue
+		}
+		matrix := values.B.Ref().Matrix
+		text := values.A.Ref().Value.String()
+		switch {
+		case strings.Contains(text, "Committed"):
+			oldX, oldY = matrix[12], matrix[13]
+		case strings.Contains(text, "Staged"):
+			newX, newY = matrix[12], matrix[13]
+		}
+	}
+	if oldX <= card.X || newX <= card.X+card.Width/2 || math.Abs(float64(newX-oldX-card.Width/2)) > 3 || oldY != newY {
+		t.Fatalf("expected aligned old and new columns in %+v, got (%g,%g) and (%g,%g)", card, oldX, oldY, newX, newY)
+	}
 	work := open("changes", "", staged, working)
 	click("sc-commit:" + hash)
 	sourceWait(t, app, m)
@@ -1400,7 +1685,7 @@ func TestCodeGraphCommitMenu(t *testing.T) {
 	if f := two.graph.cards[0].file; f.current != after || f.previous != base {
 		t.Fatal("commit must be compared to its parent")
 	}
-	click("sidebar-code-graph")
+	click("code-graph")
 	if s.activeTab().Revision != "" || s.activeTab().Key != "code-graph" || open(next) != two || len(s.Tabs) != 3 {
 		t.Fatal("commit graphs and worktree graph must have distinct stable tabs")
 	}

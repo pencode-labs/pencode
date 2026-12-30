@@ -23,14 +23,13 @@ func (p *gitAnnotationPaint) sync(world *module.Content, m *workspaceModel, text
 	editor := &m.editor
 	a := editor.git
 	if !world.IsAlive(p.lane) {
-		bundle := ecs.NewBundle(8)
+		bundle := ecs.NewBundle(10)
 		bundle.Put(scene.UITransformFromXY(x, 0))
 		bundle.Put(scene.UIGlobalTransform{})
 		bundle.Put(scene.Parent{Entity: editor.gutter})
 		bundle.Put(scene.AnchorTopLeft)
 		bundle.Put(scene.Visibility{Visible: true})
 		bundle.Put(scene.InputTarget2D{Width: width, Height: height})
-		bundle.Put(scene.InputRoute2D{Handle: editor.routeGitAnnotationWheel})
 		bundle.Put(stack)
 		p.lane = world.Spawn(bundle)
 
@@ -102,6 +101,19 @@ func (p *gitAnnotationPaint) sync(world *module.Content, m *workspaceModel, text
 	for _, entity := range p.backgrounds[used:] {
 		world.SetIfChanged(entity, scene.Visibility{})
 	}
+}
+
+// Input routes belong to the host. Only forward wheel events so clicking the
+// annotation lane cannot move the caret or start a text selection.
+func (editor *pencodeEditor) bindGitAnnotationWheel(world *ecs.World) error {
+	if editor.git == nil {
+		return nil
+	}
+	lane := editor.git.paint.lane
+	if lane == 0 || world.Has[scene.InputRoute2D](lane) {
+		return nil
+	}
+	return world.Insert(lane, scene.InputRoute2D{Handle: editor.routeGitAnnotationWheel})
 }
 
 func (editor *pencodeEditor) routeGitAnnotationWheel(world *ecs.World, ctx *scene.InputEventContext) {

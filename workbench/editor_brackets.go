@@ -200,7 +200,7 @@ func (editor *pencodeEditor) syncBracketBackground(world *module.Content, model 
 		*background = pencodeBracketBackground{entity: world.Spawn(bundle)}
 	}
 	// Sharing the text entity's transform keeps the rectangles aligned and clipped during scrolling.
-	world.SetIfChanged(background.entity, scene.Parent{Entity: editor.text})
+	setVisualParent(world, background.entity, editor.text)
 	world.SetIfChanged(background.entity, stack-1)
 	world.SetIfChanged(background.entity, fill)
 	layout := gutterLayoutKey(text)

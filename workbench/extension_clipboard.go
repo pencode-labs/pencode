@@ -39,7 +39,7 @@ func (s *pencodeExtensionSurface) interceptImagePaste(state *input.State, readIm
 		}
 		data, err := readImage()
 		if err != nil {
-			s.model.logOutput("Extension: "+s.owner, fmt.Sprintf("读取剪贴板图片：%v", err))
+			s.model.logOutput("Extension: "+s.owner, fmt.Sprintf("[ERROR] 读取剪贴板图片：%v", err))
 			return false
 		}
 		if len(data) == 0 {

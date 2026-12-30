@@ -3,6 +3,7 @@ package workbench
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"net"
 	"os"
 	"os/exec"
@@ -137,7 +138,7 @@ func TestDebugAddLauncherOpensProjectConfig(t *testing.T) {
 	}
 	m.debugEvent(nil, "debug-reload", "")
 	waitDebugConfigs(t, m)
-	if len(m.debug.configs) != 1 || m.debug.configs[0].Adapter != "Xdebug" || len(m.debug.options) != 1 || m.debug.message != "" {
+	if len(m.debug.configs) != 1 || m.debug.configs[0].Adapter != "Xdebug" || len(m.debug.options) != 3 || m.debug.message != "" {
 		t.Fatalf("saved launcher did not replace the empty list: %+v", m.debug)
 	}
 	data, err := os.ReadFile(filepath.Join(p.Path, f.Path))
@@ -301,13 +302,22 @@ func TestDebugPanelAndGutterInteractions(t *testing.T) {
 	if len(m.debug.configs) != 0 || len(m.debug.options) != 0 || m.bottom.active != pencodePanelDebug {
 		t.Fatalf("debug panel not loaded: %+v", m.debug)
 	}
-	for _, ref := range []string{"debug-config", "debug-add", "debug-start", "debug-stop", "debug-pane", "debug-expression"} {
+	for _, ref := range []string{"debug-add", "debug-reload", "debug-pane"} {
 		editorContextBounds(t, m, ref)
 	}
-	selector, ok := world.HTMLControl(m.surface, "debug-config")
-	control, exists := world.Get[htmlui.Control](selector)
-	if !ok || !exists || len(control.Options) != 1 || control.Options[0].Label != "暂无启动器" || !control.Disabled {
-		t.Fatalf("empty selector placeholder missing: %+v", control)
+	pane, add := editorContextBounds(t, m, "debug-pane"), editorContextBounds(t, m, "debug-add")
+	if math.Abs(float64(add.X+add.Width/2-pane.X-pane.Width/2)) > 1 || add.Y+add.Height > pane.Y+pane.Height {
+		t.Fatalf("launcher action outside empty state: pane=%v button=%v", pane, add)
+	}
+	hidden := func(ref string) {
+		t.Helper()
+		node, ok := world.HTMLNode(m.surface, ref)
+		if bounds, visible := node.Bounds(); !ok || visible && bounds.Width > 0 && bounds.Height > 0 {
+			t.Fatalf("expected %s to be hidden, got %+v", ref, bounds)
+		}
+	}
+	for _, ref := range []string{"debug-config", "debug-start", "debug-stop", "debug-columns", "debug-expression"} {
+		hidden(ref)
 	}
 	press(input.KeyF5)
 	if m.debug.loading || m.debug.startPending || m.debug.session != nil || m.debug.message != "" {
@@ -325,11 +335,16 @@ func TestDebugPanelAndGutterInteractions(t *testing.T) {
 	if len(m.debug.configs) != 2 || m.debug.configs[0].Adapter != "Xdebug" {
 		t.Fatalf("project launchers not loaded: %+v", m.debug.configs)
 	}
-	control, _ = world.Get[htmlui.Control](selector)
-	if len(control.Options) != 2 || control.Options[0].Label != "PHP" || control.Disabled || m.debug.message != "" {
+	hidden("debug-add")
+	hidden("debug-reload")
+	hidden("debug-expression")
+	editorContextBounds(t, m, "debug-start")
+	selector, _ := world.HTMLControl(m.surface, "debug-config")
+	control, ok := world.Get[htmlui.Control](selector)
+	if !ok || len(control.Options) != 4 || control.Options[0].Label != "PHP" || control.Options[2].Value != "add" || control.Options[3].Value != "reload" || control.Disabled || m.debug.message != "" {
 		t.Fatalf("launcher did not replace the placeholder: %+v", control)
 	}
-	m.debug.view = debugger.Snapshot{Revision: 1, Threads: []dap.Thread{{ID: 1, Name: "main"}, {ID: 2, Name: "worker"}}, Frames: []dap.StackFrame{{ID: 10, Name: "main"}}}
+	m.debug.view = debugger.Snapshot{Revision: 1, ThreadID: 1, FrameID: 10, Threads: []dap.Thread{{ID: 1, Name: "main"}, {ID: 2, Name: "worker"}}, Frames: []dap.StackFrame{{ID: 10, Name: "main", Source: dap.Source{Path: `C:\src\main.go`}, Line: 42}}}
 	markPencodeRootDirtyByModel(world, m)
 	languageInteractionStep(t, app)
 	checkThreads := func(want int) {
@@ -346,6 +361,9 @@ func TestDebugPanelAndGutterInteractions(t *testing.T) {
 		editorContextBounds(t, m, "debug-row:frame:10")
 	}
 	checkThreads(0)
+	if m.debug.threadName != "main" || m.debug.location != "main.go:42" {
+		t.Fatal("missing active thread or source location", m.debug.threadName, m.debug.location)
+	}
 	editorContextClick(t, app, m, state, "debug-toggle-threads")
 	checkThreads(2)
 	editorContextBounds(t, m, "debug-row:thread:1")
@@ -376,18 +394,67 @@ func TestDebugPanelAndGutterInteractions(t *testing.T) {
 	if len(project.debugBreakpoints[file.Path]) != 1 {
 		t.Fatal("gutter click did not add breakpoint")
 	}
-	editorContextBounds(t, m, "debug-bp:"+file.Path+":1")
+	bp := "debug-bp:" + file.Path + ":1"
+	editorContextBounds(t, m, bp)
+	editorContextClick(t, app, m, state, "debug-toggle-breakpoints")
+	hidden(bp)
+	editorContextClick(t, app, m, state, "debug-toggle-breakpoints")
+	editorContextBounds(t, m, bp)
+	if m.debug.breakpointCount != "1" {
+		t.Fatal("unexpected breakpoint count", m.debug.breakpointCount)
+	}
+}
+
+func TestDebugColumnResize(t *testing.T) {
+	app, m, _, state := languageInteractionFixture(t)
+	t.Cleanup(m.closeDebugger)
+	resourceTestWrite(t, m.activeProjectState(), pencodeDebugConfigPath, `[{"label":"PHP","adapter":"Xdebug","request":"launch","configuration":{}}]`)
+	editorContextClick(t, app, m, state, "status-debug")
+	waitDebugConfigs(t, m)
+	markPencodeRootDirtyByModel(m.fontResources, m)
+	languageInteractionStep(t, app)
+	width := func(id string) float32 { return editorContextBounds(t, m, id).Width }
+	for _, zoom := range []int{100, 150} {
+		m.setZoom(m.fontResources, zoom)
+		languageInteractionStep(t, app)
+		languageInteractionStep(t, app)
+		for _, ref := range []string{"debug-stack", "debug-output"} {
+			handle := editorContextBounds(t, m, ref+"-resize")
+			before, middle := width(ref), width("debug-values")
+			scale := float64(zoom) / 100
+			x, y := float64(handle.X+handle.Width/2)*scale, float64(handle.Y+handle.Height/2)*scale
+			delta := float64(24)
+			if ref == "debug-output" {
+				delta = -delta
+			}
+			state.Enqueue(input.Event{Kind: input.EventMouseDown, Button: input.MouseLeft, X: x, Y: y})
+			if zoom == 100 {
+				languageInteractionStep(t, app)
+			}
+			state.Enqueue(input.Event{Kind: input.EventMouseMove, X: x + delta*scale, Y: y})
+			state.Enqueue(input.Event{Kind: input.EventMouseUp, Button: input.MouseLeft, X: x + delta*scale, Y: y})
+			languageInteractionStep(t, app)
+			languageInteractionStep(t, app)
+			want := min(float32(24), middle-min(float32(160), width("debug-columns")*.22))
+			if m.resize.target != pencodeResizeNone || math.Abs(float64(width(ref)-before-want)) > 1 || math.Abs(float64(middle-width("debug-values")-want)) > 1 {
+				t.Fatalf("%s at %d%%: pane %g -> %g, variables %g -> %g", ref, zoom, before, width(ref), middle, width("debug-values"))
+			}
+		}
+	}
 }
 
 func TestDebugVariableAliasesHaveUniqueRows(t *testing.T) {
 	m := &workspaceModel{}
-	m.debug.view = debugger.Snapshot{Revision: 1, Scopes: []dap.Scope{{Name: "locals", VariablesReference: 1}}, Variables: map[int][]dap.Variable{1: {{Name: "a", VariablesReference: 2}, {Name: "b", VariablesReference: 2}}, 2: {{Name: "child", Value: "1"}}}}
+	m.debug.view = debugger.Snapshot{Revision: 1, Scopes: []dap.Scope{{Name: "locals", VariablesReference: 1}}, Variables: map[int][]dap.Variable{1: {{Name: "a", VariablesReference: 2}, {Name: "b", VariablesReference: 2}}, 2: {{Name: "child", Type: "int", Value: "1"}}}}
 	m.debug.expanded = map[int]bool{2: true}
 	m.debugRows()
 	seen := make(map[string]bool)
 	for _, row := range m.debug.rows {
 		if seen[row.ref] {
 			t.Fatal("duplicate variable row", row.ref)
+		}
+		if row.label == "child" && row.typeName != "int" {
+			t.Fatal("variable type missing", row)
 		}
 		seen[row.ref] = true
 	}
@@ -478,7 +545,11 @@ func TestDebugWorkbenchWithDelve(t *testing.T) {
 	}
 	resourceTestWrite(t, p, "go.mod", "module workbenchdebugfixture\ngo 1.27.0\n")
 	config, _ := json.Marshal(map[string]any{"program": p.Path, "cwd": p.Path, "mode": "debug"})
-	m.debug.configProject, m.debug.configs = p, []debugger.Config{{Label: "Fixture", Adapter: "Delve", Command: dlv, Request: "launch", Configuration: config}}
+	launchers, err := json.Marshal([]debugger.Config{{Label: "Fixture", Adapter: "Delve", Command: dlv, Request: "launch", Configuration: config}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resourceTestWrite(t, p, pencodeDebugConfigPath, string(launchers))
 	m.toggleDebugBreakpoint(nil, 5)
 	m.startDebug()
 	deadline := time.Now().Add(90 * time.Second)
@@ -523,6 +594,16 @@ func TestDebugWorkbenchWithDelve(t *testing.T) {
 		t.Fatal("stopped session did not open debugger")
 	}
 	editorContextBounds(t, m, "debug-row:frame:"+strconv.Itoa(m.debug.view.FrameID))
+	for _, ref := range []string{"debug-expression", "debug-continue", "debug-stop", "debug-next"} {
+		editorContextBounds(t, m, ref)
+	}
+	if m.debug.location != "main.go:5" {
+		t.Fatal("incorrect paused location", m.debug.location)
+	}
+	stop, status, closeButton := editorContextBounds(t, m, "debug-stop"), editorContextBounds(t, m, "debug-status"), editorContextBounds(t, m, "panel-close")
+	if status.X < stop.X+stop.Width || status.X+status.Width > closeButton.X+1 {
+		t.Fatalf("overlapping debug toolbar controls: stop=%v status=%v close=%v", stop, status, closeButton)
+	}
 	for _, ref := range []string{"debug-row:scope:", "debug-leaf:"} {
 		found := false
 		for _, row := range m.debug.rows {
@@ -574,10 +655,23 @@ func TestDebugWorkbenchWithDelve(t *testing.T) {
 	if len(m.debug.view.Evaluations) != 0 || m.debug.output != "" {
 		t.Fatal("console clear retained output or evaluations")
 	}
+	editorContextClick(t, app, m, state, "debug-expression")
+	state.Enqueue(input.Event{Kind: input.EventKeyDown, Key: input.KeyEnter})
+	state.Enqueue(input.Event{Kind: input.EventKeyUp, Key: input.KeyEnter})
+	for len(m.debug.view.Evaluations) == 0 {
+		languageInteractionStep(t, app)
+		if time.Now().After(deadline) {
+			t.Fatal("Enter did not evaluate the expression")
+		}
+		time.Sleep(time.Millisecond)
+	}
 	state.Enqueue(input.Event{Kind: input.EventKeyDown, Key: input.KeyF10})
 	state.Enqueue(input.Event{Kind: input.EventKeyUp, Key: input.KeyF10})
 	languageInteractionStep(t, app)
 	wait(6, "42")
+	if m.debug.location != "main.go:6" {
+		t.Fatal("location did not follow step", m.debug.location)
+	}
 	m.debugEvent(m.fontResources, "debug-stop", "")
 	for m.debug.view.State != debugger.Ended {
 		languageInteractionStep(t, app)
@@ -588,6 +682,10 @@ func TestDebugWorkbenchWithDelve(t *testing.T) {
 	}
 	if visible, _ := m.fontResources.Get[scene.Visibility](m.editor.debugPaint.execution); visible.Visible {
 		t.Fatal("execution line retained after stop")
+	}
+	editorContextBounds(t, m, "debug-start")
+	if m.debug.location != "" {
+		t.Fatal("location retained after stop", m.debug.location)
 	}
 }
 
@@ -724,7 +822,36 @@ func TestDebugTemplateMenuOpensFromButton(t *testing.T) {
 	if m.debug.adding || m.activeFile() == nil || m.activeFile().Path != pencodeDebugConfigPath || len(m.debug.configs) != 1 {
 		t.Fatal("menu selection did not write and open template")
 	}
-	editorContextClick(t, app, m, state, "debug-add")
+	choose := func(value string) {
+		t.Helper()
+		control, _ := m.fontResources.HTMLControl(m.surface, "debug-config")
+		editorContextClick(t, app, m, state, "debug-config")
+		languageInteractionStep(t, app)
+		clicked := false
+		for entity, item := range m.fontResources.Query[engineui.SelectorItem]() {
+			row := item.Ref()
+			if row.Owner != control || row.Index < 0 || m.fontResources.Ref[htmlui.Control](control).Options[row.Index].Value != value {
+				continue
+			}
+			matrix := m.fontResources.Ref[scene.UIGlobalTransform](entity).Matrix
+			x, y := float64(matrix[12]+8), float64(matrix[13]+8)
+			state.Enqueue(input.Event{Kind: input.EventMouseDown, Button: input.MouseLeft, X: x, Y: y})
+			state.Enqueue(input.Event{Kind: input.EventMouseUp, Button: input.MouseLeft, X: x, Y: y})
+			clicked = true
+			break
+		}
+		if !clicked {
+			t.Fatal("missing launch menu action", value)
+		}
+		languageInteractionStep(t, app)
+		if value == "add" {
+			selector, _ := m.fontResources.Get[htmlui.Control](control)
+			if !m.debug.adding || selector.Selected != 0 {
+				t.Fatal("launcher action changed the active configuration", selector.Selected)
+			}
+		}
+	}
+	choose("add")
 	if allocs := testing.AllocsPerRun(50, func() { m.updateDebugTemplateMenu(m.fontResources, state) }); allocs != 0 {
 		t.Fatal("idle template menu allocated", allocs)
 	}
@@ -745,21 +872,20 @@ func TestDebugTemplateMenuOpensFromButton(t *testing.T) {
 	if m.debug.adding || len(m.debug.configs) != 1 {
 		t.Fatal("manual edit menu action appended a template")
 	}
-	editorContextClick(t, app, m, state, "debug-add")
+	choose("add")
 	press(input.KeyEscape)
 	if m.debug.adding {
 		t.Fatal("Escape did not dismiss menu")
 	}
-	editorContextClick(t, app, m, state, "debug-add")
-	editorContextClick(t, app, m, state, "debug-add")
-	if m.debug.adding {
-		t.Fatal("second click did not dismiss menu")
-	}
-	editorContextClick(t, app, m, state, "debug-add")
-	editorContextClick(t, app, m, state, "debug-reload")
-	wait()
+	choose("add")
+	editorContextClick(t, app, m, state, "debug-toggle-breakpoints")
 	if m.debug.adding {
 		t.Fatal("outside click did not dismiss menu")
+	}
+	choose("reload")
+	wait()
+	if m.debug.adding || len(m.debug.configs) != 1 {
+		t.Fatal("failed to reload configuration from launch menu")
 	}
 	if allocs := testing.AllocsPerRun(50, func() { m.pollDebugger(nil) }); allocs != 0 {
 		t.Fatal("idle debugger allocated", allocs)

@@ -5,6 +5,12 @@ import test from 'node:test';
 import * as peb from '../src/index.js';
 import type { Codec } from '../src/index.js';
 
+test('extension output prefixes each physical line', () => {
+  const diagnostics = new PassThrough();
+  peb.log('WARN', 'retry\r\nsecond line\n', diagnostics);
+  assert.equal(diagnostics.read().toString(), '[WARN] retry\n[WARN] second line\n');
+});
+
 test('all TS codecs preserve Go-generated PEB v20 wire bytes', () => {
   const fixtures = JSON.parse(execFileSync('go', ['run', './testdata/interop.go'], { encoding: 'utf8' })) as { Name: string; Data: string }[];
   const codecs: Record<string, Codec<unknown>> = {

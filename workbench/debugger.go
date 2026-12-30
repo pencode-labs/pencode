@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"path"
 	"runtime"
 	"slices"
 	"strconv"
@@ -25,7 +24,15 @@ import (
 	"github.com/pencode-labs/pencode/terminal"
 )
 
-var pencodeDebugEmptyOptions = [...]htmlui.VNode{appearanceOption(0, "", "暂无启动器", true)}
+var debugCommands = [...]struct{ ref, name, binding string }{
+	{"debug-start", "启动调试", "debug-start"},
+	{"debug-continue", "继续", "debug-start"},
+	{"debug-next", "单步跳过", "debug-next"},
+	{"debug-stepIn", "单步进入", "debug-stepIn"},
+	{"debug-stepOut", "单步跳出", "debug-stepOut"},
+	{"debug-stop", "停止 / 分离", "debug-stop"},
+	{"debug-evaluate", "求值", "debug-evaluate"},
+}
 
 type pencodeBreakpoint struct{ offset, line int }
 type pencodeDebugEvent struct {
@@ -49,6 +56,9 @@ type pencodeDebugState struct {
 	events                      chan pencodeDebugEvent
 	expression, message, output string
 	templateStyle               string
+	stackStyle, outputStyle     string
+	threadName, location        string
+	breakpointCount             string
 	breakpointNames             []string
 	rows                        []pencodeDebugRow
 	options                     []htmlui.VNode
@@ -62,13 +72,14 @@ type pencodeDebugState struct {
 	rowRevision                 uint64
 	breakpointRevision          uint64
 	threadsExpanded             bool
+	breakpointsCollapsed        bool
 	adding                      bool
 	loading, startPending       bool
 }
 type pencodeDebugRow struct {
-	ref, slot, label, detail       string
-	depth                          int
-	expandable, expanded, selected bool
+	ref, slot, label, detail, typeName string
+	depth                              int
+	expandable, expanded, selected     bool
 }
 type pencodeDebugRowProps struct {
 	Model *workspaceModel
@@ -81,6 +92,7 @@ func newDebugRowDefinition(content *module.Content) (*htmlui.Definition[pencodeD
 		b.Open("button", "data-ref", "row", "class", "pencode-debug-row", "type", "button")
 		b.Element("img", "data-ref", "toggle", "class", "pencode-debug-toggle", "src", "icons/chevron-right.svg", "alt", "")
 		b.Element("span", "data-ref", "label", "class", "pencode-debug-label")
+		b.Element("span", "data-ref", "type", "class", "pencode-debug-type", "hidden", "")
 		b.Element("span", "data-ref", "detail", "class", "pencode-debug-detail")
 		b.End()
 	})
@@ -106,7 +118,15 @@ func newDebugRowDefinition(content *module.Content) (*htmlui.Definition[pencodeD
 				return
 			}
 			view.Attr("row", "id", r.ref)
-			view.Attr("row", "title", r.label+" "+r.detail)
+			title := r.label
+			if r.typeName != "" {
+				title += " " + r.typeName + " " + r.detail
+			} else if r.detail != "" {
+				title += " " + r.detail
+			}
+			view.Attr("row", "title", title)
+			setPanelVisible(view, "type", r.typeName != "")
+			view.Text("type", r.typeName)
 			view.Attr("row", "style", "padding-left:"+strconv.Itoa(8+r.depth*12)+"px")
 			class := "pencode-debug-row"
 			if r.selected {
@@ -116,21 +136,17 @@ func newDebugRowDefinition(content *module.Content) (*htmlui.Definition[pencodeD
 			view.Event("row", htmlui.EventClick)
 			view.Text("label", r.label)
 			view.Text("detail", r.detail)
-			arrow := "icons/chevron-right.svg"
-			if r.expandable {
-				if r.expanded {
-					arrow = "icons/chevron-down.svg"
-				}
+			switch {
+			case r.slot == "debug-breakpoints":
+				view.Attr("toggle", "src", c.Props.Model.themedIcon("icons/circle-filled.svg", "debugIcon.breakpointForeground"))
+			case r.expandable:
 				view.Attr("row", "aria-expanded", boolAttribute(r.expanded))
-			} else {
-				view.RemoveAttr("row", "aria-expanded")
+				view.Attr("toggle", "src", c.Props.Model.debugChevron(r.expanded))
+			case r.depth > 0:
+				view.Attr("toggle", "style", "visibility:hidden")
+			default:
+				view.Attr("toggle", "hidden", "")
 			}
-			view.Attr("toggle", "src", c.Props.Model.themedIcon(arrow, "icon.foreground"))
-			visibility := "visibility:hidden"
-			if r.expandable {
-				visibility = "visibility:visible"
-			}
-			view.Attr("toggle", "style", visibility)
 		},
 		HandleEvent: func(c *module.ContentEventContext[pencodeDebugRowProps, struct{}]) {
 			if c.Ref == "row" {
@@ -139,6 +155,13 @@ func newDebugRowDefinition(content *module.Content) (*htmlui.Definition[pencodeD
 			}
 		},
 	})
+}
+
+func (m *workspaceModel) debugChevron(expanded bool) string {
+	if expanded {
+		return m.themedIcon("icons/chevron-down.svg", "icon.foreground")
+	}
+	return m.themedIcon("icons/chevron-right.svg", "icon.foreground")
 }
 
 func (m *workspaceModel) debugEvents() chan pencodeDebugEvent {
@@ -386,9 +409,13 @@ func (m *workspaceModel) pollDebugger(world *module.Content) bool {
 				continue
 			}
 			u.configs, u.selected = event.configs, 0
-			u.options = u.options[:0]
-			for i, config := range u.configs {
-				u.options = append(u.options, appearanceOption(uint64(i+1), strconv.Itoa(i), config.Label, i == 0))
+			if n := len(u.configs); n > 0 {
+				u.options = make([]htmlui.VNode, n+2)
+				for i, config := range u.configs {
+					u.options[i] = appearanceOption(uint64(i+1), strconv.Itoa(i), config.Label, i == 0)
+				}
+				u.options[n] = appearanceOption(uint64(n+1), "add", "", false)
+				u.options[n+1] = appearanceOption(uint64(n+2), "reload", "", false)
 			}
 			if u.startPending {
 				u.startPending = false
@@ -452,6 +479,19 @@ func (m *workspaceModel) navigateDebugFrame(frame dap.StackFrame) {
 
 func (m *workspaceModel) debugEvent(world *module.Content, ref, value string) bool {
 	u := &m.debug
+	if ref == "debug-config" && (value == "add" || value == "reload") {
+		// Menu actions must leave the current launcher selected.
+		if world != nil {
+			if selector, ok := world.HTMLNode(m.surface, ref); ok {
+				selector.SetSelectedIndex(u.selected)
+			}
+		}
+		if value == "reload" {
+			ref = "debug-reload"
+		} else {
+			ref = "debug-add"
+		}
+	}
 	switch ref {
 	case "status-debug":
 		if m.bottom.active == pencodePanelDebug {
@@ -469,10 +509,10 @@ func (m *workspaceModel) debugEvent(world *module.Content, ref, value string) bo
 	case "debug-add":
 		m.toggleDebugTemplateMenu(world)
 	case "debug-config":
-		u.selected, _ = strconv.Atoi(value)
-		u.selected = min(max(0, u.selected), max(0, len(u.configs)-1))
-		for i, config := range u.configs {
-			u.options[i] = appearanceOption(uint64(i+1), strconv.Itoa(i), config.Label, i == u.selected)
+		if i, err := strconv.Atoi(value); err == nil && i >= 0 && i < len(u.configs) && i != u.selected {
+			u.options[u.selected].Attributes = u.options[u.selected].Attributes[:1]
+			u.options[i].Attributes = append(u.options[i].Attributes[:1], htmlui.VNodeAttribute{Name: "selected"})
+			u.selected = i
 		}
 	case "debug-stop":
 		if u.session != nil {
@@ -491,6 +531,8 @@ func (m *workspaceModel) debugEvent(world *module.Content, ref, value string) bo
 	case "debug-toggle-threads":
 		u.threadsExpanded = !u.threadsExpanded
 		u.rowRevision = 0
+	case "debug-toggle-breakpoints":
+		u.breakpointsCollapsed = !u.breakpointsCollapsed
 	case "debug-clear":
 		u.output = ""
 		if u.session != nil {
@@ -530,6 +572,8 @@ func (m *workspaceModel) debugEvent(world *module.Content, ref, value string) bo
 		n, _ := strconv.Atoi(id)
 		switch kind {
 		case "thread":
+			u.threadsExpanded = false
+			u.rowRevision = 0
 			u.session.SelectThread(n)
 		case "frame":
 			u.session.SelectFrame(n)
@@ -724,6 +768,7 @@ func (m *workspaceModel) debugRows() {
 		return
 	}
 	u.rows = u.rows[:0]
+	u.location, u.threadName = "", m.tr("线程")
 	u.breakpointProject, u.breakpointRevision = p, revision
 	if p != nil {
 		u.breakpointNames = u.breakpointNames[:0]
@@ -734,7 +779,8 @@ func (m *workspaceModel) debugRows() {
 		for _, name := range u.breakpointNames {
 			verified := u.view.Breakpoints[editorFilePath(p.Path, name)]
 			for i, bp := range p.debugBreakpoints[name] {
-				detail := m.tr("第 ") + strconv.Itoa(bp.line) + m.tr(" 行")
+				line := strconv.Itoa(bp.line)
+				detail := line
 				if u.session != nil && u.view.State < debugger.Ended {
 					if i < len(verified) && verified[i].Verified {
 						detail += m.tr(" · 已验证")
@@ -745,17 +791,34 @@ func (m *workspaceModel) debugRows() {
 						}
 					}
 				}
-				u.rows = append(u.rows, pencodeDebugRow{ref: "debug-bp:" + name + ":" + strconv.Itoa(bp.line), slot: "debug-breakpoints", label: name, detail: detail})
+				u.rows = append(u.rows, pencodeDebugRow{ref: "debug-bp:" + name + ":" + line, slot: "debug-breakpoints", label: name, detail: detail})
 			}
 		}
 	}
-	if u.threadsExpanded {
-		for _, thread := range u.view.Threads {
+	u.breakpointCount = strconv.Itoa(len(u.rows))
+	for _, thread := range u.view.Threads {
+		if thread.ID == u.view.ThreadID {
+			u.threadName = thread.Name
+			if !u.threadsExpanded {
+				break
+			}
+		}
+		if u.threadsExpanded {
 			u.rows = append(u.rows, pencodeDebugRow{ref: "debug-row:thread:" + strconv.Itoa(thread.ID), slot: "debug-threads", label: thread.Name, selected: thread.ID == u.view.ThreadID})
 		}
 	}
 	for _, frame := range u.view.Frames {
-		u.rows = append(u.rows, pencodeDebugRow{ref: "debug-row:frame:" + strconv.Itoa(frame.ID), slot: "debug-frames", label: frame.Name, detail: path.Base(frame.Source.Path) + ":" + strconv.Itoa(frame.Line), selected: frame.ID == u.view.FrameID})
+		file := frame.Source.Name
+		if file == "" && frame.Source.Path != "" {
+			file = frame.Source.Path[strings.LastIndexAny(frame.Source.Path, "/\\")+1:]
+		}
+		if file != "" && frame.Line > 0 {
+			file += ":" + strconv.Itoa(frame.Line)
+		}
+		if frame.ID == u.view.FrameID {
+			u.location = file
+		}
+		u.rows = append(u.rows, pencodeDebugRow{ref: "debug-row:frame:" + strconv.Itoa(frame.ID), slot: "debug-frames", label: frame.Name, detail: file, selected: frame.ID == u.view.FrameID})
 	}
 	for index, scope := range u.view.Scopes {
 		expanded, exists := u.expanded[scope.VariablesReference]
@@ -791,7 +854,7 @@ func (m *workspaceModel) debugVariableRows(reference, depth int, parent, slot st
 		if variable.VariablesReference == 0 {
 			ref = "debug-leaf:" + key
 		}
-		u.rows = append(u.rows, pencodeDebugRow{ref: ref, slot: slot, label: variable.Name, detail: variable.Value, depth: depth, expandable: variable.VariablesReference > 0, expanded: expanded})
+		u.rows = append(u.rows, pencodeDebugRow{ref: ref, slot: slot, label: variable.Name, typeName: variable.Type, detail: variable.Value, depth: depth, expandable: variable.VariablesReference > 0, expanded: expanded})
 		if expanded && variable.VariablesReference != reference {
 			m.debugVariableRows(variable.VariablesReference, depth+1, key, slot)
 		}
@@ -819,57 +882,106 @@ func (m *workspaceModel) renderDebugger(view *htmlui.View, definition *htmlui.De
 		return
 	}
 	view.Attr("bottom-panel", "class", "pencode-bottom-panel pencode-debug-panel")
-	for _, ref := range [...]string{"debug-start", "debug-stop", "debug-continue", "debug-next", "debug-stepIn", "debug-stepOut", "debug-evaluate", "debug-reload", "debug-add", "debug-toggle-threads", "debug-clear"} {
-		view.Event(ref, htmlui.EventClick)
-	}
-	view.Attr("debug-toggle-threads", "aria-expanded", boolAttribute(u.threadsExpanded))
-	arrow := "icons/chevron-right.svg"
-	if u.threadsExpanded {
-		arrow = "icons/chevron-down.svg"
-	}
-	view.Attr("debug-threads-toggle", "src", m.themedIcon(arrow, "icon.foreground"))
-	setPanelVisible(view, "debug-threads", u.threadsExpanded)
-	view.Event("debug-config", htmlui.EventChange)
-	view.Event("debug-expression", htmlui.EventInput)
-	options, selected := u.options, ""
-	if len(u.configs) == 0 {
-		options = pencodeDebugEmptyOptions[:]
-	} else {
-		selected = strconv.Itoa(u.selected)
-	}
-	view.Keyed("debug-config", options)
-	view.Attr("debug-config", "value", selected)
-	view.Attr("debug-expression", "value", u.expression)
-	view.Text("debug-message", u.message)
-	setPanelVisible(view, "debug-message", u.message != "")
 	running := u.session != nil && u.view.State < debugger.Ended
 	stopped := running && u.view.State == debugger.Stopped
+	empty := len(u.configs) == 0 && !running
+	setPanelVisible(view, "debug-empty", empty)
+	setPanelVisible(view, "debug-title", empty)
+	setPanelVisible(view, "debug-reload", empty && !u.loading)
+	setPanelVisible(view, "debug-add", empty && !u.loading)
+	setPanelVisible(view, "debug-config", !empty)
+	setPanelVisible(view, "debug-divider", !empty)
+	setPanelVisible(view, "debug-start", !empty && !running)
+	setPanelVisible(view, "debug-actions", running)
+	setPanelVisible(view, "debug-columns", !empty)
+	setPanelVisible(view, "debug-prompt", stopped)
+	setPanelVisible(view, "debug-status", !empty && u.session != nil)
+	message := u.message
+	if message == "" && !empty {
+		message = u.view.Error
+	}
+	view.Text("debug-message", message)
+	setPanelVisible(view, "debug-message", message != "")
+	if empty {
+		view.Event("debug-add", htmlui.EventClick)
+		view.Event("debug-reload", htmlui.EventClick)
+		hint := m.tr("添加启动器以开始调试")
+		if u.loading {
+			hint = m.tr("正在加载…")
+		} else if !m.backendConnected() {
+			hint = m.tr("工作区服务未连接")
+		}
+		view.Text("debug-hint", hint)
+		setContextMenuEnabled(view, "debug-add", m.backendConnected() && m.activeProjectState() != nil)
+		return
+	}
+
+	m.debugRows()
+	m.renderDebugControls(view, running, stopped)
+	view.Event("debug-toggle-threads", htmlui.EventClick)
+	view.Event("debug-toggle-breakpoints", htmlui.EventClick)
+	view.Event("debug-clear", htmlui.EventClick)
+	threads := len(u.view.Threads) != 0 && (stopped || len(u.view.Frames) > 0)
+	setPanelVisible(view, "debug-toggle-threads", threads)
+	view.Text("debug-thread-name", u.threadName)
+	view.Attr("debug-toggle-threads", "aria-expanded", boolAttribute(u.threadsExpanded))
+	view.Attr("debug-threads-toggle", "src", m.debugChevron(u.threadsExpanded))
+	setPanelVisible(view, "debug-threads", threads && u.threadsExpanded)
+	view.Attr("debug-toggle-breakpoints", "aria-expanded", boolAttribute(!u.breakpointsCollapsed))
+	view.Attr("debug-breakpoints-toggle", "src", m.debugChevron(!u.breakpointsCollapsed))
+	view.Text("debug-breakpoint-count", u.breakpointCount)
+	setPanelVisible(view, "debug-breakpoints", !u.breakpointsCollapsed)
+	setPanelVisible(view, "debug-frames-hint", !stopped && len(u.view.Frames) == 0)
+	setPanelVisible(view, "debug-variables-hint", !stopped && len(u.view.Scopes) == 0)
+	view.Text("debug-console", u.output)
+	for _, row := range u.rows {
+		view.AppendComponentChild(row.slot, componentKey(row.ref), definition, pencodeDebugRowProps{Model: m, Theme: m.workbenchTheme, Row: row}, struct{}{})
+	}
+}
+
+func (m *workspaceModel) renderDebugControls(view *htmlui.View, running, stopped bool) {
+	u := &m.debug
+	if u.session != nil {
+		class := "pencode-debug-status"
+		switch u.view.State {
+		case debugger.Running:
+			class = "pencode-debug-status running"
+		case debugger.Stopped:
+			class = "pencode-debug-status paused"
+		case debugger.Failed:
+			class = "pencode-debug-status failed"
+		}
+		view.Attr("debug-status", "class", class)
+		view.Text("debug-state", m.tr(u.view.State.String()))
+		view.Text("debug-location", u.location)
+	}
+	for i, command := range debugCommands {
+		view.Event(command.ref, htmlui.EventClick)
+		view.Attr(command.ref, "title", m.debugTitles[i])
+	}
+	if n := len(u.configs); len(u.options) == n+2 {
+		u.options[n].Text = m.tr("添加启动器")
+		u.options[n+1].Text = m.tr("刷新调试配置")
+	}
+	view.Event("debug-config", htmlui.EventChange)
+	view.Event("debug-expression", htmlui.EventInput)
+	view.Keyed("debug-config", u.options)
+	view.Attr("debug-config", "value", strconv.Itoa(u.selected))
+	view.Attr("debug-expression", "value", u.expression)
 	setContextMenuEnabled(view, "debug-start", !running && !u.loading && len(u.configs) != 0)
 	setContextMenuEnabled(view, "debug-config", !running && !u.loading && len(u.configs) != 0)
-	setContextMenuEnabled(view, "debug-add", !running && !u.loading && m.backendConnected() && m.activeProjectState() != nil)
-	setContextMenuEnabled(view, "debug-reload", !running && !u.loading)
 	setContextMenuEnabled(view, "debug-stop", running)
 	setContextMenuEnabled(view, "debug-continue", running && (stopped || u.view.State == debugger.Running))
 	for _, ref := range [...]string{"debug-next", "debug-stepIn", "debug-stepOut", "debug-evaluate", "debug-expression"} {
 		setContextMenuEnabled(view, ref, stopped)
 	}
 	label := m.tr("继续")
-	icon, foreground := "icons/debug-continue.svg", "debugIcon.continueForeground"
-	title := m.shortcutTitle(m.tr("继续"), "debug-start")
+	icon, foreground := "icons/debug-continue.svg", "debugIcon.startForeground"
 	if u.view.State == debugger.Running {
 		label = m.tr("暂停")
-		title = m.tr("暂停执行")
+		view.Attr("debug-continue", "title", m.tr("暂停执行"))
 		icon, foreground = "icons/debug-pause.svg", "debugIcon.pauseForeground"
 	}
 	view.Attr("debug-continue", "aria-label", label)
-	view.Attr("debug-continue", "title", title)
 	view.Attr("debug-continue-icon", "src", m.themedIcon(icon, foreground))
-	for _, command := range [...]struct{ ref, name string }{{"debug-start", m.tr("启动调试")}, {"debug-next", m.tr("单步跳过")}, {"debug-stepIn", m.tr("单步进入")}, {"debug-stepOut", m.tr("单步跳出")}, {"debug-stop", m.tr("停止 / 分离")}} {
-		view.Attr(command.ref, "title", m.shortcutTitle(command.name, command.ref))
-	}
-	view.Text("debug-console", u.output)
-	m.debugRows()
-	for _, row := range u.rows {
-		view.AppendComponentChild(row.slot, componentKey(row.ref), definition, pencodeDebugRowProps{Model: m, Theme: m.workbenchTheme, Row: row}, struct{}{})
-	}
 }

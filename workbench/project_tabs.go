@@ -214,8 +214,8 @@ func (m *workspaceModel) syncProjectTabPreview(world *module.Content, pointer in
 	}
 }
 
-// ProjectTabDragSystem resolves drags before pointer releases can activate a tab.
-func (s *Session) ProjectTabDragSystem() ecs.SystemConfig {
+// projectTabDragSystem resolves drags before pointer releases can activate a tab.
+func (s *Session) projectTabDragSystem() ecs.SystemConfig {
 	return ecs.SystemConfig{
 		Name: "update_pencode_project_tab_drag", Before: []string{"dispatch_pointer_events_2d"},
 		System: func(c *ecs.SystemContext) error {

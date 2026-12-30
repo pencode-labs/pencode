@@ -34,7 +34,7 @@ func init() {
 		if err != nil {
 			panic(err)
 		}
-		if err := resource.SetDefault(manager, "."); err != nil {
+		if err := resource.SetDefault(manager); err != nil {
 			panic(err)
 		}
 	}

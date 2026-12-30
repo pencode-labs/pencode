@@ -6,6 +6,7 @@ import (
 	"context"
 	"math/bits"
 	"sync"
+	"time"
 	"unicode/utf8"
 )
 
@@ -24,7 +25,9 @@ type Channel struct {
 	Name                     string
 	text                     string
 	data                     []byte
-	start, used              int
+	stamps                   []stamp
+	start, used, firstStamp  int
+	written                  uint64
 	revision, cachedRevision uint64
 }
 
@@ -75,6 +78,7 @@ func (c *Channel) Write(p []byte) (int, error) {
 	}
 	s := c.store
 	s.mu.Lock()
+	c.recordWrite(n, time.Now().UnixMilli())
 	if len(p) >= Capacity {
 		p = p[len(p)-Capacity:]
 		c.start, c.used = 0, 0
@@ -105,6 +109,8 @@ func (c *Channel) Clear() {
 	s := c.store
 	s.mu.Lock()
 	c.start, c.used = 0, 0
+	c.stamps = c.stamps[:0]
+	c.firstStamp = 0
 	c.text = ""
 	c.revision++
 	s.revision++
@@ -119,6 +125,10 @@ func (c *Channel) Snapshot() (string, uint64) {
 	s := c.store
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return c.snapshotLocked(), c.revision
+}
+
+func (c *Channel) snapshotLocked() string {
 	if c.cachedRevision != c.revision {
 		first := min(c.used, Capacity-c.start)
 		c.text = string(c.data[c.start:c.start+first]) + string(c.data[:c.used-first])
@@ -128,7 +138,7 @@ func (c *Channel) Snapshot() (string, uint64) {
 		}
 		c.cachedRevision = c.revision
 	}
-	return c.text, c.revision
+	return c.text
 }
 
 type storeKey struct{}

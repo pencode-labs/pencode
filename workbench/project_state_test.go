@@ -32,7 +32,6 @@ func TestProjectStateRoundTrip(t *testing.T) {
 	p.tree.position = -1230
 	p.sourceControl.Snapshot.Repository.Root = p.Path + "/nested"
 	p.sourceControl.RepositoriesCollapsed, p.sourceControl.RepositoriesWidthStyle = true, "width:300px;"
-	p.sourceControl.HistoryWidthStyle = "width:320px;"
 	m.toggleSidebar()
 	m.sidebarWidthStyle, m.sourceChangesWidthStyle = "width:300px;", "width:260px;"
 	m.bottom.active, m.bottom.heightStyle = pencodePanelSourceControl, "height:320px;max-height:75%;"
@@ -79,9 +78,6 @@ func TestProjectStateRoundTrip(t *testing.T) {
 	}
 	if !restored.sourceControl.RepositoriesCollapsed || restored.sourceControl.RepositoriesWidthStyle != p.sourceControl.RepositoriesWidthStyle {
 		t.Fatal("repository sidebar layout was not restored")
-	}
-	if restored.sourceControl.HistoryWidthStyle != p.sourceControl.HistoryWidthStyle {
-		t.Fatal("file history width was not restored")
 	}
 }
 

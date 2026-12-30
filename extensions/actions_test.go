@@ -19,7 +19,7 @@ func TestActionHelperProcess(t *testing.T) {
 	if os.Args[len(os.Args)-1] != "peb-action-helper" {
 		return
 	}
-	fmt.Fprintln(os.Stderr, "extension startup")
+	_ = peb.Log(output.Info, "extension startup")
 	var publisher *peb.ActionPublisher
 	var lastFiles peb.FileChanges
 	action := peb.Action{ID: "run", Text: "Run", Location: peb.StatusBar}
@@ -61,12 +61,12 @@ func TestActionHelperProcess(t *testing.T) {
 		},
 		ActivateActions: func(_ context.Context, p *peb.ActionPublisher) {
 			publisher = p
-			fmt.Fprintln(os.Stderr, "action activated")
+			_ = peb.Log(output.Debug, "action activated")
 			action.Text = "Ready"
 			_ = p.Update(action)
 		},
 		Action: func(c peb.ActionContext) error {
-			fmt.Fprintln(os.Stderr, "action clicked")
+			_ = peb.Log(output.Warn, "action clicked")
 			if c.Path == "/exit-with-stderr" {
 				fmt.Fprint(os.Stderr, strings.Repeat("x", 8192), "\nlast line before exit")
 				os.Exit(2)
@@ -332,9 +332,15 @@ func TestExtensionStderrSurvivesProcessExit(t *testing.T) {
 	for {
 		text, _ := channel.Snapshot()
 		if strings.HasSuffix(text, "[test] last line before exit") {
-			want := "[test] extension startup\n[test] extension startup\n[test] action activated\n[test] action clicked\n[test] " + strings.Repeat("x", 8192) + "\n[test] last line before exit"
+			want := "[test] [INFO] extension startup\n[test] [INFO] extension startup\n[test] [DEBUG] action activated\n[test] [WARN] action clicked\n[test] " + strings.Repeat("x", 8192) + "\n[test] last line before exit"
 			if text != want {
 				t.Fatalf("unexpected registration or runtime stderr: %q", text[:min(len(text), 150)])
+			}
+			var stream output.Stream
+			stream.Read(channel)
+			records := slices.Collect(stream.Records)
+			if records[2].Level != output.Debug || records[3].Level != output.Warn || records[3].Message != "[test] action clicked" {
+				t.Fatalf("extension diagnostics lost their level or owner: %+v", records[2:4])
 			}
 			return
 		}

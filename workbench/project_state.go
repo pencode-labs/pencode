@@ -23,7 +23,6 @@ type pencodeProjectState struct {
 	PanelHeight                 string            `json:"panelHeight,omitempty"`
 	SourceChangesWidth          string            `json:"sourceChangesWidth,omitempty"`
 	SourceRepositoriesWidth     string            `json:"sourceRepositoriesWidth,omitempty"`
-	SourceHistoryWidth          string            `json:"sourceHistoryWidth,omitempty"`
 	OutputSource                string            `json:"outputSource,omitempty"`
 	OutputFilter                string            `json:"outputFilter,omitempty"`
 	Tabs                        []pencodeTabState `json:"tabs,omitempty"`
@@ -70,7 +69,7 @@ func (m *workspaceModel) saveProjectState(p *pencodeProject) {
 	}
 	state := m.captureProjectState(p)
 	if err := writeProjectState(file, &state); err != nil {
-		m.logOutput("pencode", m.tr("保存项目状态失败：")+err.Error())
+		m.logOutput("pencode", "[ERROR] "+m.tr("保存项目状态失败：")+err.Error())
 	}
 }
 
@@ -94,7 +93,6 @@ func (m *workspaceModel) captureProjectState(p *pencodeProject) pencodeProjectSt
 		SidebarHidden: p.sidebarCollapsed, SidebarWidth: layout.sidebarWidth, PanelHeight: layout.panelHeight,
 		SourceChangesWidth: layout.changesWidth, Panel: layout.panel, OutputFilter: layout.filter,
 		SourceRepositoriesWidth: p.sourceControl.RepositoriesWidthStyle, SourceRepositoriesCollapsed: p.sourceControl.RepositoriesCollapsed,
-		SourceHistoryWidth: p.sourceControl.HistoryWidthStyle,
 	}
 	if layout.source != nil {
 		state.OutputSource = layout.source.Name
@@ -148,7 +146,7 @@ func (m *workspaceModel) restoreProjectState(p *pencodeProject) {
 		err = json.Unmarshal(data, state)
 	}
 	if err != nil {
-		m.logOutput("pencode", m.tr("读取项目状态失败：")+err.Error())
+		m.logOutput("pencode", "[ERROR] "+m.tr("读取项目状态失败：")+err.Error())
 		return
 	}
 	m.applyProjectState(p, state)
@@ -162,7 +160,6 @@ func (m *workspaceModel) applyProjectState(p *pencodeProject, state *pencodeProj
 	p.sourceControl.Snapshot.Repository = sourceRepository{Root: state.Repository, Backend: m.backend}
 	p.sourceControl.FollowPath = state.ActivePath
 	p.sourceControl.RepositoriesWidthStyle = state.SourceRepositoriesWidth
-	p.sourceControl.HistoryWidthStyle = state.SourceHistoryWidth
 	p.sourceControl.RepositoriesCollapsed = state.SourceRepositoriesCollapsed
 	p.sidebarCollapsed = !p.Loose && state.SidebarHidden
 	m.sidebarWidthStyle = ""

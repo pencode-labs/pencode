@@ -44,6 +44,14 @@ func TestWorkbenchResize(t *testing.T) {
 			}
 			before := editorContextBounds(t, model, "sidebar")
 			editor := editorContextBounds(t, model, "editor-body")
+			workspace := editorContextBounds(t, model, "workspace")
+			bar := editorContextBounds(t, model, "activity-bar")
+			tree := editorContextBounds(t, model, "file-tree")
+			graph := editorContextBounds(t, model, "code-graph")
+			if bar.X != workspace.X || bar.Height != workspace.Height || bar.X+bar.Width >= before.X || before.X+before.Width >= editor.X ||
+				tree.X != bar.X || graph.X != bar.X || tree.Y != bar.Y || graph.Y != tree.Y+tree.Height {
+				t.Fatalf("activity bar layout: workspace=%v editor=%v bar=%v tree=%v graph=%v", workspace, editor, bar, tree, graph)
+			}
 			drag("sidebar-resize", 80, 0, false)
 			after := editorContextBounds(t, model, "sidebar")
 			nextEditor := editorContextBounds(t, model, "editor-body")
@@ -75,7 +83,7 @@ func TestWorkbenchResize(t *testing.T) {
 				t.Fatalf("coalesced panel drag: %v -> %v", after, next)
 			}
 			model.toggleSidebar()
-			if distance := model.resize.slideDistance; distance != editorContextBounds(t, model, "sidebar").Width-36 {
+			if distance := model.resize.slideDistance; distance != editorContextBounds(t, model, "sidebar").Width {
 				t.Fatalf("slide distance after resizing = %g", distance)
 			}
 			model.bottom.active = pencodePanelClosed
@@ -172,6 +180,22 @@ func TestWorkbenchResizeIdleAllocations(t *testing.T) {
 	}
 }
 
+func checkActivityButton(t *testing.T, model *workspaceModel, ref, attr, source string, active bool) {
+	t.Helper()
+	button, _ := model.fontResources.HTMLNode(model.surface, ref)
+	icon, _ := model.fontResources.HTMLNode(model.surface, ref+"-icon")
+	foreground := "activityBar.inactiveForeground"
+	if active {
+		foreground = "activityBar.foreground"
+	}
+	if value, _ := button.Attribute(attr); value != strconv.FormatBool(active) {
+		t.Fatalf("%s %s = %q, want %t", ref, attr, value, active)
+	}
+	if src, _ := icon.Attribute("src"); src != model.themedIcon(source, foreground) || src == source {
+		t.Fatalf("%s icon = %q, want %s", ref, src, foreground)
+	}
+}
+
 func TestSidebarCollapseAndExpand(t *testing.T) {
 	app, model, _, state := languageInteractionFixture(t)
 	first := model.activeProjectState()
@@ -179,16 +203,16 @@ func TestSidebarCollapseAndExpand(t *testing.T) {
 	markPencodeRootDirtyByModel(model.fontResources, model)
 	languageInteractionStep(t, app)
 	before := editorContextBounds(t, model, "editor-body")
-	click := func(ref, source string) {
+	bar := editorContextBounds(t, model, "activity-bar")
+	checkTree := func(expanded bool) {
 		t.Helper()
-		icon, _ := model.fontResources.HTMLNode(model.surface, ref+"-icon")
-		if src, _ := icon.Attribute("src"); src != model.themedIcon(source, "icon.foreground") {
-			t.Fatalf("%s icon = %q", ref, src)
+		checkActivityButton(t, model, "file-tree", "aria-expanded", "icons/folders.svg", expanded)
+		if next := editorContextBounds(t, model, "activity-bar"); next != bar {
+			t.Fatalf("activity bar moved: %v -> %v", bar, next)
 		}
-		editorContextClick(t, app, model, state, ref)
-		languageInteractionStep(t, app)
 	}
-	click("sidebar-collapse", "icons/chevron-right.svg")
+	checkTree(true)
+	editorContextClick(t, app, model, state, "file-tree")
 	if !model.sidebarHidden() {
 		t.Fatal("collapse button did not hide sidebar")
 	}
@@ -207,8 +231,9 @@ func TestSidebarCollapseAndExpand(t *testing.T) {
 		}
 	}
 	collapsed := editorContextBounds(t, model, "editor-body")
-	if collapsed.Width <= during.Width {
-		t.Fatal("collapsing sidebar did not give space to editor")
+	checkTree(false)
+	if collapsed.X <= bar.X+bar.Width || collapsed.Width <= during.Width || collapsed.Width-before.Width != 310+6 {
+		t.Fatalf("collapsing sidebar did not release its full width: %v -> %v", before, collapsed)
 	}
 	if err := loadProjectAndWait(t, model, t.TempDir()); err != nil {
 		t.Fatal(err)
@@ -222,7 +247,8 @@ func TestSidebarCollapseAndExpand(t *testing.T) {
 	model.activateProject(first)
 	markPencodeRootDirtyByModel(model.fontResources, model)
 	languageInteractionStep(t, app)
-	click("sidebar-expand", "icons/folders.svg")
+	checkTree(false)
+	editorContextClick(t, app, model, state, "file-tree")
 	if model.sidebarHidden() || model.sidebarWidthStyle != "width:310px;" {
 		t.Fatal("expanding sidebar lost visibility or width")
 	}
@@ -235,6 +261,7 @@ func TestSidebarCollapseAndExpand(t *testing.T) {
 	model.resize.slideStart = time.Now().Add(-sidebarSlideDuration)
 	languageInteractionStep(t, app)
 	editorContextBounds(t, model, "sidebar-resize")
+	checkTree(true)
 	after := editorContextBounds(t, model, "editor-body")
 	if math.Abs(float64(after.Width-before.Width)) > 1 {
 		t.Fatal("expanded layout did not restore editor width")
@@ -248,7 +275,7 @@ func TestInterruptSidebarCollapse(t *testing.T) {
 	languageInteractionStep(t, app)
 	before := editorContextBounds(t, model, "sidebar")
 	editorContextClick(t, app, model, state, "sidebar-collapse")
-	if before.Width != 230 || model.resize.slideDistance != before.Width-36 {
+	if before.Width != 220 || model.resize.slideDistance != before.Width {
 		t.Fatalf("responsive sidebar width = %g, slide distance = %g", before.Width, model.resize.slideDistance)
 	}
 	model.resize.slideStart = time.Now().Add(-sidebarSlideDuration / 2)

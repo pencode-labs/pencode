@@ -99,13 +99,13 @@ func List(directory string) ([]Installed, error) {
 		if err == nil {
 			var manifest Manifest
 			manifest, err = readManifest(root)
-			root.Close()
 			if err == nil && manifest.ID != item.ID {
 				err = fmt.Errorf("扩展 ID 与目录名不一致")
 			}
 			if err == nil {
-				item.ExtensionManifest = manifest
+				item = installedInfo(root, item.Path, manifest)
 			}
+			root.Close()
 		}
 		if err != nil {
 			item.Problem = err.Error()
@@ -132,7 +132,18 @@ func Inspect(directory, id string) (Installed, error) {
 	if manifest.ID != id {
 		return Installed{}, fmt.Errorf("manifest id must match directory %q", id)
 	}
-	return Installed{ExtensionManifest: manifest, Path: target}, nil
+	return installedInfo(root, target, manifest), nil
+}
+
+// Icons are optional metadata, independent of executable contributions.
+func installedInfo(root *os.Root, directory string, manifest Manifest) Installed {
+	item := Installed{ExtensionManifest: manifest, Path: directory}
+	if name := manifest.Icon; ValidResourcePath(name, true) && filepath.Ext(name) == ".svg" {
+		if data, err := ReadResource(root, name, protocol.MaxExtensionIconBytes); err == nil {
+			item.IconSVG = data
+		}
+	}
+	return item
 }
 
 func readManifest(root *os.Root) (Manifest, error) {
@@ -174,7 +185,7 @@ func SetDisabled(ctx context.Context, directory, id string, disabled bool) (Inst
 		return Installed{}, err
 	}
 	manifest.Disabled = disabled
-	return Installed{ExtensionManifest: manifest, Path: target}, nil
+	return installedInfo(root, target, manifest), nil
 }
 
 func writeDisabled(ctx context.Context, root *os.Root, disabled bool) error {

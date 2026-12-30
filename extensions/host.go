@@ -52,7 +52,7 @@ func Start(backend *client.Client, wake func(), logs *output.Store) *Host {
 				_ = stream.Close()
 			}
 			if err != nil && ctx.Err() == nil {
-				fmt.Fprintln(channel, "[pencode]", err)
+				fmt.Fprintln(channel, "[pencode] [ERROR]", err)
 			}
 		})
 	}

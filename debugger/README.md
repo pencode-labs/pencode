@@ -21,11 +21,15 @@ left edge of the gutter or pressing F9, and press F5.
 | Step in | F11 while paused |
 | Step out | Shift+F11 while paused |
 
-Use the continue button to pause a running program. Select a thread or frame to
-inspect its scopes. Expand variables on demand, or enter an expression in Debug
-Console and press Enter. Program terminals requested by an adapter appear in the
-existing Terminal panel; console output and adapter logs appear in Debug Console
-and the `Debugger` Output channel.
+Click **Pause** while the program is running. When execution stops, the toolbar
+shows the current file and line. Choose a thread next to **Call stack**, then
+select a frame to inspect its variables. Drag the dividers to resize the panes
+or click **Breakpoints** to collapse the list.
+
+While paused, type an expression in **Debug console** and press Enter to
+evaluate it. Program terminals requested by an adapter appear in the Terminal
+panel. Console output and adapter logs appear in the debug console and the
+`Debugger` Output channel.
 
 ## Adapter settings
 
@@ -64,9 +68,10 @@ built-in adapter arguments automatically. A project that specifies its own
 
 ## Project configuration
 
-Launchers come from the project's `.pencode/debug.json` array. Without configured
-launchers, the selector shows **暂无启动器** and starting debug is disabled; no language-specific
-defaults are inserted. **添加启动器** lists the built-in launch and attach templates along with templates contributed by loaded extensions.
+Launchers come from the project's `.pencode/debug.json` array. If the project has
+no launchers, click **添加启动器** in the center of the Debug panel. Once a launcher
+exists, use the configuration dropdown to add another one or refresh the list.
+**添加启动器** lists built-in launch and attach templates and templates contributed by loaded extensions.
 Selecting one appends its configuration to the JSON file and opens it for editing,
 without starting a debug session. Existing entries and workspace placeholders are
 preserved; save unsaved config edits before adding another template. **手动编辑配置…**

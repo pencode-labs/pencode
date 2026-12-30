@@ -105,7 +105,7 @@ type pencodeTreeGit struct {
 // selection. The selected repository's status is already in the job result.
 // Rebuild only on Git results. Rendering uses one map lookup per visible row,
 // independent of folding, the number of descendants, and directory scans.
-func (git *pencodeTreeGit) update(project string, roots []string, files map[string]sourceRepositoryFiles, snapshot *sourceSnapshot) {
+func (git *pencodeTreeGit) update(project string, roots []string, files map[string]sourceRepositoryFiles, snapshot *sourceSnapshot) (countsChanged bool) {
 	if git.files == nil {
 		git.files = make(map[string]sourceRepositoryFiles)
 		git.names = make(map[string]treeGitStatus)
@@ -116,9 +116,11 @@ func (git *pencodeTreeGit) update(project string, roots []string, files map[stri
 		}
 	}
 	for root, changes := range files {
+		countsChanged = countsChanged || len(git.files[root].files) != len(changes.files)
 		git.files[root] = changes
 	}
 	if snapshot != nil && snapshot.Repository.Root != "" {
+		countsChanged = countsChanged || len(git.files[snapshot.Repository.Root].files) != len(snapshot.Files)
 		git.files[snapshot.Repository.Root] = snapshot.repositoryFiles()
 	}
 	clear(git.names)
@@ -135,6 +137,7 @@ func (git *pencodeTreeGit) update(project string, roots []string, files map[stri
 			}
 		}
 	}
+	return countsChanged
 }
 
 func (git *pencodeTreeGit) markPath(project, name string, status treeGitStatus) {

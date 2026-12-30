@@ -1,6 +1,11 @@
 package workbench
 
-import "testing"
+import (
+	"testing"
+	"time"
+
+	"github.com/onix-engine/onix"
+)
 
 func TestSourceRepositoryLineCounts(t *testing.T) {
 	r := sourceTestRepository(t)
@@ -36,4 +41,26 @@ func TestSourceRepositoryLineCounts(t *testing.T) {
 	check(4, 3)
 	sourceTestGit(t, r, "add", ".")
 	check(4, 3)
+}
+
+func checkSourceLineCounts(t *testing.T, app *onix.App, s *pencodeSourceControl, added, deleted string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for s.statsDirty || s.statsDone != nil {
+		if time.Now().After(deadline) {
+			t.Fatal("repository line counts did not finish")
+		}
+		languageInteractionStep(t, app)
+		time.Sleep(time.Millisecond)
+	}
+	for _, group := range s.panelView.groups[:s.panelView.used] {
+		if group.node.Key == sourceVNodeKey("button", "changes") {
+			children := group.children
+			if len(children) != 3 || children[1].Text != added || children[2].Text != deleted {
+				t.Fatalf("changes tab counts = %+v, want %s %s", s.lineTotals, added, deleted)
+			}
+			return
+		}
+	}
+	t.Fatal("missing changes tab")
 }

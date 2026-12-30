@@ -234,4 +234,4 @@ Pencode 使用 [MIT 许可证](LICENSE)。
 
 桌面平台标志来自 Devicon。[Devicon 许可证](docs/images/platforms/LICENSE-DEVICON.txt)
 
-Pencode 使用 Onix 内置的词法分析器为编辑器提供语法高亮。随仓库分发的第三方资源保留各自许可证，包括 [Codicons](resources/icons/CODICONS-LICENSE.txt)、[Lucide](resources/icons/LUCIDE-LICENSE.txt)、[Symbols Nerd Font Mono](workbench/fonts/NERD-FONTS-LICENSE.txt) 和 [Material 文件图标](extensions/material-icons/resources/LICENSE.txt)。再分发这些资源时，请保留对应声明。
+Pencode 使用 Onix 内置的词法分析器为编辑器提供语法高亮。随仓库分发的第三方资源保留各自许可证，包括 [Codicons](resources/workbench/assets/icons/CODICONS-LICENSE.txt)、[Lucide](resources/workbench/assets/icons/LUCIDE-LICENSE.txt)、[Symbols Nerd Font Mono](workbench/fonts/NERD-FONTS-LICENSE.txt) 和 [Material 文件图标](extensions/material-icons/resources/LICENSE.txt)。再分发这些资源时，请保留对应声明。

@@ -38,6 +38,29 @@ func (driver *pencodeIconDriver) CreateTexture(descriptor render.TextureDescript
 func (*pencodeIconDriver) DestroyTexture(render.TextureHandle) error { return nil }
 func (*pencodeIconDriver) Destroy()                                  {}
 
+func TestLauncherUsesProjectLogo(t *testing.T) {
+	app, session := newPencodeTestLauncher(t)
+	languageInteractionStep(t, app)
+	launcher := session.active
+	logo := launcher.icons.textures["resources/icons/pencode.svg"]
+	if logo == nil || logo.texture == nil {
+		t.Fatal("launcher did not load the project logo")
+	}
+	if logo.texture.Width != 40 || logo.texture.Height != 40 {
+		t.Fatalf("launcher logo texture = %dx%d, want 40x40 at 1x", logo.texture.Width, logo.texture.Height)
+	}
+	for _, access := range launcher.model.fontResources.Query[scene.Sprite2D]() {
+		sprite := access.Ref()
+		if sprite.Texture == logo.texture {
+			if sprite.Width != 40 || sprite.Height != 40 {
+				t.Fatalf("launcher logo size = %gx%g, want 40x40", sprite.Width, sprite.Height)
+			}
+			return
+		}
+	}
+	t.Fatal("launcher did not display the project logo")
+}
+
 func TestCodexStatusBarIconRenders(t *testing.T) {
 	app, session := newPencodeTestLauncher(t)
 	launcher := session.active
@@ -99,6 +122,7 @@ func TestCodexStatusBarIconRenders(t *testing.T) {
 func TestPencodeIconsRasterizeThemeColorsAndReuseTextures(t *testing.T) {
 	theme, err := vscodetheme.Load(fstest.MapFS{"resources/icons.json": &fstest.MapFile{Data: []byte(`{
   "type":"light", "colors":{
+   "activityBar.foreground":"#468ace", "activityBar.inactiveForeground":"#798abc",
    "icon.foreground":"#2468ac80", "descriptionForeground":"#507182", "errorForeground":"#bf2438", "button.foreground":"#135790", "textLink.foreground":"#315ac8",
    "symbolIcon.textForeground":"#2468ac80", "symbolIcon.methodForeground":"#652d90", "symbolIcon.functionForeground":"#652d90",
    "symbolIcon.constructorForeground":"#652d90", "symbolIcon.fieldForeground":"#0070c1", "symbolIcon.variableForeground":"#0070c1",

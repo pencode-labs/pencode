@@ -20,20 +20,22 @@ def prepare(root: Path, output: Path) -> Path:
         replacements[str(root / name)] = str(target)
 
     main = (root / "main.go").read_text()
-    marker = "\tif err := app.Run(); err != nil {"
+    marker = "\tif err := application.native.Run(); err != nil {"
     assert main.count(marker) == 1
-    main = main.replace(marker, '\tif err := session.StartMemoryProbe(app); err != nil { panic(err) }\n' + marker)
-    main = main.replace("registry, err := OnixRegistry()", 'plan.Spec.Window.Title = "pencode — memory diagnostic"\n\tregistry, err := OnixRegistry()')
+    main = main.replace(marker, '''	first := application.windows[0]
+	if err := first.session.StartMemoryProbe(first.app); err != nil {
+		panic(err)
+	}
+''' + marker)
+    main = main.replace("os.UserConfigDir()", 'filepath.Abs(os.Getenv("PENCODE_MEMORY_DIRECTORY"))')
+    main = main.replace("application.compiled,", 'compiled.Spec.Window.Title = "pencode — memory diagnostic"\n\tapplication.compiled,')
     main = main.replace("server.Options{}", 'server.Options{ExtensionDirectory: os.Getenv("PENCODE_MEMORY_EXTENSIONS"), ConfigurationDirectory: os.Getenv("PENCODE_MEMORY_DIRECTORY") + "/resources"}')
     replace("main.go", main)
     session = (root / "workbench/session.go").read_text()
-    start = session.index("func NewSession(")
-    end = session.index("\nfunc newSession(", start)
-    session = session[:start] + '''func NewSession(backend *client.Client) *Session {
-        directory := os.Getenv("PENCODE_MEMORY_DIRECTORY")
-        return newSession(backend, filepath.Join(directory, "cache"), filepath.Join(directory, "config"))
-    }
-''' + session[end:]
+    start = session.index('\tcacheDirectory := ""')
+    end = session.index("\n}", start)
+    session = session[:start] + '''	directory := os.Getenv("PENCODE_MEMORY_DIRECTORY")
+	return newSession(backend, filepath.Join(directory, "cache"), filepath.Join(directory, "pencode"), recentProjects)''' + session[end:]
     replace("workbench/session.go", session)
     configuration = (root / "configuration/configuration.go").read_text()
     configuration = configuration.replace("func Directory() (string, error) {", '''func Directory() (string, error) {

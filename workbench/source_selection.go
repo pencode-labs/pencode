@@ -27,9 +27,9 @@ type sourceTreeScope struct {
 }
 
 type sourceChangeSection struct {
-	root, prefix   string
-	added, deleted string
-	collapsed      map[string]bool
+	root, prefix string
+	sourceLineCounts
+	collapsed map[string]bool
 	sourceRepositoryFiles
 	groups   [3][]sourceFile
 	trees    [3]sourceTreeCache
@@ -96,7 +96,7 @@ func (m *workspaceModel) selectSourceRepositories(root string) {
 func (s *pencodeSourceControl) clearSourceSections() {
 	if s.selectedRepositories != nil {
 		s.selectedRepositories, s.changeSections, s.repositoryAnchor = nil, nil, ""
-		s.cancelLineStats()
+		s.resetLineStats()
 		s.syncRevision++
 		s.TreeRevision++ // Folder folds may have changed while the single tree was hidden.
 	}
@@ -140,7 +140,7 @@ func (s *pencodeSourceControl) rebuildSourceSections(project *pencodeProject, sp
 		s.repositoryAnchor = s.changeSections[0].root
 	}
 	s.syncRevision++
-	s.statsDirty = true
+	s.resetLineStats()
 }
 
 func (s *pencodeSourceControl) updateSourceSections(files map[string]sourceRepositoryFiles, snapshot *sourceSnapshot) {
@@ -215,14 +215,11 @@ func (m *workspaceModel) renderSourceSection(b *sourceVNodeView, section *source
 	m.sourceIcon(b, "arrow", icon, "")
 	m.sourceIcon(b, "repo", "repo", "")
 	b.text("span", "label", name, "class", "sc-group-label")
-	added, deleted := section.added, section.deleted
+	counts := section.sourceLineCounts
 	if len(section.files) == 0 {
-		added, deleted = "+0", "-0"
+		counts = formatSourceLineCounts(0, 0)
 	}
-	if added != "" {
-		b.text("span", "added", added, "class", "sc-line-count sc-added")
-		b.text("span", "deleted", deleted, "class", "sc-line-count sc-deleted")
-	}
+	counts.render(b)
 	b.close()
 	b.close()
 	b.open("div", "files", "id", section.prefix+"files", "class", "sc-repository-files")

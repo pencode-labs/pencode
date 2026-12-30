@@ -90,6 +90,7 @@ func TestSourceControlSyncButtonCache(t *testing.T) {
 	m := &workspaceModel{}
 	m.bottom.active = pencodePanelSourceControl
 	s := m.sourceState()
+	s.changesOnly = true
 	for _, test := range []struct {
 		Label   string
 		Sync    sourceSyncStatus
@@ -98,16 +99,16 @@ func TestSourceControlSyncButtonCache(t *testing.T) {
 		Syncing bool
 		JobKind sourceJobKind
 	}{
-		{Label: "Commit"},
-		{Sync: sourceSyncStatus{Behind: 1}, Label: "Sync Changes"},
-		{Sync: sourceSyncStatus{Ahead: 2}, Label: "Sync Changes"},
-		{Sync: sourceSyncStatus{Ahead: 2, Behind: 3}, Label: "Sync Changes"},
-		{Sync: sourceSyncStatus{Ahead: 2, Behind: 3}, Changes: true, Label: "Commit"},
-		{Sync: sourceSyncStatus{Ahead: 2}, Label: "Sync Changes", Busy: true, JobKind: sourceRefresh},
-		{Sync: sourceSyncStatus{Ahead: 2}, Label: "Sync Changes", Busy: true, JobKind: sourceQuery},
-		{Sync: sourceSyncStatus{Ahead: 2}, Label: "Sync Changes", Busy: true, JobKind: sourceWrite},
-		{Sync: sourceSyncStatus{Ahead: 2}, Label: "Sync Changes", Busy: true, Syncing: true},
-		{Sync: sourceSyncStatus{Ahead: 2}, Label: "Sync Changes"},
+		{Label: "提交"},
+		{Sync: sourceSyncStatus{Behind: 1}, Label: "同步更改"},
+		{Sync: sourceSyncStatus{Ahead: 2}, Label: "同步更改"},
+		{Sync: sourceSyncStatus{Ahead: 2, Behind: 3}, Label: "同步更改"},
+		{Sync: sourceSyncStatus{Ahead: 2, Behind: 3}, Changes: true, Label: "提交"},
+		{Sync: sourceSyncStatus{Ahead: 2}, Label: "同步更改", Busy: true, JobKind: sourceRefresh},
+		{Sync: sourceSyncStatus{Ahead: 2}, Label: "同步更改", Busy: true, JobKind: sourceQuery},
+		{Sync: sourceSyncStatus{Ahead: 2}, Label: "同步更改", Busy: true, JobKind: sourceWrite},
+		{Sync: sourceSyncStatus{Ahead: 2}, Label: "同步更改", Busy: true, Syncing: true},
+		{Sync: sourceSyncStatus{Ahead: 2}, Label: "同步更改"},
 	} {
 		s.Done, s.JobKind = nil, test.JobKind
 		clear(s.repositoryJobs)

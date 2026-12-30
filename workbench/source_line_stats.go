@@ -7,9 +7,31 @@ import (
 	"strings"
 )
 
+type sourceLineCounts struct{ added, deleted string }
+
+func formatSourceLineCounts(added, deleted int) sourceLineCounts {
+	if added == 0 && deleted == 0 {
+		return sourceLineCounts{"+0", "-0"}
+	}
+	return sourceLineCounts{"+" + strconv.Itoa(added), "-" + strconv.Itoa(deleted)}
+}
+
+func (counts sourceLineCounts) render(b *sourceVNodeView) {
+	if counts.added != "" {
+		b.text("span", "added", counts.added, "class", "sc-line-count sc-added")
+		b.text("span", "deleted", counts.deleted, "class", "sc-line-count sc-deleted")
+	}
+}
+
 type sourceLineStats struct {
-	root, added, deleted string
+	root string
+	sourceLineCounts
 	sourceRepositoryFiles
+}
+
+type sourceLineResult struct {
+	total    sourceLineCounts
+	sections []sourceLineStats
 }
 
 // Compare the worktree directly to HEAD so a line edited both before and
@@ -99,6 +121,12 @@ func (s *pencodeSourceControl) cancelLineStats() {
 	}
 }
 
+func (s *pencodeSourceControl) resetLineStats() {
+	s.cancelLineStats()
+	s.lineTotals = sourceLineCounts{}
+	s.statsDirty = true
+}
+
 // Statistics never hold up repository actions. A new status read supersedes
 // the previous counts even when the list of modified paths hasn't changed.
 func (m *workspaceModel) updateSourceLineStats(s *pencodeSourceControl) bool {
@@ -106,6 +134,9 @@ func (m *workspaceModel) updateSourceLineStats(s *pencodeSourceControl) bool {
 		s.cancelLineStats()
 		s.statsDirty = false
 		var batch []sourceLineStats
+		if len(s.changeSections) == 0 && len(s.Snapshot.Files) > 0 {
+			batch = []sourceLineStats{{root: s.Snapshot.Repository.Root, sourceRepositoryFiles: s.Snapshot.repositoryFiles()}}
+		}
 		for _, section := range s.changeSections {
 			if len(section.files) > 0 {
 				if batch == nil {
@@ -114,44 +145,64 @@ func (m *workspaceModel) updateSourceLineStats(s *pencodeSourceControl) bool {
 				batch = append(batch, sourceLineStats{root: section.root, sourceRepositoryFiles: section.sourceRepositoryFiles})
 			}
 		}
-		if len(batch) == 0 || m.backend == nil {
+		if len(batch) == 0 {
+			return s.applyLineStats(sourceLineResult{total: formatSourceLineCounts(0, 0)})
+		}
+		if m.backend == nil {
 			return false
 		}
 		ctx, cancel := context.WithCancel(context.Background())
-		done, backend, wake := make(chan []sourceLineStats, 1), m.backend, m.backgroundWake()
+		done, backend, wake := make(chan sourceLineResult, 1), m.backend, m.backgroundWake()
 		s.statsCancel, s.statsDone = cancel, done
 		go func() {
+			var added, deleted int
+			complete := true
 			for i := range batch {
 				if ctx.Err() != nil {
 					return
 				}
 				item := &batch[i]
 				r := sourceRepository{Root: item.root, Backend: backend, Context: ctx}
-				if a, d, err := r.lineCounts(item.sourceRepositoryFiles); err == nil {
-					item.added, item.deleted = "+"+strconv.Itoa(a), "-"+strconv.Itoa(d)
+				a, d, err := r.lineCounts(item.sourceRepositoryFiles)
+				if err != nil {
+					complete = false
+					continue
 				}
+				item.sourceLineCounts = formatSourceLineCounts(a, d)
+				added, deleted = added+a, deleted+d
 			}
-			done <- batch
+			result := sourceLineResult{sections: batch}
+			if len(batch) == 1 {
+				result.total = batch[0].sourceLineCounts
+			} else if complete {
+				result.total = formatSourceLineCounts(added, deleted)
+			}
+			done <- result
 			if ctx.Err() == nil && wake != nil {
 				wake()
 			}
 		}()
 	}
 	select {
-	case results := <-s.statsDone:
+	case result := <-s.statsDone:
 		s.cancelLineStats()
-		changed := false
-		for _, item := range results {
-			if section := s.selectedRepositories[item.root]; section != nil && (section.added != item.added || section.deleted != item.deleted) {
-				section.added, section.deleted = item.added, item.deleted
-				changed = true
-			}
-		}
-		if changed {
-			s.changeRevision++
-		}
-		return changed
+		return s.applyLineStats(result)
 	default:
 		return false
 	}
+}
+
+func (s *pencodeSourceControl) applyLineStats(result sourceLineResult) bool {
+	changed := s.lineTotals != result.total
+	s.lineTotals = result.total
+	for _, item := range result.sections {
+		if section := s.selectedRepositories[item.root]; section != nil && section.sourceLineCounts != item.sourceLineCounts {
+			section.sourceLineCounts = item.sourceLineCounts
+			changed = true
+		}
+	}
+	if changed {
+		s.changeRevision++
+	}
+	return changed
 }

@@ -70,6 +70,7 @@ func TestSourceControlStatusCountWithoutPanel(t *testing.T) {
 	if len(s.Snapshot.Commits) != 1 || s.changeCountText != "2" {
 		t.Fatal("opening the panel did not load history or changed the unique file count")
 	}
+	checkSourceLineCounts(t, app, s, "+2", "-1")
 	editorContextClick(t, app, m, state, "status-source-control")
 	sourceTestGit(t, r, "reset", "--hard", "HEAD")
 	if err := os.Remove(filepath.Join(r.Root, "resources/new.go")); err != nil {
@@ -81,6 +82,9 @@ func TestSourceControlStatusCountWithoutPanel(t *testing.T) {
 	if s.changeCountText != "0" || len(s.Snapshot.Commits) != 1 || s.Snapshot.Branch != "main" {
 		t.Fatal("closed panel refresh did not clear the count or retain loaded history")
 	}
+	editorContextClick(t, app, m, state, "status-source-control")
+	sourceWait(t, app, m)
+	checkSourceLineCounts(t, app, s, "+0", "-0")
 }
 
 func TestSourceControlPencodeInteraction(t *testing.T) {
@@ -242,11 +246,13 @@ func TestSourceControlPencodeInteraction(t *testing.T) {
 	if len(s.Snapshot.Commits) != 2 || len(s.Snapshot.Files) != 0 || s.CommitMessage != "" {
 		t.Fatal("commit did not refresh graph and clear input")
 	}
+	editorContextClick(t, app, m, state, "sc-view-changes")
 	messageEntity, _ := m.fontResources.HTMLControl(m.surface, "sc-message")
 	messageField, ok := m.fontResources.Get[engineui.TextField](messageEntity)
 	if !ok || messageField.Text().String() != "" || messageField.Anchor != 0 || messageField.Caret != 0 {
 		t.Fatalf("successful commit retained the native input value or selection: %+v", messageField)
 	}
+	editorContextClick(t, app, m, state, "sc-view-overview")
 	m.app.GetViewport = func() (int, int) { return 960, 540 }
 	app.World.InsertResource(scene.ViewportSize{Width: 960, Height: 540, ScaleFactor: 1})
 	for _, camera := range app.World.Query[scene.Camera]().All {
@@ -358,6 +364,10 @@ func TestSourceControlCommitMessageModes(t *testing.T) {
 	if !s.Snapshot.HasHead || len(s.Snapshot.Files) != 0 || s.CommitMessage != "" || s.MessageMultiline {
 		t.Fatal("smart commit did not auto-stage or reset the input")
 	}
+	if _, mounted := m.fontResources.HTMLNode(m.surface, "sc-changes"); mounted {
+		t.Fatal("clean worktree kept an empty changes pane")
+	}
+	editorContextClick(t, app, m, state, "sc-view-changes")
 	entity, _ = m.fontResources.HTMLControl(m.surface, "sc-message")
 	if _, ok := m.fontResources.Get[engineui.Input](entity); !ok {
 		t.Fatal("successful commit did not restore the single-line control")
@@ -365,6 +375,7 @@ func TestSourceControlCommitMessageModes(t *testing.T) {
 	if field, ok := m.fontResources.Get[engineui.TextField](entity); !ok || field.Text().String() != "" {
 		t.Fatalf("successful multiline commit retained the native input value: %+v", field)
 	}
+	editorContextClick(t, app, m, state, "sc-view-overview")
 	// Exercise the real layout with long subjects, refs and authors, without a
 	// native window or screenshots. Text must truncate inside its graph row.
 	c := &s.Snapshot.Commits[0]
@@ -516,16 +527,27 @@ func TestSourceControlPencodeMergeEditor(t *testing.T) {
 		t.Fatal("left gutter did not accept the current version")
 	}
 	languageInteractionStep(t, app)
+	resolved := tab.Result
 	if !tab.undoResult(false) || len(tab.mergeSelection().conflicts) != 1 {
 		t.Fatal("undo did not restore the resolved conflict")
 	}
+	// The previous blur can reach the component after the undo.
+	htmlui.PublishEvent(app.World, htmlui.Event{Entity: m.surface, Target: entity, ID: "sc-merge-result", Kind: htmlui.EventChange, Value: resolved, Bubbles: true})
 	m.sourceChanged()
 	for range 3 {
 		languageInteractionStep(t, app)
 	}
+	if len(tab.mergeSelection().conflicts) != 1 {
+		t.Fatal("a delayed change overwrote the merge undo")
+	}
 	editorContextClick(t, app, m, state, "sc-resolve:both")
 	if sourceHasMarkers(tab.Result) || !strings.Contains(tab.Result, "// local\n// incoming") {
 		t.Fatal(tab.Result)
+	}
+	settleSourceHighlight(t, m)
+	languageInteractionStep(t, app)
+	if value := m.fontResources.Ref[scene.Text2D](text); value == nil || value.Value.String() != tab.Result || len(value.Spans) == 0 {
+		t.Fatal("resolved merge result lost its text or syntax highlighting")
 	}
 	before := tab.Result
 	editorContextClick(t, app, m, state, "sc-merge-result")

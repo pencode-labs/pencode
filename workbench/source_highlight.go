@@ -173,10 +173,10 @@ func (m *workspaceModel) syncSourceMergePaint(world *module.Content) {
 	field, _ := world.Get[engineui.TextField](control)
 	h := &tab.Highlight[2]
 	var spans []scene.TextSpan2D
-	if h.ready && h.source == field.Value && h.theme == m.syntaxTheme && h.definitions == m.syntaxDefinitions {
+	if h.ready && h.source == tab.Result && h.theme == m.syntaxTheme && h.definitions == m.syntaxDefinitions {
 		spans = h.spans
 	}
-	paint := pencodeOverlayPaintKey(m, field.Value, spans, 0, 0)
+	paint := pencodeOverlayPaintKey(m, field.Text(), spans, 0, 0)
 	paint.paint = h.revision
 	s.mergeEditor.syncPaint(value, field, spans, paint)
 }

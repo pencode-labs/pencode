@@ -481,7 +481,7 @@ func (model *workspaceModel) pollConnection() bool {
 	if !c.busy && !c.lostHandled && s.backend != nil {
 		select {
 		case <-s.backend.Done():
-			model.logOutput(remote.OutputChannelName, fmt.Sprintf(model.tr("连接已断开：%v"), s.backend.Err()))
+			model.logOutput(remote.OutputChannelName, "[ERROR] "+fmt.Sprintf(model.tr("连接已断开：%v"), s.backend.Err()))
 			if time.Since(c.connectedAt) >= 30*time.Second {
 				c.rapidLosses = 0
 			}

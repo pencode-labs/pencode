@@ -55,6 +55,8 @@ const (
 	pencodeShortcutZoomReset
 	pencodeShortcutSettings
 	pencodeShortcutNewUntitled
+	pencodeShortcutOpenFolder
+	pencodeShortcutNewWindow
 	pencodeShortcutCount
 )
 
@@ -88,6 +90,8 @@ var pencodeShortcutDefinitions = [...]pencodeShortcutDefinition{
 	{"zoom-reset", "shortcut-zoom-reset", "重置缩放", pencodeKeybinding{Key: input.KeyNum0, Primary: true}},
 	{"settings", "shortcut-settings", "打开设置", pencodeKeybinding{Key: input.KeyComma, Primary: true}},
 	{"new-untitled", "shortcut-new-untitled", "新建临时文本文件", pencodeKeybinding{Key: input.KeyN, Primary: true}},
+	{"open-folder", "shortcut-open-folder", "打开文件夹", pencodeKeybinding{Key: input.KeyO, Primary: true}},
+	{"new-window", "shortcut-new-window", "新建窗口", pencodeKeybinding{Key: input.KeyN, Primary: true, Shift: true}},
 }
 
 type pencodeSettings struct {
@@ -235,6 +239,9 @@ func (model *workspaceModel) refreshSettingsLabels() {
 	model.fontSizeLabel = strconv.Itoa(model.settings.FontSize) + " px"
 	model.uiFontSizeLabel = strconv.Itoa(model.settings.UIFontSize) + " px"
 	model.zoomLabel = strconv.Itoa(model.settings.Zoom) + "%"
+	for i, command := range debugCommands {
+		model.debugTitles[i] = model.shortcutTitle(command.name, command.binding)
+	}
 	for action, definition := range pencodeShortcutDefinitions {
 		model.shortcutLabels[action] = model.settings.Bindings[definition.id].label(runtime.GOOS)
 		model.shortcutAriaLabels[action] = model.tr(definition.name) + ": " + model.shortcutLabels[action]
@@ -476,7 +483,7 @@ func (model *workspaceModel) handleSettingsEvent(context *module.ContentEventCon
 		return true
 	case "language-select":
 		return model.changeLanguage(context.Event.Value)
-	case "open-settings":
+	case "open-settings", "launcher-settings":
 		if model.market != nil {
 			model.market.open = false
 		}
@@ -730,11 +737,10 @@ func (model *workspaceModel) handleShortcutKeys(world *module.Content, state *in
 		return changed
 	}
 	if model.market != nil && model.market.open {
-		if model.uiKey(state, input.KeyEscape) {
-			model.closeMarketplace()
-			return true
-		}
-		return false
+		return model.handleMarketplaceKeys(world, state)
+	}
+	if model.recentFilter.open && model.recentFilterKeys(world, state) {
+		return true
 	}
 	if model.languageUI.contextOpen && model.handleLanguageKeys(world, state) {
 		return true
@@ -823,6 +829,12 @@ func (model *workspaceModel) runShortcut(world *module.Content, action pencodeSh
 	}
 	model.lastFileClick = 0
 	switch action {
+	case pencodeShortcutOpenFolder:
+		model.chooseProject()
+	case pencodeShortcutNewWindow:
+		if model.session != nil && model.session.openWindow != nil {
+			model.setWindowOpenError(model.session.OpenWindow(nil))
+		}
 	case pencodeShortcutNewUntitled:
 		model.newUntitled()
 	case pencodeShortcutSave:

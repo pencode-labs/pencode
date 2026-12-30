@@ -16,15 +16,18 @@ type graphComment struct {
 
 type graphComments []graphComment
 
-func graphCommentSpans(doc *syntax.Document, name, text string) graphComments {
+func graphCommentSpans(doc *syntax.Document, name, text string, current *graphDocument) graphComments {
 	spans := graphComments{}
 	if text == "" || doc.Update(name, text) != nil {
 		return spans
 	}
 	tokens := doc.CaptureSet()
+	php := current != nil && doc.Language() == "php"
+	var blocks graphPHPBlocks
 	line, start, prev := 0, 0, 0
 	for _, r := range tokens.Ranges {
-		if tokens.Kinds[r.Kind].Capture != "comment" {
+		capture := tokens.Kinds[r.Kind].Capture
+		if capture != "comment" && (!php || capture == "text" || capture == "string") {
 			continue
 		}
 		gap := text[prev:r.Start]
@@ -33,7 +36,14 @@ func graphCommentSpans(doc *syntax.Document, name, text string) graphComments {
 			start = prev + strings.LastIndexByte(gap, '\n') + 1
 		}
 		prev = int(r.End)
+		if capture != "comment" {
+			blocks.token(text[r.Start:r.End], capture, line, int(r.Start)-start)
+			continue
+		}
 		spans = append(spans, graphComment{line, int(r.Start) - start, prev - start})
+	}
+	if php {
+		current.php = blocks.symbols
 	}
 	return spans
 }
@@ -102,7 +112,7 @@ func (d *graphDocument) classifyEdits(removed, added []graphLine, before graphCo
 // Language servers may include documentation links in references.
 func (d *graphDocument) inComment(at lsp.Position) bool {
 	if d.comments == nil {
-		d.comments = graphCommentSpans(new(syntax.Document), d.file.path, d.file.current)
+		d.comments = graphCommentSpans(new(syntax.Document), d.file.path, d.file.current, nil)
 	}
 	spans := d.comments.at(at.Line)
 	if len(spans) == 0 || at.Line < 0 || at.Line >= len(d.rowIndex) {

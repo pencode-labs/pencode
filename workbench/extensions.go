@@ -202,13 +202,13 @@ func (model *workspaceModel) pollExtensions(host *extensions.Host) bool {
 			}
 			if result.Err != nil {
 				model.extensionFeedback = fmt.Sprintf(model.tr("扩展 %s 加载失败：%v"), result.ID, result.Err)
-				model.logOutput("Extension: "+result.ID, model.extensionFeedback)
+				model.logOutput("Extension: "+result.ID, "[ERROR] "+model.extensionFeedback)
 				continue
 			}
 			if err := model.importExtension(result.Bundle); err != nil {
 				result.Bundle.Close()
 				model.extensionFeedback = fmt.Sprintf(model.tr("扩展 %s 加载失败：%v"), result.ID, err)
-				model.logOutput("Extension: "+result.ID, model.extensionFeedback)
+				model.logOutput("Extension: "+result.ID, "[ERROR] "+model.extensionFeedback)
 			} else {
 				model.setExtensionState(result.ID, pencodeExtensionLoaded)
 				model.logOutput("Extension: "+result.ID, model.tr("扩展已加载"))

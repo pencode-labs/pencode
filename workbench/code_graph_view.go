@@ -132,7 +132,7 @@ func (g *codeGraph) renderPlane(m *workspaceModel, b *sourceVNodeView) {
 			case col == 0 && !c.file.changed:
 				role = "当前文件"
 			case col == 0:
-				class = "cg-card changed"
+				badge = "cg-role cg-change"
 			case col > 0:
 				role, badge = "调用目标", "cg-role cg-outgoing"
 			case c.caller:
@@ -140,9 +140,12 @@ func (g *codeGraph) renderPlane(m *workspaceModel, b *sourceVNodeView) {
 			default:
 				role, badge = "引用", "cg-role cg-reference"
 			}
+			if c.file.changed {
+				class = "cg-card changed"
+			}
 			if g.selected >= 0 && g.nodes[g.selected].card == id {
 				class = "cg-card selected"
-				if col == 0 && c.file.changed {
+				if c.file.changed {
 					class = "cg-card changed selected"
 				}
 			}
@@ -150,32 +153,23 @@ func (g *codeGraph) renderPlane(m *workspaceModel, b *sourceVNodeView) {
 			b.open("div", "head", "class", "cg-head")
 			m.sourceFileIcon(b, "file", c.name, false, false)
 			b.text("strong", "name", c.name, "class", "cg-title")
+			b.text("span", "path", c.dir, "class", "cg-path")
 			b.text("span", "role", m.tr(role), "class", badge)
 			b.close()
-			b.open("div", "path", "class", "cg-path")
-			b.text("span", "label", c.label)
-			b.close()
 			first := max(0, (int(top)-c.top-graphHeader)/graphLineHeight-1)
-			end := min(len(c.lines), (int(bottom)-c.top-graphHeader)/graphLineHeight+2)
+			end := min(len(c.slots), (int(bottom)-c.top-graphHeader)/graphLineHeight+2)
 			c.window = paneSizeStyle(c.window, "top:", graphHeader/graphLineHeight+first, "em")
 			b.open("div", "rows", "class", "cg-rows", "style", c.window)
 			for slot := first; slot < end; slot++ {
-				line := c.lines[slot]
-				if line.node < 0 {
-					b.openKey("div", uint64(line.row+1)<<32, "class", "cg-line cg-gap")
-					b.text("span", "gap", "⋯", "class", "cg-num")
+				pair := c.slots[slot]
+				if pair.left != pair.right {
+					b.openKey("div", uint64(slot+1), "class", "cg-split")
+					g.renderLine(m, b, c, pair.left, 1)
+					g.renderLine(m, b, c, pair.right, 2)
 					b.close()
-					continue
+				} else {
+					g.renderLine(m, b, c, pair.right, uint64(slot+1))
 				}
-				number := ""
-				if line.start == 0 {
-					number = c.numbers[line.row]
-					if number == "" {
-						number = strconv.Itoa(c.file.rows[line.row].number)
-						c.numbers[line.row] = number
-					}
-				}
-				g.renderLine(m, b, c.file, line, number)
 			}
 			b.close()
 			b.close()
@@ -215,8 +209,30 @@ func (g *codeGraph) highlight(m *workspaceModel, file *graphFile, kind sourceDif
 	return nil
 }
 
-func (g *codeGraph) renderLine(m *workspaceModel, b *sourceVNodeView, file *graphFile, slot graphCardRow, number string) {
-	line := file.rows[slot.row]
+func (g *codeGraph) renderLine(m *workspaceModel, b *sourceVNodeView, c *graphCard, index int, key uint64) {
+	if index < 0 {
+		b.openKey("div", key, "class", "cg-line")
+		b.close()
+		return
+	}
+	slot := c.lines[index]
+	if slot.node < 0 {
+		b.openKey("div", key, "class", "cg-line cg-gap")
+		b.text("span", "num", "", "class", "cg-num")
+		b.text("span", "indent", c.file.rows[slot.row].text[:slot.end], "class", "cg-text")
+		b.text("span", "gap", "...", "class", "cg-text")
+		b.close()
+		return
+	}
+	line := c.file.rows[slot.row]
+	number := ""
+	if slot.start == 0 {
+		number = c.numbers[slot.row]
+		if number == "" {
+			number = strconv.Itoa(line.number)
+			c.numbers[slot.row] = number
+		}
+	}
 	text := line.text[slot.start:slot.end]
 	class := "cg-line"
 	switch {
@@ -227,10 +243,10 @@ func (g *codeGraph) renderLine(m *workspaceModel, b *sourceVNodeView, file *grap
 	case slot.hit:
 		class = "cg-line hit"
 	}
-	b.openKey("div", uint64(slot.row+1)<<32|uint64(slot.start), "class", class)
+	b.openKey("div", key, "class", class)
 	b.text("span", "num", number, "class", "cg-num")
 	b.open("span", "text", "class", "cg-text")
-	if h := g.highlight(m, file, line.kind); h != nil && len(h.spans) != 0 {
+	if h := g.highlight(m, c.file, line.kind); h != nil && len(h.spans) != 0 {
 		h.renderLine(b, text, line.number, slot.start)
 	} else {
 		b.content(text)

@@ -67,7 +67,7 @@ type sourcePanelKey struct {
 	Files, CommitFiles                       *sourceFile
 	Commits                                  *sourceCommit
 	Locale, RepositoryError                  string
-	ChangesWidthStyle, HistoryWidthStyle     string
+	ChangesWidthStyle                        string
 	Message, Selected, MergeMessage          string
 	Repositories                             sourceRepositoryListKey
 	Changes                                  [3]sourceRowRange
@@ -79,7 +79,7 @@ type sourcePanelKey struct {
 	Busy, Modal, HasMore, Multiline, Syncing bool
 	Resizing                                 pencodeResizeTarget
 	Rebasing                                 bool
-	GraphRefreshing                          bool
+	GraphRefreshing, ChangesOnly             bool
 }
 
 type sourceToolsKey struct {
@@ -110,7 +110,8 @@ type pencodeSourceControl struct {
 	RepositoryViews                         map[string]sourceRepositoryView
 	selectedRepositories                    map[string]*sourceChangeSection
 	changeSections                          []*sourceChangeSection
-	statsDone                               chan []sourceLineStats
+	lineTotals                              sourceLineCounts
+	statsDone                               chan sourceLineResult
 	statsCancel                             context.CancelFunc
 	repositoryAnchor                        string
 	repositoryJobs                          map[string]sourceRepositoryJob
@@ -119,6 +120,7 @@ type pencodeSourceControl struct {
 	RefreshCancel                           context.CancelFunc
 	Done                                    chan sourceResult
 	branchPicker, promptPicker              *sourceBranchPicker
+	mergeBranch                             sourceBranch
 	BranchTrigger                           string
 	jobRoot                                 string
 	noticeRoot                              string
@@ -126,7 +128,6 @@ type pencodeSourceControl struct {
 	refreshButton                           string
 	RepositoryError                         string
 	RepositoriesWidthStyle                  string
-	HistoryWidthStyle                       string
 	lastClick                               string
 	OpenID, OpenKey                         string
 	menuCompare                             string
@@ -195,7 +196,7 @@ type pencodeSourceControl struct {
 	BranchFocus                             bool
 	BranchMenuOpen                          bool
 	PendingPinned                           bool
-	statsDirty                              bool
+	statsDirty, changesOnly                 bool
 }
 
 func (s *pencodeSourceControl) activeTab() *sourceTab {
@@ -534,7 +535,9 @@ func (m *workspaceModel) pollSourceResult(s *pencodeSourceControl, project *penc
 		}
 		s.updateSourceSections(result.TreeFiles, result.Snapshot)
 		if project != nil && (result.Repositories != nil || result.TreeFiles != nil || result.Snapshot != nil) {
-			project.treeGit.update(project.Path, s.Repositories, result.TreeFiles, result.Snapshot)
+			if project.treeGit.update(project.Path, s.Repositories, result.TreeFiles, result.Snapshot) {
+				s.syncRevision++
+			}
 		}
 		if result.Page != nil && result.Err == nil && result.PageRefs == s.Snapshot.HistoryRefs && result.PageOffset == len(s.Snapshot.Commits) {
 			s.Snapshot.Commits = append(s.Snapshot.Commits, result.Page.Commits...)
@@ -676,6 +679,7 @@ func (s *pencodeSourceControl) applySourceSnapshot(snapshot *sourceSnapshot, sta
 		s.RestoreMessage = true
 	}
 	s.Snapshot = next
+	s.statsDirty = true
 	s.updateRepositoryHead(snapshot)
 }
 
@@ -703,7 +707,7 @@ func (m *workspaceModel) updateSourceControl(world *module.Content, state *input
 		h.menu = false
 		changed = true
 	}
-	if m.bottom.active == pencodePanelSourceControl && len(s.changeSections) > 0 && m.updateSourceLineStats(s) {
+	if m.bottom.active == pencodePanelSourceControl && (s.statsDirty || s.statsDone != nil) && m.updateSourceLineStats(s) {
 		changed = true
 	}
 	if m.bottom.active == pencodePanelSourceControl && s.history.expanded && s.history.refresh && s.history.loading == nil && !s.history.menu {
@@ -880,10 +884,10 @@ func (m *workspaceModel) handleSourceEvent(event htmlui.Event) bool {
 	}
 	s := m.sourceState()
 	switch event.Kind {
-	case htmlui.EventInput, htmlui.EventChange:
+	case htmlui.EventInput:
 		switch id {
 		case "sc-message":
-			// A replaced single-line input can still have a queued change event.
+			// A replaced single-line input can still have a queued event.
 			if s.MessageFocus {
 				return true
 			}
@@ -938,6 +942,7 @@ func (m *workspaceModel) renderSourceStatus(view *htmlui.View) {
 	if count := len(s.Snapshot.Files); s.changeCount != count || s.changeCountText == "" {
 		s.changeCount, s.changeCountText = count, strconv.Itoa(count)
 	}
+	setPanelVisible(view, "status-source-count", s.changeCount != 0)
 	view.Text("status-source-count", s.changeCountText)
 }
 
@@ -947,9 +952,10 @@ func (m *workspaceModel) renderSourceWorkspace(view *htmlui.View) {
 	m.renderSourceStatus(view)
 	view.Event("status-source-control", htmlui.EventClick)
 	view.Attr("status-source-control", "aria-expanded", strconv.FormatBool(m.bottom.active == pencodePanelSourceControl))
+	// Input already carries each edit. A later change on blur can replay the
+	// previous value after a merge resolution, undo or tab switch.
 	for _, ref := range []string{"source-content", "source-overlay", "source-pane"} {
 		view.Event(ref, htmlui.EventInput)
-		view.Event(ref, htmlui.EventChange)
 	}
 	if m.projectPath == "" {
 		view.Attr("status-source-control", "disabled", "")
@@ -1070,12 +1076,14 @@ func (m *workspaceModel) syncSourceChangesScroll(world *module.Content) bool {
 		s.changesPosition = max(-scroll.Position.Y(), 0)
 	}
 	windows := s.changeRanges()
+	moved := false
 	if s.restoreChanges {
+		moved = scroll.Position.Y() != -s.changesPosition
 		scroll = world.Mut[scene.UIScroll](area)
 		scroll.Position[1], scroll.Momentum[1] = -s.changesPosition, 0
 		s.restoreChanges = false
 	}
-	return windows != s.panelKey.Changes || s.changeRevision != s.panelKey.ChangeRevision
+	return moved || windows != s.panelKey.Changes || s.changeRevision != s.panelKey.ChangeRevision
 }
 
 func (m *workspaceModel) bindSourceControls(world *module.Content) {
@@ -1188,7 +1196,8 @@ func (m *workspaceModel) bindSourceControls(world *module.Content) {
 			selection := tab.mergeSelection()
 			reveal := selection.reveal && !s.modal() && len(selection.conflicts) > 0
 			field := world.Mut[engineui.TextField](entity)
-			if field.Value != tab.Result {
+			// Setting a document-backed control updates Source and CommittedValue.
+			if field.CommittedValue != tab.Result {
 				world.SetControlValue(entity, tab.Result)
 			}
 			if s.FocusedTab != tab.Key && !s.modal() {
@@ -1401,12 +1410,14 @@ func (m *workspaceModel) syncSourceGraph(world *module.Content) bool {
 		return false
 	}
 	// A new history or resized file list must paint at its restored offset.
+	moved := false
 	if s.RestoreGraph {
+		moved = scroll.Position.Y() != s.GraphScrollY
 		scroll = world.Mut[scene.UIScroll](entity)
 		scroll.Position[1], scroll.Momentum[1] = s.GraphScrollY, 0
 		s.RestoreGraph = false
 	}
-	changed := s.updateGraphWindow(scroll.Position.Y(), scroll.ViewportSize.Y())
+	changed := s.updateGraphWindow(scroll.Position.Y(), scroll.ViewportSize.Y()) || moved
 	if s.Done == nil && !s.modal() && s.Snapshot.HasMore && -s.GraphScrollY+scroll.ViewportSize.Y() >= float32(s.graphOffset(len(s.Snapshot.Commits))-64) {
 		m.loadSourceHistory()
 		return true

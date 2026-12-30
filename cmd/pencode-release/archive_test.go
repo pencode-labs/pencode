@@ -19,7 +19,7 @@ func TestDistributionPreservesDesktopArtifacts(t *testing.T) {
 			workspace := t.TempDir()
 			root := filepath.Join(workspace, "Pencode")
 			writeTestFile(t, filepath.Join(workspace, "onix", "LICENSE"), "Onix license", 0o644)
-			for _, name := range []string{"LICENSE", "README.md", "README.zh-CN.md", "resources/icons/CODICONS-LICENSE.txt", "resources/icons/LUCIDE-LICENSE.txt", "workbench/fonts/NERD-FONTS-LICENSE.txt"} {
+			for _, name := range []string{"LICENSE", "README.md", "README.zh-CN.md", "resources/workbench/assets/icons/CODICONS-LICENSE.txt", "resources/workbench/assets/icons/LUCIDE-LICENSE.txt", "workbench/fonts/NERD-FONTS-LICENSE.txt"} {
 				writeTestFile(t, filepath.Join(root, name), name, 0o644)
 			}
 			bundle := filepath.Join(root, "Pencode.app")

@@ -181,7 +181,7 @@ func (s *pencodeExtensionSurface) send(event peb.EditorEvent, reason string) {
 	if !s.session.SubmitUI(peb.UIEvent{ID: s.ui.ID, Reason: reason, Context: s.invocation.context, Event: event}) {
 		const message = "扩展 UI 事件队列已满或进程已停止"
 		s.model.projectInteraction(s.project).extensionFeedback = message
-		s.model.logProjectOutput(s.project, "Extension: "+s.owner, message)
+		s.model.logProjectOutput(s.project, "Extension: "+s.owner, "[ERROR] "+message)
 	}
 }
 
@@ -676,6 +676,7 @@ func (s *pencodeExtensionSurface) setView(view *peb.EditorView) error {
 					if f.showOutput {
 						p := &surface.model.bottom
 						p.active, p.source, p.filter = pencodePanelOutput, surface.output, ""
+						p.logs.level, p.logs.raw = "", false
 						p.options = p.options[:0]
 						markPencodeRootDirtyByModel(surface.model.fontResources, surface.model)
 						return
@@ -1087,7 +1088,7 @@ func (model *workspaceModel) renderExtensionUI(view *htmlui.View) {
 	for _, s := range state.surfaces {
 		if s.view != nil && s.theme != model.workbenchTheme {
 			if err := s.setView(s.view); err != nil {
-				model.logOutput("Extension: "+s.owner, err.Error())
+				model.logOutput("Extension: "+s.owner, "[ERROR] "+err.Error())
 			}
 		}
 		slot := "extension-overlays"

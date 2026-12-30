@@ -61,7 +61,7 @@ func stageDistribution(destination, artifact, project, version string) error {
 	}
 	// Keep icon notices readable without an Onix package reader.
 	for _, name := range []string{"CODICONS-LICENSE.txt", "LUCIDE-LICENSE.txt"} {
-		if err := addFile(filepath.Join(project, "resources", "icons", name), path.Join("Pencode", "licenses", name), add); err != nil {
+		if err := addFile(filepath.Join(project, "resources", "workbench", "assets", "icons", name), path.Join("Pencode", "licenses", name), add); err != nil {
 			return err
 		}
 	}

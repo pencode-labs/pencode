@@ -462,6 +462,13 @@ func editorLineAtY(text *scene.Text2D, y float32) int {
 	return -1
 }
 
+// Parent changes go through the module's reparent operation. Avoid queuing a
+// structural change while the HTML control is still the same.
+func setVisualParent(world *module.Content, entity, parent ecs.Entity) bool {
+	current, _ := world.Get[scene.Parent](entity)
+	return current.Entity != parent && world.Insert(entity, scene.Parent{Entity: parent}) == nil
+}
+
 func (editor *pencodeEditor) syncWidthGuide(world *module.Content, widthPercent int, color graphics.ColorRGBA) {
 	link, ok := world.Get[html.ControlText](editor.text)
 	if !ok {
@@ -490,7 +497,7 @@ func (editor *pencodeEditor) syncWidthGuide(world *module.Content, widthPercent 
 		return
 	}
 	world.SetIfChanged(editor.guide, stack)
-	world.SetIfChanged(editor.guide, scene.Parent{Entity: editor.control})
+	setVisualParent(world, editor.guide, editor.control)
 	world.SetIfChanged(editor.guide, visibility)
 	world.SetIfChanged(editor.guide, guideSize)
 	transform := world.Mut[scene.UITransform](editor.guide)

@@ -284,11 +284,11 @@ func (m *workspaceModel) projectMenuEvent(ref string) bool {
 	case "project-menu-local":
 		m.projectMenu.open, m.projectMenu.focus = false, false
 		m.chooseLocalProject()
-	case "project-menu-remote":
+	case "project-menu-remote", "launcher-connect":
 		m.projectMenu.open, m.projectMenu.focus = false, false
 		if m.session != nil && m.session.connection != nil {
 			m.connectionEvent("connection-open", "")
-			if len(m.session.connection.profiles) == 0 {
+			if m.session.connection.open && len(m.session.connection.profiles) == 0 {
 				m.connectionEvent("connection-add", "")
 			}
 		}

@@ -1,6 +1,6 @@
 
 
-<div id="pencode-root" data-ref="root" class="pencode-root">
+<div id="pencode-root" data-ref="root" class="pencode-root pencode-workspace-root">
   <fieldset data-ref="content" class="pencode-content">
   <header class="pencode-titlebar" data-ref="titlebar">
     <div id="file-search" data-ref="open-quick-search" class="pencode-titlebar-search">
@@ -87,48 +87,70 @@
 
   <section id="marketplace-panel" data-ref="marketplace-panel" class="pencode-marketplace" role="dialog" aria-labelledby="marketplace-title" hidden>
     <header class="pencode-market-header">
+      <img data-ref="market-title-icon" src="icons/extensions.svg" alt="">
       <h2 id="marketplace-title">扩展市场</h2>
       <button data-ref="close-marketplace" class="pencode-icon-button" type="button" title="关闭扩展市场" aria-label="关闭扩展市场"><img data-ref="close-marketplace-icon" class="pencode-close-icon" src="icons/close.svg" alt=""></button>
     </header>
     <div class="pencode-market-toolbar">
-      <input id="market-search" data-ref="market-search" type="search" placeholder="搜索扩展" aria-label="搜索扩展">
-      <button data-ref="market-refresh" type="button">刷新</button>
-      <button data-ref="market-install" class="pencode-market-install" type="button">从本地目录安装</button>
+      <div class="pencode-market-search">
+        <img data-ref="market-search-icon" src="icons/search.svg" alt="">
+        <input id="market-search" data-ref="market-search" type="search" placeholder="搜索扩展名称、ID 或发布者" aria-label="搜索扩展">
+      </div>
+      <button data-ref="market-refresh" class="pencode-market-refresh" type="button" title="刷新" aria-label="刷新"><img data-ref="market-refresh-icon" src="icons/refresh-cw.svg" alt=""></button>
+      <button data-ref="market-install" class="pencode-market-install" type="button" title="从本地目录安装" aria-label="本地安装"><img data-ref="market-install-icon" src="icons/arrow-up.svg" alt=""><span>本地安装</span></button>
     </div>
-    <div data-ref="market-feedback" class="pencode-market-feedback" role="status" aria-live="polite"></div>
+    <div data-ref="market-feedback" class="pencode-market-feedback" role="status" aria-live="polite" hidden></div>
     <div class="pencode-market-filters">
       <div class="pencode-market-tabs" role="tablist" aria-label="扩展列表">
-        <button data-ref="market-all" role="tab" type="button" aria-controls="market-body" aria-selected="true">全部</button>
-        <button data-ref="market-installed" role="tab" type="button" aria-controls="market-body" aria-selected="false">已安装</button>
-        <button data-ref="market-uninstalled" role="tab" type="button" aria-controls="market-body" aria-selected="false">未安装</button>
-        <button data-ref="market-updates" role="tab" type="button" aria-controls="market-body" aria-selected="false"><span>可更新</span><span id="market-update-count" data-ref="market-update-count" class="pencode-market-count" hidden></span></button>
+        <button data-ref="market-all" role="tab" type="button" aria-controls="market-body" aria-selected="true"><span>全部</span><span data-ref="market-all-count" class="pencode-market-count"></span><span class="pencode-market-underline" aria-hidden="true"></span></button>
+        <button data-ref="market-installed" role="tab" type="button" aria-controls="market-body" aria-selected="false"><span>已安装</span><span data-ref="market-installed-count" class="pencode-market-count"></span><span class="pencode-market-underline" aria-hidden="true"></span></button>
+        <button data-ref="market-uninstalled" role="tab" type="button" aria-controls="market-body" aria-selected="false"><span>未安装</span><span data-ref="market-uninstalled-count" class="pencode-market-count"></span><span class="pencode-market-underline" aria-hidden="true"></span></button>
+        <button data-ref="market-updates" role="tab" type="button" aria-controls="market-body" aria-selected="false"><span>可更新</span><span id="market-update-count" data-ref="market-update-count" class="pencode-market-count" hidden></span><span class="pencode-market-underline" aria-hidden="true"></span></button>
       </div>
       <button data-ref="market-update-all" class="pencode-market-update-all" type="button" hidden disabled>全部更新</button>
     </div>
     <div id="market-body" data-ref="market-body" class="pencode-market-body" role="tabpanel" aria-labelledby="market-all">
       <div class="pencode-market-sidebar">
-        <nav data-ref="market-list" class="pencode-market-list" aria-label="扩展列表"></nav>
+        <nav id="market-list" data-ref="market-list" class="pencode-market-list" aria-label="扩展列表"></nav>
         <p data-ref="market-empty" class="pencode-market-empty">没有找到扩展</p>
       </div>
       <section class="pencode-market-detail" aria-labelledby="market-extension-name">
-        <h3 id="market-extension-name" data-ref="market-name">暂无扩展</h3>
         <div class="pencode-market-summary">
-          <p data-ref="market-meta" class="pencode-market-meta"></p>
-          <div id="market-actions" data-ref="market-actions" class="pencode-market-actions">
-            <button data-ref="market-download" class="pencode-market-download" type="button" hidden disabled>安装扩展</button>
-            <button data-ref="market-toggle" type="button" disabled>禁用扩展</button>
-            <button data-ref="market-uninstall" class="pencode-market-uninstall" type="button" disabled>卸载扩展</button>
+          <img id="market-logo" data-ref="market-logo" class="pencode-market-logo" alt="">
+          <div class="pencode-market-identity">
+            <h3 id="market-extension-name" data-ref="market-name">暂无扩展</h3>
+            <p data-ref="market-meta" class="pencode-market-meta"></p>
           </div>
+          <div data-ref="market-badge" class="pencode-market-status"><span class="pencode-market-dot" aria-hidden="true"></span><span data-ref="market-status"></span></div>
+        </div>
+        <div id="market-actions" data-ref="market-actions" class="pencode-market-actions">
+          <button data-ref="market-download" class="pencode-market-download" type="button" hidden disabled>安装扩展</button>
+          <button data-ref="market-toggle" type="button" disabled>禁用</button>
+          <button id="market-more" data-ref="market-more" aria-haspopup="menu" class="pencode-market-more" type="button" aria-label="更多操作" title="更多操作" aria-expanded="false" aria-controls="market-menu"><img data-ref="market-more-icon" src="icons/ellipsis.svg" alt=""></button>
+        </div>
+        <div id="market-confirmation" data-ref="market-confirmation" class="pencode-market-options" hidden>
+          <span data-ref="market-prompt"></span>
+          <button data-ref="market-cancel" type="button">取消</button>
+          <button data-ref="market-confirm" class="pencode-market-uninstall" type="button">确认卸载</button>
         </div>
         <p data-ref="market-description" class="pencode-market-description"></p>
-        <p data-ref="market-status" class="pencode-market-status"></p>
-        <p data-ref="market-path" class="pencode-market-path"></p>
+        <div id="market-info" data-ref="market-info" class="pencode-market-info">
+          <div><span>扩展 ID</span><span data-ref="market-id"></span></div>
+          <div data-ref="market-version-row"><span>最新版本</span><span data-ref="market-latest"></span></div>
+          <div data-ref="market-path-row"><span>安装位置</span><span data-ref="market-path"></span></div>
+        </div>
       </section>
     </div>
     <footer class="pencode-market-footer">
-      <div class="pencode-market-directory"><span>扩展安装目录</span><span data-ref="market-directory"></span></div>
-      <button id="market-open-directory" data-ref="market-open-directory" type="button" hidden disabled>打开扩展目录</button>
+      <img data-ref="market-folder-icon" src="icons/folder.svg" alt="">
+      <span class="pencode-market-directory-label">扩展目录</span>
+      <span data-ref="market-directory" class="pencode-market-directory"></span>
+      <button id="market-open-directory" data-ref="market-open-directory" type="button" title="打开扩展目录" hidden disabled><span>打开目录</span><img data-ref="market-open-icon" src="icons/arrow-right.svg" alt=""></button>
     </footer>
+    <div id="market-menu" data-ref="market-menu" class="pencode-editor-context pencode-market-menu" role="menu" aria-labelledby="market-more" hidden>
+      <button id="market-menu-directory" data-ref="market-menu-directory" type="button" role="menuitem"><img data-ref="market-menu-folder-icon" src="icons/folder.svg" alt=""><span>打开扩展目录</span></button>
+      <button id="market-uninstall" data-ref="market-uninstall" class="danger" type="button" role="menuitem" disabled><img data-ref="market-trash-icon" src="icons/trash.svg" alt=""><span>卸载扩展</span></button>
+    </div>
   </section>
 
   <section id="settings-panel" data-ref="settings-panel" class="pencode-settings" role="dialog" aria-label="编辑器设置" hidden>
@@ -307,10 +329,17 @@
   
 
   <section id="workspace" data-ref="workspace" class="pencode-workspace" aria-label="项目工作区">
+    <nav id="activity-bar" data-ref="activity-bar" class="pencode-activity-bar" aria-label="功能栏">
+      <button id="file-tree" data-ref="file-tree" type="button" title="文件树" aria-label="文件树" aria-controls="sidebar" aria-expanded="true">
+        <img id="file-tree-icon" data-ref="file-tree-icon" src="icons/folders.svg" alt="">
+      </button>
+      <button id="code-graph" data-ref="code-graph" type="button" title="代码图谱" aria-label="代码图谱" aria-controls="source-content" aria-pressed="false">
+        <img id="code-graph-icon" data-ref="code-graph-icon" src="icons/code-graph.svg" alt="">
+      </button>
+    </nav>
     <div class="pencode-sidebar-group">
       <aside id="sidebar" data-ref="sidebar" class="pencode-sidebar">
         <div id="sidebar-actions" class="pencode-sidebar-actions" tabindex="0" role="group" aria-label="项目操作">
-          <button id="sidebar-code-graph" data-ref="sidebar-code-graph" class="pencode-icon-button" type="button" title="代码图谱" aria-label="代码图谱" aria-controls="source-content"><img data-ref="sidebar-code-graph-icon" src="icons/code-graph.svg" alt=""></button>
           <button data-ref="collapse-directories" class="pencode-icon-button" type="button" title="折叠所有目录"
             aria-label="折叠所有目录">
             <img data-ref="collapse-directories-icon" src="icons/list-collapse.svg" alt="">
@@ -331,10 +360,6 @@
       <div class="pencode-sidebar-capture" aria-hidden="true"></div>
     </div>
 
-    <div id="sidebar-collapsed" data-ref="sidebar-collapsed" class="pencode-sidebar-collapsed" hidden>
-      <button id="sidebar-expand" data-ref="sidebar-expand" class="pencode-icon-button" type="button" title="展开侧栏" aria-label="展开侧栏" aria-controls="sidebar" aria-expanded="false"><img id="sidebar-expand-icon" data-ref="sidebar-expand-icon" src="icons/folders.svg" alt=""></button>
-      <button id="code-graph" data-ref="code-graph" class="pencode-icon-button" type="button" title="代码图谱" aria-label="代码图谱" aria-controls="source-content"><img data-ref="code-graph-icon" src="icons/code-graph.svg" alt=""></button>
-    </div>
     <main class="pencode-editor-shell">
       <div id="editor-panel" class="pencode-editor-panel">
         <div id="tabs" data-ref="tabs" class="pencode-tabs" role="tablist" aria-label="打开的文件"></div>
@@ -500,21 +525,32 @@
               <button id="ports-refresh" data-ref="ports-refresh" class="pencode-icon-button" type="button" title="刷新端口" aria-label="刷新端口"><img data-ref="ports-refresh-icon" alt=""></button>
             </div>
             <div data-ref="output-tools" class="pencode-output-tools" hidden>
-              <span class="pencode-panel-title">Output</span>
-              <input id="output-filter" data-ref="output-filter" type="search" placeholder="筛选输出…" aria-label="筛选输出">
               <select id="output-source" data-ref="output-source" aria-label="输出信息源"></select>
-              <button data-ref="output-clear" class="pencode-icon-button" type="button" title="清除当前信息源" aria-label="清除当前信息源"><img data-ref="output-clear-icon" src="icons/clear-all.svg" alt=""></button>
+              <div class="output-levels">
+                <button id="output-errors" data-ref="output-errors" type="button" title="仅看错误" aria-label="仅看错误"><img data-ref="output-error-icon" alt=""><span data-ref="output-error-count">0</span></button>
+                <button id="output-warnings" data-ref="output-warnings" type="button" title="仅看警告" aria-label="仅看警告"><img data-ref="output-warning-icon" alt=""><span data-ref="output-warning-count">0</span></button>
+              </div>
+              <div class="output-query"><img data-ref="output-search-icon" alt=""><input id="output-filter" data-ref="output-filter" type="search" placeholder="筛选输出…" aria-label="筛选输出"></div>
+              <button id="output-wrap" data-ref="output-wrap" class="pencode-icon-button" type="button" title="自动换行" aria-label="自动换行"><img data-ref="output-wrap-icon" alt=""></button>
+              <button id="output-raw" data-ref="output-raw" class="pencode-icon-button" type="button" title="查看原始输出" aria-label="查看原始输出"><img data-ref="output-raw-icon" alt=""></button>
+              <button id="output-clear" data-ref="output-clear" class="pencode-icon-button" type="button" title="清除当前信息源" aria-label="清除当前信息源"><img data-ref="output-clear-icon" src="icons/clear-all.svg" alt=""></button>
             </div>
             <div data-ref="debug-tools" class="pencode-debug-tools" hidden>
-              <select id="debug-config" data-ref="debug-config" class="pencode-debug-config" aria-label="调试配置"></select>
-              <button id="debug-add" data-ref="debug-add" class="pencode-icon-button" type="button" title="添加启动器" aria-label="添加启动器" aria-controls="debug-template-menu" aria-haspopup="menu" aria-expanded="false"><img data-ref="debug-add-icon" alt=""></button>
+              <span data-ref="debug-title" class="pencode-debug-title">调试</span>
               <button id="debug-reload" data-ref="debug-reload" class="pencode-icon-button" type="button" title="刷新调试配置" aria-label="刷新调试配置"><img data-ref="debug-reload-icon" alt=""></button>
+              <select id="debug-config" data-ref="debug-config" class="pencode-debug-config" aria-label="调试配置"></select>
+              <span data-ref="debug-divider" class="pencode-debug-divider"></span>
               <button id="debug-start" data-ref="debug-start" class="pencode-icon-button" type="button" title="启动调试 (F5)" aria-label="启动调试"><img data-ref="debug-start-icon" alt=""></button>
-              <button id="debug-continue" data-ref="debug-continue" class="pencode-icon-button" type="button" title="继续 (F5)" aria-label="继续"><img data-ref="debug-continue-icon" alt=""></button>
-              <button id="debug-next" data-ref="debug-next" class="pencode-icon-button" type="button" title="单步跳过 (F10)" aria-label="单步跳过"><img data-ref="debug-next-icon" alt=""></button>
-              <button id="debug-stepIn" data-ref="debug-stepIn" class="pencode-icon-button" type="button" title="步入 (F11)" aria-label="步入"><img data-ref="debug-stepIn-icon" alt=""></button>
-              <button id="debug-stepOut" data-ref="debug-stepOut" class="pencode-icon-button" type="button" title="步出 (Shift+F11)" aria-label="步出"><img data-ref="debug-stepOut-icon" alt=""></button>
-              <button id="debug-stop" data-ref="debug-stop" class="pencode-icon-button" type="button" title="停止 / 分离 (Shift+F5)" aria-label="停止或分离"><img data-ref="debug-stop-icon" alt=""></button>
+              <div data-ref="debug-actions" class="pencode-debug-actions">
+                <button id="debug-continue" data-ref="debug-continue" class="pencode-icon-button" type="button" title="继续 (F5)" aria-label="继续"><img data-ref="debug-continue-icon" alt=""></button>
+                <button id="debug-next" data-ref="debug-next" class="pencode-icon-button" type="button" title="单步跳过 (F10)" aria-label="单步跳过"><img data-ref="debug-next-icon" alt=""></button>
+                <button id="debug-stepIn" data-ref="debug-stepIn" class="pencode-icon-button" type="button" title="步入 (F11)" aria-label="步入"><img data-ref="debug-stepIn-icon" alt=""></button>
+                <button id="debug-stepOut" data-ref="debug-stepOut" class="pencode-icon-button" type="button" title="步出 (Shift+F11)" aria-label="步出"><img data-ref="debug-stepOut-icon" alt=""></button>
+                <button id="debug-stop" data-ref="debug-stop" class="pencode-icon-button" type="button" title="停止 / 分离 (Shift+F5)" aria-label="停止或分离"><img data-ref="debug-stop-icon" alt=""></button>
+              </div>
+              <div id="debug-status" data-ref="debug-status" class="pencode-debug-status" role="status">
+                <span data-ref="debug-state"></span><span data-ref="debug-location"></span>
+              </div>
             </div>
             <button id="panel-close" data-ref="panel-close" class="pencode-panel-close pencode-icon-button" type="button" aria-label="收起面板" title="收起面板"><img data-ref="panel-close-icon" class="pencode-close-icon" src="icons/close.svg" alt=""></button>
           </div>
@@ -552,25 +588,63 @@
           <p data-ref="ports-message" class="pencode-ports-message" role="status" hidden></p>
         </section>
         <section id="output-pane" data-ref="output-pane" class="pencode-output-pane" aria-labelledby="status-output" hidden>
-          <textarea id="output-content" data-ref="output-content" readonly wrap="soft" spellcheck="false" aria-label="输出信息" placeholder="当前信息源暂无输出"></textarea>
+          <div id="output-list" data-ref="output-list" class="output-list" role="log" aria-label="输出信息"></div>
+          <p data-ref="output-empty" class="pencode-panel-empty" role="status" hidden></p>
+          <textarea id="output-content" data-ref="output-content" readonly wrap="off" spellcheck="false" aria-label="输出信息" placeholder="当前信息源暂无输出" hidden></textarea>
         </section>
         <section id="debug-pane" data-ref="debug-pane" class="pencode-debug-pane" role="tabpanel" aria-labelledby="status-debug" hidden>
           <p id="debug-message" data-ref="debug-message" class="pencode-panel-empty" role="status" hidden></p>
-          <div class="pencode-debug-columns">
-            <section class="pencode-debug-stack"><h3 class="pencode-debug-threads-heading"><button id="debug-toggle-threads" data-ref="debug-toggle-threads" class="pencode-debug-section-toggle" type="button" aria-expanded="false" aria-controls="debug-threads"><img data-ref="debug-threads-toggle" class="pencode-debug-toggle" src="icons/chevron-right.svg" alt="">线程</button></h3><div id="debug-threads" data-ref="debug-threads" hidden></div><h3>调用栈</h3><div data-ref="debug-frames"></div><h3>断点</h3><div data-ref="debug-breakpoints"></div></section>
-            <section class="pencode-debug-values"><h3>变量</h3><div data-ref="debug-variables"></div></section>
-            <section class="pencode-debug-output"><div class="pencode-debug-console-heading"><h3>Debug Console</h3><button id="debug-clear" data-ref="debug-clear" class="pencode-icon-button" type="button" title="清空 Debug Console" aria-label="清空 Debug Console"><img data-ref="debug-clear-icon" src="icons/clear-all.svg" alt=""></button></div><div class="pencode-debug-console"><pre id="debug-console" data-ref="debug-console"></pre><div data-ref="debug-evaluations"></div></div><div class="pencode-debug-evaluate"><input id="debug-expression" data-ref="debug-expression" type="text" placeholder="输入表达式，Enter 求值" aria-label="调试表达式" autocomplete="off" spellcheck="false"><button id="debug-evaluate" data-ref="debug-evaluate" type="button">求值</button></div></section>
+          <div data-ref="debug-empty" class="pencode-debug-empty">
+            <img data-ref="debug-launch-icon" class="pencode-debug-launch" alt="">
+            <span data-ref="debug-hint"></span>
+            <button id="debug-add" data-ref="debug-add" type="button" aria-controls="debug-template-menu" aria-haspopup="menu" aria-expanded="false"><img data-ref="debug-add-icon" alt="">添加启动器</button>
+          </div>
+          <div id="debug-columns" data-ref="debug-columns" class="pencode-debug-columns">
+            <section id="debug-stack" data-ref="debug-stack" class="pencode-debug-stack">
+              <div class="pencode-debug-heading">
+                <h3>调用栈</h3>
+                <button id="debug-toggle-threads" data-ref="debug-toggle-threads" class="pencode-debug-section-toggle" type="button" aria-expanded="false" aria-controls="debug-threads">
+                  <span data-ref="debug-thread-name"></span><img data-ref="debug-threads-toggle" class="pencode-debug-toggle" alt="">
+                </button>
+              </div>
+              <div id="debug-threads" data-ref="debug-threads" hidden></div>
+              <div data-ref="debug-frames"></div>
+              <p data-ref="debug-frames-hint" class="pencode-debug-note">暂停后可查看调用栈</p>
+              <button id="debug-toggle-breakpoints" data-ref="debug-toggle-breakpoints" class="pencode-debug-heading pencode-debug-section-toggle" type="button" aria-expanded="true" aria-controls="debug-breakpoints">
+                <img data-ref="debug-breakpoints-toggle" class="pencode-debug-toggle" alt="">断点<span data-ref="debug-breakpoint-count" class="pencode-debug-count"></span>
+              </button>
+              <div id="debug-breakpoints" data-ref="debug-breakpoints"></div>
+            </section>
+            <div id="debug-stack-resize" data-ref="debug-stack-resize" class="pencode-sidebar-resize" role="separator" aria-orientation="vertical" aria-controls="debug-stack" aria-label="调用栈"></div>
+            <section id="debug-values" class="pencode-debug-values">
+              <div class="pencode-debug-heading"><h3>变量</h3></div>
+              <div data-ref="debug-variables"></div>
+              <p data-ref="debug-variables-hint" class="pencode-debug-note">暂停后可查看变量</p>
+            </section>
+            <div id="debug-output-resize" data-ref="debug-output-resize" class="pencode-sidebar-resize" role="separator" aria-orientation="vertical" aria-controls="debug-output" aria-label="调试控制台"></div>
+            <section id="debug-output" data-ref="debug-output" class="pencode-debug-output">
+              <div class="pencode-debug-heading">
+                <h3>调试控制台</h3>
+                <button id="debug-clear" data-ref="debug-clear" class="pencode-icon-button" type="button" title="清空调试控制台" aria-label="清空调试控制台"><img data-ref="debug-clear-icon" src="icons/clear-all.svg" alt=""></button>
+              </div>
+              <div class="pencode-debug-console"><pre id="debug-console" data-ref="debug-console"></pre><div data-ref="debug-evaluations"></div></div>
+              <div data-ref="debug-prompt" class="pencode-debug-evaluate">
+                <img data-ref="debug-prompt-icon" alt="">
+                <input id="debug-expression" data-ref="debug-expression" type="text" placeholder="输入表达式" aria-label="调试表达式" autocomplete="off" spellcheck="false">
+                <button id="debug-evaluate" data-ref="debug-evaluate" class="pencode-icon-button" type="button" aria-label="求值"><img data-ref="debug-evaluate-icon" alt=""></button>
+              </div>
+            </section>
           </div>
         </section>
       </section>
       <footer id="statusbar" class="pencode-statusbar">
         <div data-ref="status-panel-buttons" class="pencode-statusbar-buttons">
-          <button id="status-source-control" data-ref="status-source-control" type="button" aria-controls="bottom-panel" aria-expanded="false">Source Control <span data-ref="status-source-count" class="pencode-problem-count">0</span></button>
-          <button id="status-problems" data-ref="status-problems" type="button" aria-controls="bottom-panel" aria-expanded="false">Problems <span data-ref="status-problem-count" class="pencode-problem-count">0</span></button>
-          <button id="status-terminal" data-ref="status-terminal" type="button" aria-controls="bottom-panel" aria-expanded="false" title="切换终端 (Ctrl+`)">Terminal</button>
-          <button id="status-output" data-ref="status-output" type="button" aria-controls="bottom-panel" aria-expanded="false">Output</button>
-          <button id="status-debug" data-ref="status-debug" type="button" aria-controls="debug-pane" aria-expanded="false" title="启动调试 (F5)">Debug</button>
-          <button id="status-ports" data-ref="status-ports" type="button" aria-controls="bottom-panel" aria-expanded="false" hidden>Ports</button>
+          <button id="status-source-control" data-ref="status-source-control" type="button" aria-controls="bottom-panel" aria-expanded="false">源代码管理 <span data-ref="status-source-count" class="pencode-problem-count">0</span></button>
+          <button id="status-problems" data-ref="status-problems" type="button" aria-controls="bottom-panel" aria-expanded="false">问题 <span data-ref="status-problem-count" class="pencode-problem-count">0</span></button>
+          <button id="status-terminal" data-ref="status-terminal" type="button" aria-controls="bottom-panel" aria-expanded="false" title="切换终端 (Ctrl+`)">终端</button>
+          <button id="status-output" data-ref="status-output" type="button" aria-controls="bottom-panel" aria-expanded="false">输出</button>
+          <button id="status-debug" data-ref="status-debug" type="button" aria-controls="debug-pane" aria-expanded="false" title="启动调试 (F5)">调试</button>
+          <button id="status-ports" data-ref="status-ports" type="button" aria-controls="bottom-panel" aria-expanded="false" hidden>端口</button>
         </div>
         <div data-ref="actions-statusbar" class="pencode-actions pencode-actions-statusbar" role="group" aria-label="状态栏操作"></div>
         <div class="pencode-statusbar-details">

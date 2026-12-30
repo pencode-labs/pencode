@@ -153,6 +153,10 @@ func testRetainedWorkspace(t *testing.T, preload bool) {
 	if value, _ := content.Get[scene.Text2D](editor.numbers); value.Value.String() == "" {
 		t.Fatal("line numbers were not synchronized")
 	}
+	// A retained guide must reattach when the editor control changes.
+	if err := content.Insert(guide, scene.Parent{Entity: surface}); err != nil {
+		t.Fatal(err)
+	}
 	for _, width := range [...]int{0, 80, 100} {
 		editor.syncWidthGuide(content, width, workspace.model.workbenchTheme.guide)
 		assertGuide(width)

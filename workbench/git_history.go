@@ -7,12 +7,13 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const gitHistoryOpenPrefix = "sc-open:git-history:"
 
 type gitHistoryCommit struct {
-	id, subject, date, detail, tooltip string
+	id, subject, author, shortHash, date, tooltip string
 }
 
 type gitHistoryQuery struct {
@@ -96,6 +97,7 @@ func executeGitHistory(j *fileIOJob) (*gitHistoryResult, error) {
 	if len(data) != 0 {
 		result.commits = make([]gitHistoryCommit, 0, sourceHistoryPageSize)
 	}
+	year := time.Now().Format("2006-")
 	for records := string(data); records != ""; {
 		if len(result.commits) == sourceHistoryPageSize {
 			result.more = true
@@ -111,8 +113,8 @@ func executeGitHistory(j *fileIOJob) (*gitHistoryResult, error) {
 		}
 		hash, subject, author, date := fields[0], fields[1], fields[2], fields[3]
 		result.commits = append(result.commits, gitHistoryCommit{
-			id: gitHistoryOpenPrefix + hash, subject: subject, date: date,
-			detail:  author + " · " + hash[:min(8, len(hash))],
+			id: gitHistoryOpenPrefix + hash, subject: subject, author: author,
+			date: strings.TrimPrefix(date, year), shortHash: hash[:min(8, len(hash))],
 			tooltip: subject + "\n" + author + " · " + date + "\n" + hash,
 		})
 	}
@@ -239,19 +241,36 @@ func (m *workspaceModel) openGitHistoryDiff(id, hash string, file sourceFile) {
 
 func (m *workspaceModel) renderGitHistory(b *sourceVNodeView, h *localHistory) {
 	g := h.git
-	if h.err == "" && len(g.commits) == 0 {
-		label := "暂无 Git 提交"
-		if h.loading != nil {
-			label = "正在加载…"
+	group := h.directory || h.scope == ""
+	for i := range g.commits {
+		commit := &g.commits[i]
+		selected := g.selected == commit.id
+		b.open("button", commit.id, "id", commit.id, "type", "button", "class", "sc-local-version sc-history-commit", "aria-pressed", boolAttribute(selected), "aria-haspopup", "menu", "title", commit.tooltip)
+		icon, foreground := "icons/git-commit.svg", "icon.foreground"
+		if selected {
+			foreground = "list.activeSelectionForeground"
 		}
-		b.text("p", "empty", m.tr(label), "class", "muted")
-	}
-	for _, commit := range g.commits {
-		m.renderFileHistoryRow(b, commit.id, commit.subject, commit.date, commit.detail, commit.tooltip, g.selected == commit.id, true)
-		if g.selected == commit.id {
+		if group {
+			b.attr("aria-expanded", boolAttribute(selected))
+			icon = "icons/chevron-right.svg"
+			if selected {
+				icon = "icons/chevron-down.svg"
+			}
+		}
+		b.text("img", "icon", "", "src", m.themedIcon(icon, foreground), "alt", "", "class", "sc-icon", "aria-hidden", "true")
+		b.text("span", "subject", commit.subject, "class", "sc-subject")
+		b.text("span", "author", commit.author, "class", "sc-meta sc-history-author")
+		b.text("span", "hash", commit.shortHash, "class", "sc-meta sc-history-hash")
+		b.text("span", "date", commit.date, "class", "sc-meta sc-history-date")
+		b.close()
+		if selected {
 			for _, file := range g.files {
 				id := commit.id + ":" + url.PathEscape(file.Path)
-				m.renderFileHistoryRow(b, id, path.Base(file.Path), "", file.Path, file.Path, false, false)
+				b.open("button", id, "id", id, "type", "button", "class", "sc-local-version sc-history-file", "title", file.Path)
+				m.sourceFileIcon(b, "icon", path.Base(file.Path), false, false)
+				b.text("span", "path", file.Path, "class", "sc-subject")
+				b.fileStatus(file.Index)
+				b.close()
 			}
 		}
 	}

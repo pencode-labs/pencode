@@ -26,6 +26,14 @@ before publishing. Updates preserve the enabled/disabled state and reload enable
 extensions immediately; failed validation leaves the installed package intact.
 The local-directory installation option remains available.
 
+### Marketplace logos
+
+Set `"icon": "resources/logo.svg"` in `resources/extension.json`. The path is relative to the extension root and must be under `resources/`. Use an SVG up to 64 KiB with intrinsic dimensions from 1 to 256 pixels. The packaging scripts include the entire resources directory. This logo is independent of action and file icons.
+
+The workspace server supplies the logo with installed metadata, even when the extension is disabled. Before installation a catalog entry can supply `icon` as a `data:image/svg+xml;base64,...` URI under the same limits. Pencode never fetches external image URLs for these entries. The client uses the packaged icon first, then the catalog icon, then a bundled logo or the current theme’s default extension icon. Keep the offline copies in `resources/workbench/assets/marketplace/` synchronized with the eight bundled extensions.
+
+### Manual installation
+
 For manual installation, download for the **workspace server's** OS and architecture and extract directly
 into `~/.pencode/extensions/` (`%USERPROFILE%/.pencode/extensions/` on Windows).
 For example:

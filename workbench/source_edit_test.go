@@ -140,6 +140,12 @@ func TestSourceDiffNativeEditingCopyRevertAndSave(t *testing.T) {
 	m.fontResources.Focus(rightControl)
 	field = m.fontResources.Mut[engineui.TextField](rightControl)
 	field.Anchor, field.Caret = utf8.RuneCountInString(right), utf8.RuneCountInString(right)
+	state.Enqueue(input.Event{Kind: input.EventTextComposition, Composition: input.TextComposition{Active: true, Text: "输入"}})
+	languageInteractionStep(t, app)
+	if m.fontResources.Ref[engineui.TextField](rightControl).Composition != "输入" || tab.Result != right {
+		t.Fatal("rebinding the diff editor interrupted composition")
+	}
+	state.Enqueue(input.Event{Kind: input.EventTextComposition})
 	state.Enqueue(input.Event{Kind: input.EventTextInput, Text: "// manual\n"})
 	languageInteractionStep(t, app)
 	if tab.Result != right+"// manual\n" {

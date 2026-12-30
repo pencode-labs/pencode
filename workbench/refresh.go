@@ -105,7 +105,7 @@ func (m *workspaceModel) patchWorkbench(c module.ContentRenderContext[appProps, 
 		if count != len(m.bottom.options) {
 			return false
 		}
-		view.Text("output-content", m.bottom.outputText)
+		m.renderOutput(view)
 	}
 	if regions&pencodeRefreshSourcePanel != 0 && m.bottom.active == pencodePanelSourceControl {
 		s := m.sourceState()

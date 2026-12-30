@@ -60,7 +60,7 @@ func (s *pencodeExtensionSurface) openLink(href string) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			if err := openExternalCommand(ctx, u.String()).Run(); err != nil {
-				fmt.Fprintf(channel, "无法打开链接：%v\n", err)
+				fmt.Fprintf(channel, "[ERROR] 无法打开链接：%v\n", err)
 			}
 		}()
 	case "", "file", "pencode-diff":

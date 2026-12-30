@@ -417,9 +417,7 @@ func (f *pencodeRenderedFind) quad(world *module.Content, used *int, parent ecs.
 		f.text.quads[*used] = entity
 		changed = true
 	}
-	if previous, _ := world.Get[scene.Parent](entity); previous.Entity != parent {
-		changed = world.Insert(entity, scene.Parent{Entity: parent}) == nil || changed
-	}
+	changed = setVisualParent(world, entity, parent) || changed
 	stack, _ := world.Get[scene.UIStackIndex](parent)
 	sprite := scene.NewSprite2D()
 	sprite.Width, sprite.Height = max(2, rect.Width), rect.Height

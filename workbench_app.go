@@ -13,7 +13,7 @@ func loadWorkbench(app *onix.App, session *workbench.Session, compiled *project.
 	if err != nil {
 		return err
 	}
-	if err := session.Register(&registry); err != nil {
+	if err := session.Register(&registry, source); err != nil {
 		return err
 	}
 	app.SetRenderMode(onix.RenderOnDemand)
@@ -21,10 +21,7 @@ func loadWorkbench(app *onix.App, session *workbench.Session, compiled *project.
 	if err := OnixInstallSystems(app); err != nil {
 		return err
 	}
-	if err := app.AddSystem(onix.StagePreUpdate, session.ProjectTabDragSystem()); err != nil {
-		return err
-	}
-	if err := app.AddSystems(onix.StagePostUpdate, session.ScrollSystem(), session.LayoutSystem()); err != nil {
+	if err := session.InstallFrameSystems(app); err != nil {
 		return err
 	}
 	if err := OnixOpenWindow(app, compiled.Spec, source); err != nil {

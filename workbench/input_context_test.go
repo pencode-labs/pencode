@@ -49,6 +49,7 @@ func TestInputContextSelectionRemainsVisible(t *testing.T) {
 			model.outputStore().Channel("pencode").Clear()
 			model.logOutput("pencode", "甲乙🙂尾\n第二行")
 			model.bottom.active = pencodePanelOutput
+			model.bottom.logs.raw = true
 			markPencodeRootDirtyByModel(world, model)
 			languageInteractionStep(t, app)
 			copied := ""

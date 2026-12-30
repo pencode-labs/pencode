@@ -68,6 +68,7 @@ type graphScan struct {
 	wake                              func()
 	project, revision, base, snapshot string
 	scope                             graphScope
+	files                             []sourceFile
 	launches                          []languageLaunch
 	targets                           []graphTarget
 	queue                             []graphRequest
@@ -106,15 +107,14 @@ func (b *graphScan) run() {
 	b.clients = make(map[int]*lsp.Client)
 	b.docs = make(map[string]*graphDocument)
 	b.index = make(map[graphKey]int)
-	var files []sourceFile
 	var err error
 	if !b.scope.fromFiles && b.revision != "" {
-		files, err = b.commitFiles(b.revision)
+		b.files, err = b.commitFiles(b.revision)
 		b.base = b.revision + "^"
 	} else if !b.scope.fromFiles {
 		var status sourceSnapshot
 		status, err = b.fileStatus()
-		files = status.Files
+		b.files = status.Files
 		if status.HasHead {
 			b.base = "HEAD"
 		}
@@ -124,15 +124,15 @@ func (b *graphScan) run() {
 		b.send()
 		return
 	}
-	if len(files) != 0 {
-		files = b.selectChanges(files)
+	if len(b.files) != 0 && b.scope.group == "" {
+		b.selectChanges()
 		if b.delta.choose {
 			b.delta.done = true
 			b.send()
 			return
 		}
 	}
-	if !b.seedFiles(files) {
+	if !b.seedFiles() {
 		return
 	}
 	for i := 0; i < len(b.queue); i++ {
@@ -170,10 +170,6 @@ func (b *graphScan) node(d *graphDocument, s graphSymbol, focus, column int, dir
 	if !exists {
 		id = len(b.targets)
 		b.index[key] = id
-		// Subsequent calls within a file do not consume extra canvas columns.
-		if !d.placed {
-			d.column, d.placed = column, true
-		}
 		changed := column == 0 && d.file.changed
 		b.targets = append(b.targets, graphTarget{doc: d, symbol: s, changed: changed})
 		name := s.Name
@@ -186,6 +182,14 @@ func (b *graphScan) node(d *graphDocument, s graphSymbol, focus, column int, dir
 			offset = d.lineOffset(anchor, at.Character)
 		}
 		b.delta.nodes = append(b.delta.nodes, graphNode{file: d.file, name: name, focus: focus, anchor: anchor, anchorOffset: offset, column: column, depth: depth})
+		b.addBlock(d, s, id)
+		// Register the first symbol before indexing other edits on its card.
+		if !d.placed {
+			d.column, d.placed = column, true
+			if column != 0 {
+				b.addEdits(d, depth)
+			}
+		}
 	}
 	// The queue is breadth-first across all roots. Count symbol hops, not
 	// layout columns: several consecutive calls may share a single card.
@@ -199,7 +203,7 @@ func (b *graphScan) node(d *graphDocument, s graphSymbol, focus, column int, dir
 		}
 		return id
 	}
-	if !s.callable() {
+	if !s.Kind.callable() {
 		direction &= graphUp
 	}
 	if next := direction &^ t.seen; next != 0 {
@@ -245,15 +249,16 @@ func (b *graphScan) document(uri lsp.URI) *graphDocument {
 	if b.scope.only && !b.scope.contains(relative) {
 		return nil
 	}
-	if d, seen := b.docs[relative]; seen {
-		// A file with comment-only edits may still contain a real caller.
-		if d != nil && d.deferSymbols {
-			b.loadSymbols(d)
-		}
-		return d
+	d, seen := b.docs[relative]
+	if !seen {
+		var err error
+		d, err = b.review(relative, b.change(relative))
+		b.register(relative, d, err)
 	}
-	d, err := b.review(relative, nil)
-	b.register(relative, d, err)
+	// A file with comment-only edits may still contain a real caller.
+	if d != nil && d.deferSymbols {
+		b.loadSymbols(d)
+	}
 	return d
 }
 
@@ -262,7 +267,7 @@ func (b *graphScan) expand(q graphRequest) {
 	c := t.doc.client
 	params := lsp.TextDocumentPositionParams{TextDocument: lsp.TextDocumentIdentifier{URI: t.doc.uri}, Position: t.symbol.SelectionRange.Start}
 	const prepare = "textDocument/prepareCallHierarchy"
-	if t.symbol.callable() && c.Supports(prepare, "callHierarchyProvider") {
+	if t.symbol.Kind.callable() && c.Supports(prepare, "callHierarchyProvider") {
 		var items []json.RawMessage
 		if b.call(c, prepare, params, &items) {
 			for _, item := range items {
@@ -368,7 +373,7 @@ func (b *graphScan) calls(q graphRequest, t graphTarget, item json.RawMessage, i
 			from, to, source = to, q.index, d
 		}
 		// Some providers include variable initializers as incoming calls.
-		if incoming && !s.callable() {
+		if incoming && !s.Kind.callable() {
 			dir = 0
 		}
 		if len(call.FromRanges) == 0 {

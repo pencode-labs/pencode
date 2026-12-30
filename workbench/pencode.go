@@ -25,7 +25,6 @@ import (
 	onixsvg "github.com/onix-engine/onix/images/svg"
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/module"
-	"github.com/onix-engine/onix/resource"
 	sceneapi "github.com/onix-engine/onix/scene"
 	"github.com/onix-engine/onix/syntax"
 	"github.com/onix-engine/onix/text"
@@ -188,6 +187,7 @@ type workspaceModel struct {
 	extensionIcons      map[string][]byte
 	shortcutLabels      [pencodeShortcutCount]string
 	shortcutAriaLabels  [pencodeShortcutCount]string
+	debugTitles         [len(debugCommands)]string
 	quickMatches        [8]string
 	highlightedContent  piecetree.Snapshot
 	findContent         piecetree.Snapshot
@@ -225,6 +225,7 @@ type workspaceModel struct {
 
 	editorHeader  pencodeEditorHeader
 	projectMenu   pencodeProjectMenu
+	recentFilter  recentProjectFilter
 	fileClipboard pencodeFileClipboard
 
 	highlightRebaseScratch  []sceneapi.TextSpan2D
@@ -692,8 +693,15 @@ func newPencodeDefinitions(content *module.Content, page string) (*pencodeDefini
 	}
 	marketTemplate, err := htmlui.BuildTemplate(func(b *markup.Builder) {
 		b.Open("button", "data-ref", "item", "class", "pencode-market-item", "type", "button", "aria-pressed", "false")
+		b.Element("span", "class", "pencode-market-mark", "aria-hidden", "true")
+		b.Element("img", "data-ref", "logo", "class", "pencode-market-logo", "alt", "")
+		b.Open("span", "class", "pencode-market-copy")
+		b.Open("span", "class", "pencode-market-heading")
 		b.Element("span", "data-ref", "name", "class", "pencode-market-item-name")
+		b.Element("span", "data-ref", "state", "class", "pencode-market-state")
+		b.End()
 		b.Element("span", "data-ref", "description", "class", "pencode-market-item-description")
+		b.End()
 		b.End()
 	})
 	if err != nil {
@@ -812,7 +820,7 @@ func newPencodeDefinitions(content *module.Content, page string) (*pencodeDefini
 					context.Props.Model.renderProjectTabs(view, definitions.projectTab)
 				}
 				if context.Props != nil && context.Props.Model != nil && context.Props.Screen == pencodeLauncher {
-					context.Props.Model.renderRecentProjects(view, recentDefinition)
+					context.Props.Model.renderLauncher(view, recentDefinition)
 				}
 				if context.Props != nil && context.Props.Model != nil {
 					context.Props.Model.renderExtensionSettings(view, settingNav, settingRow)
@@ -875,6 +883,7 @@ func renderPencodeRoot(context module.ContentRenderContext[appProps, appState], 
 	}
 	model.renderTooltip(view)
 	model.renderWorkbenchResize(view)
+	model.renderActivityBar(view)
 	model.renderLanguageTools(view)
 	model.renderLanguageEditorPopups(view)
 	model.renderCloseDialog(view)
@@ -903,11 +912,9 @@ func renderPencodeRoot(context module.ContentRenderContext[appProps, appState], 
 	view.Event("window-maximize", htmlui.EventClick)
 	view.Event("window-close", htmlui.EventClick)
 	view.Event("add-project", htmlui.EventClick)
-	view.Event("open-project", htmlui.EventClick)
 	view.Event("sidebar-collapse", htmlui.EventClick)
-	view.Event("sidebar-expand", htmlui.EventClick)
+	view.Event("file-tree", htmlui.EventClick)
 	view.Event("code-graph", htmlui.EventClick)
-	view.Event("sidebar-code-graph", htmlui.EventClick)
 	view.Event("collapse-directories", htmlui.EventClick)
 	view.Event("reveal-active-file", htmlui.EventClick)
 	view.Event("reload-from-disk", htmlui.EventClick)
@@ -1290,16 +1297,26 @@ func handlePencodeRootEvent(context *module.ContentEventContext[appProps, appSta
 	case "add-project":
 		model.toggleProjectMenu(context.World)
 		markPencodeRootDirty(context, model)
+	case "launcher-window":
+		model.runShortcut(context.World, pencodeShortcutNewWindow)
+		markPencodeRootDirty(context, model)
+	case "recent-search", "recent-cancel":
+		model.recentFilter = recentProjectFilter{open: context.Ref == "recent-search", focus: true}
+		markPencodeRootDirty(context, model)
+	case "recent-query":
+		model.recentFilter.query = context.Event.Value
+		model.recentFilter.index = 0
+		markPencodeRootDirty(context, model)
 	case "open-project":
-		model.chooseProject()
+		model.runShortcut(context.World, pencodeShortcutOpenFolder)
 		if component, ok := context.World.Get[htmlui.Component[appProps, appState]](context.Component); ok {
 			setPencodeEditorValue(context.World, component.Page, model.activeContent())
 		}
 		markPencodeRootDirty(context, model)
-	case "code-graph", "sidebar-code-graph":
+	case "code-graph":
 		model.openCodeGraph(model.sourceState().Snapshot.Repository.Root, "", graphScope{})
 		markPencodeRootDirty(context, model)
-	case "sidebar-collapse", "sidebar-expand":
+	case "sidebar-collapse", "file-tree":
 		model.toggleSidebar()
 		markPencodeRootDirty(context, model)
 	case "collapse-directories":
@@ -2518,10 +2535,10 @@ func updatePencodeHighlight(world *module.Content, model *workspaceModel) {
 // click on the toggle closes them through their own click handler.
 var (
 	pencodeQuickOpenRefs   = [...]string{"file-search", "quick-open-panel"}
-	pencodeMarketplaceRefs = [...]string{"marketplace-button", "marketplace-panel"}
-	pencodeConnectionRefs  = [...]string{"connection-open", "connection-panel", "connection-menu"}
+	pencodeMarketplaceRefs = [...]string{"marketplace-button", "marketplace-panel", "launcher-extensions"}
+	pencodeConnectionRefs  = [...]string{"connection-open", "connection-panel", "connection-menu", "launcher-connect"}
 	pencodeProjectMenuRefs = [...]string{"add-project", "project-menu", projectMenuRecentList}
-	pencodeSettingsRefs    = [...]string{"settings-button", "settings-panel"}
+	pencodeSettingsRefs    = [...]string{"settings-button", "settings-panel", "launcher-settings"}
 	pencodeSettingsSelects = [...]string{"theme-select", "icon-theme-select", "code-font-select", "ui-font-select"}
 )
 
@@ -2549,6 +2566,12 @@ func (model *workspaceModel) dismissPopupsOutside(world *module.Content, state *
 	if !model.projectMenu.open && !model.quickOpen && !model.settingsOpen && !connectionOpen && (model.market == nil || !model.market.open) {
 		return false
 	}
+	if m := model.market; m != nil && m.open && m.menuID != "" && !m.confirming {
+		if p := state.Pointer(); p.WheelX != 0 || p.WheelY != 0 {
+			m.menuID = ""
+			return true
+		}
+	}
 	if !state.PointerPressed() && !state.MousePressed(input.MouseRight) && !state.MousePressed(input.MouseMiddle) {
 		return false
 	}
@@ -2573,11 +2596,19 @@ func (model *workspaceModel) dismissPopupsOutside(world *module.Content, state *
 		model.closeQuickOpen(world)
 		return true
 	case model.market != nil && model.market.open:
-		if model.pointerInsideRefs(world, x, y, pencodeMarketplaceRefs[:]) {
+		m := model.market
+		if !model.pointerInsideRefs(world, x, y, pencodeMarketplaceRefs[:]) {
+			// Leave focus with the control that received the press.
+			m.open, m.menuID, m.confirming = false, "", false
+			return true
+		}
+		if m.menuID == "" || m.confirming || model.pointerInsideRefs(world, x, y, []string{"market-menu"}) {
 			return false
 		}
-		// The press owns focus, so unlike the close button this keeps it off the toggle.
-		model.market.open = false
+		if anchor, ok := model.extensionAnchorBounds(world, "market-more"); ok && languageRectContains(anchor, x, y) {
+			return false
+		}
+		m.menuID = ""
 		return true
 	case connectionOpen:
 		if model.session.connection.passwordRequest != nil {
@@ -2954,6 +2985,7 @@ func handlePencodeWindowControl(app *module.Host, id string) {
 }
 
 type pencodeIconProvider struct {
+	project        fs.FS
 	content        *module.Content
 	model          *workspaceModel
 	textures       map[string]*pencodeCachedImage
@@ -3005,11 +3037,22 @@ func (provider *pencodeIconProvider) ResolveHTMLImage(source string, width, heig
 	var data []byte
 	var err error
 	preview := false
+	projectIcon := provider.project != nil && asset == "resources/icons/pencode.svg"
 	if strings.HasPrefix(asset, graphCurvePrefix) {
 		data = graphCurveSVG(asset)
 		if data == nil {
 			return nil, false
 		}
+	} else if name, ok := strings.CutPrefix(asset, "market://"); ok {
+		if provider.model == nil || provider.model.market == nil {
+			return nil, false
+		}
+		id, _, _ := strings.Cut(name, "/")
+		logo := provider.model.market.logo(id)
+		if logo.source != asset {
+			return nil, false
+		}
+		data = logo.data
 	} else if strings.HasPrefix(asset, "peb://") {
 		if provider.model != nil {
 			data = provider.model.extensionImages[asset].data
@@ -3023,6 +3066,8 @@ func (provider *pencodeIconProvider) ResolveHTMLImage(source string, width, heig
 			// extension assets from the launcher. Retry once they are available.
 			return nil, false
 		}
+	} else if projectIcon {
+		data, err = fs.ReadFile(provider.project, asset)
 	} else if file := filepath.FromSlash(asset); filepath.IsAbs(file) {
 		data, err = os.ReadFile(file)
 	} else {
@@ -3031,11 +3076,6 @@ func (provider *pencodeIconProvider) ResolveHTMLImage(source string, width, heig
 			data, err = provider.content.ReadFile("assets/" + name)
 		} else {
 			data, err = os.ReadFile(filepath.Join(provider.root, file))
-		}
-		if err != nil {
-			if sourceFS, ok := resource.Default(); ok {
-				data, err = fs.ReadFile(sourceFS, path.Join("resources", name))
-			}
 		}
 	}
 	var texture *graphics.Texture
@@ -3053,7 +3093,7 @@ func (provider *pencodeIconProvider) ResolveHTMLImage(source string, width, heig
 				// Keep editor images within the worker-validated pixel budget.
 				texture, err = graphicssvg.Decode(data, onixsvg.Options{}, options)
 			} else {
-				texture, err = scale.decodeIcon(data, options)
+				texture, err = scale.decodeIcon(data, options, projectIcon)
 			}
 		} else if !packed {
 			texture, err = codec.DecodeRaster(data, extension, options)
@@ -3073,10 +3113,14 @@ func (provider *pencodeIconProvider) ResolveHTMLImage(source string, width, heig
 	return texture, texture != nil
 }
 
-func (s iconRasterScale) decodeIcon(data []byte, options graphics.TextureOptions) (*graphics.Texture, error) {
+func (s iconRasterScale) decodeIcon(data []byte, options graphics.TextureOptions, projectIcon bool) (*graphics.Texture, error) {
 	document, err := onixsvg.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, err
+	}
+	// Project icons can be sized for desktop launchers. Rasterize at the UI size and current DPI.
+	if projectIcon && document.HasViewBox && s.width > 0 && s.height > 0 {
+		document.Width, document.Height = float64(s.width), float64(s.height)
 	}
 	return graphicssvg.RenderScaled(document, s, options)
 }

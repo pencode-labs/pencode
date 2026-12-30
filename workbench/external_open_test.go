@@ -331,7 +331,7 @@ func TestExternalPathsLauncherDropEntersWorkspace(t *testing.T) {
 				t.Fatal("scene switch lost a dropped file")
 			}
 			languageInteractionStep(t, app)
-			for _, ref := range []string{"project-tabs", "active-project-tab", "sidebar", "sidebar-resize", "sidebar-collapsed"} {
+			for _, ref := range []string{"project-tabs", "active-project-tab", "sidebar", "sidebar-resize", "activity-bar"} {
 				node, _ := m.fontResources.HTMLNode(m.surface, ref)
 				if _, visible := node.Bounds(); visible {
 					t.Fatalf("%s still occupies layout in a standalone file workspace", ref)

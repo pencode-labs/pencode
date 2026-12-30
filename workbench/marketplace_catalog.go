@@ -20,6 +20,7 @@ const (
 )
 
 type pencodeMarketCatalog struct {
+	logos     marketLogos
 	CheckedAt time.Time            `json:"checkedAt"`
 	Listings  []extensions.Listing `json:"listings"`
 }
@@ -46,6 +47,7 @@ func readMarketCatalog(file string) pencodeMarketCatalog {
 		if data, err := localstate.Read(file); err == nil {
 			var catalog pencodeMarketCatalog
 			if json.Unmarshal(data, &catalog) == nil && !catalog.CheckedAt.IsZero() {
+				catalog.loadLogos()
 				return catalog
 			}
 		}
@@ -96,6 +98,7 @@ func (model *workspaceModel) startMarketCatalog() {
 		if task.err != nil {
 			return
 		}
+		task.catalog.loadLogos()
 		task.catalog.CheckedAt = time.Now()
 		if file := marketCatalogPath(directory, source, platform); file != "" && ctx.Err() == nil {
 			data, err := json.Marshal(task.catalog)
@@ -112,19 +115,19 @@ func (model *workspaceModel) applyMarketCatalog(task *pencodeMarketCatalogTask) 
 	m.catalogError = task.err
 	if task.err != nil {
 		m.catalogDue = time.Now().Add(pencodeMarketRetryInterval)
-		model.logProjectOutput(task.owner, extensions.MarketplaceOutputChannelName, "[Error] "+task.err.Error())
+		model.logProjectOutput(task.owner, extensions.MarketplaceOutputChannelName, "[ERROR] "+task.err.Error())
 	} else {
-		m.listings = task.catalog.Listings
+		m.listings, m.catalogLogos = task.catalog.Listings, task.catalog.logos
 		m.catalogDue = task.catalog.CheckedAt.Add(pencodeMarketRefreshInterval)
 		m.revision++
-		model.logProjectOutput(task.owner, extensions.MarketplaceOutputChannelName, "[Info] Available extensions: "+strconv.Itoa(len(m.listings)))
+		model.logProjectOutput(task.owner, extensions.MarketplaceOutputChannelName, "[INFO] Available extensions: "+strconv.Itoa(len(m.listings)))
 		for _, listing := range m.listings {
 			if listing.Problem != "" {
-				model.logProjectOutput(task.owner, extensions.MarketplaceOutputChannelName, "[Error] "+listing.Name+": "+listing.Problem)
+				model.logProjectOutput(task.owner, extensions.MarketplaceOutputChannelName, "[ERROR] "+listing.Name+": "+listing.Problem)
 			}
 		}
 		if task.cacheErr != nil {
-			model.logProjectOutput(task.owner, extensions.MarketplaceOutputChannelName, "[Error] Marketplace cache: "+task.cacheErr.Error())
+			model.logProjectOutput(task.owner, extensions.MarketplaceOutputChannelName, "[ERROR] Marketplace cache: "+task.cacheErr.Error())
 		}
 	}
 	// Arm the next update even if completion leaves the window idle.

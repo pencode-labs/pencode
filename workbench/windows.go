@@ -184,7 +184,6 @@ func (w *pencodeWindow) fingerprint(m *workspaceModel) uint64 {
 		windowHash(&h, p.tree.position)
 		windowHash(&h, p.sourceControl.Snapshot.Repository.Root)
 		windowHash(&h, p.sourceControl.RepositoriesWidthStyle)
-		windowHash(&h, p.sourceControl.HistoryWidthStyle)
 		windowHash(&h, p.sourceControl.RepositoriesCollapsed)
 		var expanded uint64
 		for path, open := range p.ExpandedDirs {
@@ -235,7 +234,7 @@ func (s *Session) checkpointWindow(m *workspaceModel) {
 		state.Projects = append(state.Projects, pencodeWindowProject{Path: p.Path, Loose: p.Loose, State: m.captureProjectState(p)})
 	}
 	if err := w.store.Save(&state); err != nil {
-		m.logOutput("pencode", m.tr("保存窗口状态失败：")+err.Error())
+		m.logOutput("pencode", "[ERROR] "+m.tr("保存窗口状态失败：")+err.Error())
 		w.due = now.Add(time.Second)
 		if m.app != nil && m.app.WakeAt != nil {
 			m.app.WakeAt(w.due)
@@ -253,7 +252,7 @@ func (s *Session) forgetWindow(m *workspaceModel) {
 		return
 	}
 	if err := s.window.store.Forget(); err != nil {
-		m.logOutput("pencode", m.tr("移除窗口状态失败：")+err.Error())
+		m.logOutput("pencode", "[ERROR] "+m.tr("移除窗口状态失败：")+err.Error())
 		return
 	}
 	s.window.closed = true

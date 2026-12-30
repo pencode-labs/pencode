@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	Version    = 33
+	Version    = 34
 	HeaderSize = 24
 	MaxPayload = 64 << 10
 	MaxMessage = 64 << 20

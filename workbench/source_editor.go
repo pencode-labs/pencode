@@ -301,7 +301,6 @@ func (a *workspaceModel) renderSourcePrompt(b *sourceVNodeView) {
 		a.renderSourceNotice(b, s)
 	} else {
 		b.open("section", "prompt", "class", "sc-prompt pencode-close-dialog", "role", "dialog", "aria-modal", "true", "aria-labelledby", "sc-prompt-title", "aria-describedby", "sc-prompt-message")
-		b.text("h2", "title", "Confirm Git Operation", "id", "sc-prompt-title")
 		picker := s.promptBranches()
 		var message string
 		switch s.Prompt {
@@ -309,12 +308,9 @@ func (a *workspaceModel) renderSourcePrompt(b *sourceVNodeView) {
 			if s.promptPicker != nil {
 				message = "Cherry-pick this commit into “" + picker.Current + "”?"
 			}
-		case "merge", "rebase":
+		case "rebase":
 			if branch, ok := picker.branch(s.PromptHash); ok {
-				message = "Merge branch “" + branch.Name + "” into current branch “" + picker.Current + "”?"
-				if s.Prompt == "rebase" {
-					message = "Rebase current branch “" + picker.Current + "” onto “" + branch.Name + "”? This rewrites the current branch's commits."
-				}
+				message = "Rebase current branch “" + picker.Current + "” onto “" + branch.Name + "”? This rewrites the current branch's commits."
 			}
 		case "branch":
 			if branch, ok := picker.branch(s.PromptHash); ok {
@@ -370,21 +366,27 @@ func (a *workspaceModel) renderSourcePrompt(b *sourceVNodeView) {
 		case "pull":
 			message = a.tr("从远程拉取并仅以 fast-forward 方式更新当前分支？")
 		}
-		if message == "" {
-			message = "Execute " + s.Prompt + "?"
-		}
-		b.text("p", "message", message, "id", "sc-prompt-message", "class", "pencode-close-message")
 		deleting := s.Prompt == "delete-branch" || s.Prompt == "force-delete-branch"
-		if s.Prompt == "discard-file" || s.Prompt == "discard-folder" {
-			b.text("code", "path", s.PromptHash)
-		} else if !deleting && s.Prompt != "rename-branch" && len(s.PromptHash) >= 40 {
-			b.text("code", "hash", s.PromptHash)
-		}
-		if s.Prompt == "branch" || s.Prompt == "tag" || s.Prompt == "rename-branch" {
-			b.input("sc-prompt-value", "Name", s.PromptValue)
+		cancelLabel, confirmLabel, confirmClass := "Cancel", "Confirm", "pencode-close-save"
+		if s.Prompt == "merge" {
+			a.renderMergePrompt(b, s, picker.Current)
+			cancelLabel, confirmLabel = a.tr("取消"), a.tr("合并")
+		} else {
+			b.text("h2", "title", "Confirm Git Operation", "id", "sc-prompt-title")
+			if message == "" {
+				message = "Execute " + s.Prompt + "?"
+			}
+			b.text("p", "message", message, "id", "sc-prompt-message", "class", "pencode-close-message")
+			if s.Prompt == "discard-file" || s.Prompt == "discard-folder" {
+				b.text("code", "path", s.PromptHash)
+			} else if !deleting && s.Prompt != "rename-branch" && len(s.PromptHash) >= 40 {
+				b.text("code", "hash", s.PromptHash)
+			}
+			if s.Prompt == "branch" || s.Prompt == "tag" || s.Prompt == "rename-branch" {
+				b.input("sc-prompt-value", "Name", s.PromptValue)
+			}
 		}
 		b.open("div", "actions", "class", "pencode-close-actions")
-		cancelLabel, confirmLabel, confirmClass := "Cancel", "Confirm", "pencode-close-save"
 		if deleting {
 			cancelLabel, confirmClass = a.tr("取消"), "danger"
 		}
@@ -396,6 +398,39 @@ func (a *workspaceModel) renderSourcePrompt(b *sourceVNodeView) {
 		b.close()
 		b.close()
 	}
+	b.close()
+}
+
+func (a *workspaceModel) renderMergePrompt(b *sourceVNodeView, s *pencodeSourceControl, target string) {
+	revision, branch := s.PromptHash, s.mergeBranch
+	label, source := "源分支", branch.Name
+	if branch.Ref == "" {
+		label = "源提交"
+		for _, commit := range s.graphWindow() {
+			if commit.Hash == revision {
+				source = commit.Subject
+				break
+			}
+		}
+	}
+	if target == "" {
+		target = "HEAD"
+	}
+	b.text("h2", "title", a.tr("确认合并"), "id", "sc-prompt-title")
+	b.open("div", "message", "id", "sc-prompt-message", "class", "sc-merge-direction")
+	b.open("div", "from", "class", "sc-merge-ref")
+	b.text("span", "label", a.tr(label))
+	if source != "" {
+		b.text("strong", "source", source, "id", "sc-merge-source")
+	}
+	if branch.Ref != revision {
+		b.text("code", "hash", revision[:min(8, len(revision))], "title", revision)
+	}
+	b.close()
+	b.open("div", "into", "class", "sc-merge-ref")
+	b.text("span", "label", a.tr("合并到"))
+	b.text("strong", "target", target, "id", "sc-merge-target")
+	b.close()
 	b.close()
 }
 

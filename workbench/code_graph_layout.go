@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 )
 
 // All coordinates are in unzoomed graph pixels. A region is a half-open
@@ -17,17 +18,24 @@ type graphRegion struct {
 
 type graphCardRow struct {
 	row, node, start, end int
+	slot                  int32
 	hit                   bool
 }
 
+// Indices in lines. A blank side is -1, equal indices span both columns.
+type graphSlot struct {
+	left, right int
+}
+
 type graphCard struct {
-	numbers                        map[int]string
-	file                           *graphFile
-	id, name, label, style, window string
-	regions                        []graphRegion
-	lines                          []graphCardRow
-	column, top, primary           int
-	dirty, caller                  bool
+	numbers                      map[int]string
+	file                         *graphFile
+	id, name, dir, style, window string
+	regions                      []graphRegion
+	lines                        []graphCardRow
+	slots                        []graphSlot
+	column, top, primary         int
+	dirty, caller                bool
 }
 
 func (g *codeGraph) merge(delta graphDelta) {
@@ -48,12 +56,11 @@ func (g *codeGraph) merge(delta graphDelta) {
 		id := len(g.nodes)
 		card, ok := g.files[n.file.path]
 		if !ok {
-			// The scan publishes all changed symbols before expanding the LSP
-			// queue, so a changed file always owns the center column.
+			// Selected files arrive before related files and own the center column.
 			card = len(g.cards)
 			g.files[n.file.path] = card
 			dir, name := path.Split(n.file.path)
-			g.cards = append(g.cards, graphCard{file: n.file, column: n.column, primary: id, name: name, label: dir})
+			g.cards = append(g.cards, graphCard{file: n.file, column: n.column, primary: id, name: name, dir: dir})
 			g.columns[n.column] = append(g.columns[n.column], card)
 		}
 		n.card = card
@@ -63,15 +70,7 @@ func (g *codeGraph) merge(delta graphDelta) {
 		}
 		g.nodes = append(g.nodes, n)
 		c := &g.cards[card]
-		if n.name != "" && n.name != c.name && len(c.label) < 48 {
-			if c.label == "" {
-				c.label = n.name
-			} else {
-				c.label += "  ·  " + n.name
-			}
-		}
-		// The diff supplies the exact review ranges for changed symbols.
-		// Related symbols need only the declaration and actual use sites.
+		// Keep related declarations and use sites visible alongside edits.
 		if n.column != 0 || !n.file.changed {
 			c.mark(n.focus, id)
 			if n.anchor != n.focus {
@@ -135,43 +134,102 @@ func (c *graphCard) mark(row, node int) {
 // so both line-to-screen lookup and the inverse hit test use the same rows.
 func (c *graphCard) arrange() {
 	slices.SortFunc(c.regions, func(a, b graphRegion) int {
-		return cmp.Compare(a.start, b.start)
+		// Prefer the full diff over a use site on its first line.
+		return cmp.Or(cmp.Compare(a.start, b.start), cmp.Compare(b.end, a.end), cmp.Compare(b.focus, a.focus))
 	})
 	c.lines = c.lines[:0]
+	c.slots = c.slots[:0]
+	// Review rows are ordered by file, with all removals before additions
+	// in each hunk. Hold removals until the matching additions arrive.
+	left, limit := 0, 0
+	emit := func(right int, full bool) {
+		hasLeft := left < limit
+		// All removals precede all additions in a replacement. When it
+		// spans methods, both halves should select the displayed method.
+		node := -1
+		if right < len(c.lines) {
+			node = c.lines[right].node
+		}
+		for ; hasLeft || right < len(c.lines); right++ {
+			slot := graphSlot{-1, -1}
+			if hasLeft {
+				slot.left = left
+				if node >= 0 {
+					c.lines[left].node = node
+				}
+				c.lines[left].slot = int32(len(c.slots))
+				left++
+				hasLeft = left < limit && c.lines[left].start != 0
+			}
+			if right < len(c.lines) {
+				slot.right = right
+				if full {
+					slot.left = right
+				}
+				c.lines[right].slot = int32(len(c.slots))
+			}
+			c.slots = append(c.slots, slot)
+		}
+	}
+	flush := func() {
+		for left < limit {
+			emit(len(c.lines), false)
+		}
+	}
 	end := 0
 	for _, r := range c.regions {
 		if r.start > end {
 			if len(c.lines) > 0 {
-				c.lines = append(c.lines, graphCardRow{row: end, node: -1})
+				flush()
+				text := c.file.rows[end].text
+				indent := len(text) - len(strings.TrimLeft(text, " \t"))
+				c.lines = append(c.lines, graphCardRow{row: end, node: -1, end: indent})
+				emit(len(c.lines)-1, true)
 			}
 			end = r.start
 		}
 		for ; end < r.end; end++ {
-			c.wrap(end, r.node)
+			first := len(c.lines)
+			kind := c.file.rows[end].kind
+			columns := graphDiffColumns
+			if kind == sourceUnchanged {
+				flush()
+				columns = graphCodeColumns
+			}
+			c.wrap(end, r.node, columns)
+			if kind == sourceDeleted {
+				if left == limit {
+					left = first
+				}
+				limit = len(c.lines)
+			} else {
+				emit(first, kind == sourceUnchanged)
+			}
 		}
 		if r.focus >= 0 {
 			c.markSlots(r.focus, r.node)
 		}
 	}
+	flush()
 	c.dirty = false
 	c.style = ""
 }
 
 func (c *graphCard) markSlots(row, node int) {
-	for slot := c.slot(row, 0); slot < len(c.lines) && c.lines[slot].row == row; slot++ {
+	for slot := c.segment(row, 0); slot < len(c.lines) && c.lines[slot].row == row; slot++ {
 		c.lines[slot].node, c.lines[slot].hit = node, true
 	}
 }
 
 // A slot is one visual line. Byte ranges preserve the original source and
 // syntax spans, including tokens that cross a wrap boundary.
-func (c *graphCard) wrap(row, node int) {
+func (c *graphCard) wrap(row, node, columns int) {
 	text := c.file.rows[row].text
 	for start := 0; ; {
 		end, col, boundary := len(text), 0, 0
 		for i, r := range text[start:] {
 			next := sourceNextColumn(col, r)
-			if next > graphCodeColumns {
+			if next > columns {
 				end = start + i
 				if boundary > start {
 					end = boundary
@@ -179,7 +237,7 @@ func (c *graphCard) wrap(row, node int) {
 				break
 			}
 			col = next
-			if col >= graphCodeColumns/2 {
+			if col >= columns/2 {
 				switch r {
 				case ' ', '\t', ',', ';', '(', '[', '.':
 					boundary = start + i + 1
@@ -195,10 +253,10 @@ func (c *graphCard) wrap(row, node int) {
 }
 
 func (c *graphCard) bottom() int {
-	return c.top + graphHeader + len(c.lines)*graphLineHeight + 10
+	return c.top + graphHeader + len(c.slots)*graphLineHeight + 10
 }
 
-func (c *graphCard) slot(row, offset int) int {
+func (c *graphCard) segment(row, offset int) int {
 	return sort.Search(len(c.lines), func(i int) bool {
 		line := c.lines[i]
 		return line.row > row || line.row == row && (line.end > offset || line.end == 0)
@@ -210,7 +268,12 @@ func (c *graphCard) lineY(row int) int {
 }
 
 func (c *graphCard) anchorY(row, offset int) int {
-	return c.top + graphHeader + c.slot(row, offset)*graphLineHeight + graphLineHeight/2
+	i := c.segment(row, offset)
+	slot := len(c.slots)
+	if i < len(c.lines) {
+		slot = int(c.lines[i].slot)
+	}
+	return c.top + graphHeader + slot*graphLineHeight + graphLineHeight/2
 }
 
 // Batch streamed deltas into one layout before drawing or hit testing.
@@ -300,9 +363,10 @@ func (g *codeGraph) hit(x, y float32) (int, int) {
 	g.layout()
 	x, y = (x-g.x)/g.scale, (y-g.y)/g.scale
 	column := int(math.Floor(float64(x / graphPitchX)))
+	x -= float32(column * graphPitchX)
 	ids := g.columns[column]
 	i := g.firstCard(ids, y)
-	if i == len(ids) || x-float32(column*graphPitchX) >= graphCardWidth {
+	if i == len(ids) || x >= graphCardWidth {
 		return -1, -1
 	}
 	c := &g.cards[ids[i]]
@@ -311,8 +375,13 @@ func (g *codeGraph) hit(x, y float32) (int, int) {
 		return -1, -1
 	}
 	if local >= graphHeader {
-		if slot := (local - graphHeader) / graphLineHeight; slot < len(c.lines) {
-			line := c.lines[slot]
+		if slot := (local - graphHeader) / graphLineHeight; slot < len(c.slots) {
+			pair := c.slots[slot]
+			index := pair.right
+			if index < 0 || pair.left >= 0 && x < graphCardWidth/2 {
+				index = pair.left
+			}
+			line := c.lines[index]
 			if line.node >= 0 {
 				return line.node, line.row
 			}
@@ -324,9 +393,6 @@ func (g *codeGraph) hit(x, y float32) (int, int) {
 func (c *graphCard) prepare(id int) {
 	if c.id == "" {
 		c.id = "cg-node-" + strconv.Itoa(id)
-		if c.label == "" {
-			c.label = "L" + strconv.Itoa(c.file.rows[c.lines[0].row].number)
-		}
 		c.numbers = make(map[int]string)
 	}
 }

@@ -41,6 +41,14 @@
     ],
     "textureCompression": true,
     "textureCompressionExcludes": [
+      "resources/workbench/assets/marketplace/codex.svg",
+      "resources/workbench/assets/marketplace/docker.svg",
+      "resources/workbench/assets/marketplace/markdown-preview.svg",
+      "resources/workbench/assets/marketplace/material-icons.svg",
+      "resources/workbench/assets/marketplace/office-viewer.svg",
+      "resources/workbench/assets/marketplace/quick-commands.svg",
+      "resources/workbench/assets/marketplace/ui-demo.svg",
+      "resources/workbench/assets/marketplace/web-server.svg",
       "resources/workbench/assets/ui/squiggly.svg"
     ]
   }

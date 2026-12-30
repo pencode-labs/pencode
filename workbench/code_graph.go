@@ -15,12 +15,19 @@ import (
 )
 
 const (
-	graphCardWidth   = 800
+	graphCardWidth   = 1280
 	graphPitchX      = graphCardWidth + 180
 	graphCodeColumns = (graphCardWidth - 72) / 8
-	graphHeader      = 60
+	graphDiffColumns = (graphCardWidth/2 - 72) / 8
+	graphHeader      = 40
 	graphLineHeight  = 20
 )
+
+type graphSymbolKind uint32
+
+func (kind graphSymbolKind) callable() bool {
+	return kind == 6 || kind == 9 || kind == 12 // method, constructor, function
+}
 
 // Symbols remain distinct for LSP traversal and change navigation. The canvas
 // groups them into file cards, with a separate anchor for each use site.
@@ -152,8 +159,8 @@ func (m *workspaceModel) startCodeGraph(tab *sourceTab) {
 	g.cancel, g.output, g.resume = cancel, make(chan graphDelta, 8), make(chan struct{}, 1)
 	b := &graphScan{sourceRepository: sourceRepository{Context: ctx, Root: tab.Root, Backend: m.backend}, project: m.projectPath, scope: g.scope, revision: tab.Revision, output: g.output, resume: g.resume, wake: m.backgroundWake()}
 	if g.scope.fromFiles {
-		for _, name := range g.scope.paths {
-			if current := m.files[name]; current != nil && current.Dirty {
+		for name, current := range m.files {
+			if current != nil && current.Dirty && (!g.scope.only || g.scope.contains(name)) {
 				if b.drafts == nil {
 					b.drafts = make(map[string]piecetree.Snapshot)
 				}
@@ -265,17 +272,7 @@ func (m *workspaceModel) graphAction(tab *sourceTab, action string) {
 			return
 		}
 		uri := lsp.FileURI(filepath.Join(tab.Root, filepath.FromSlash(n.file.path)))
-		row := g.focus
-		for row < len(n.file.rows) && n.file.rows[row].kind == sourceDeleted {
-			row++
-		}
-		line := 0
-		if row < len(n.file.rows) {
-			line = n.file.rows[row].number - 1
-		} else if g.focus > 0 {
-			line = n.file.rows[g.focus-1].number - 1
-		}
-		pos := lsp.Position{Line: line}
+		pos := lsp.Position{Line: int(n.file.rows[g.focus].currentLine)}
 		m.navigateLanguageLocation(m.fontResources, lsp.Location{URI: uri, Range: lsp.Range{Start: pos, End: pos}}, nil)
 	}
 }

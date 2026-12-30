@@ -6,10 +6,11 @@ import (
 	"testing"
 
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 )
 
 func TestPencodeModuleProject(t *testing.T) {
-	compiled, err := project.CompileProject(os.DirFS("."), ".")
+	compiled, err := compiler.CompileProject(os.DirFS("."), ".")
 	if err != nil {
 		t.Fatal(err)
 	}

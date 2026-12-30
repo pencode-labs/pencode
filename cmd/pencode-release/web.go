@@ -44,6 +44,9 @@ func releaseWeb(output, version string) error {
 		return err
 	}
 	web := filepath.Dir(filepath.Dir(wasm))
+	if err := verifyPackagedIcons(project, filepath.Join(web, "resources")); err != nil {
+		return err
+	}
 	if err := os.WriteFile(filepath.Join(web, "runtime", "wasm_exec.js"), runtimeJS, 0o644); err != nil {
 		return err
 	}
@@ -90,8 +93,8 @@ func releaseWeb(output, version string) error {
 		{"LICENSE", "LICENSE"},
 		{"../onix/LICENSE", "ONIX-LICENSE.txt"},
 		{filepath.Join(goRoot, "LICENSE"), "GO-LICENSE.txt"},
-		{"resources/icons/CODICONS-LICENSE.txt", "CODICONS-LICENSE.txt"},
-		{"resources/icons/LUCIDE-LICENSE.txt", "LUCIDE-LICENSE.txt"},
+		{"resources/workbench/assets/icons/CODICONS-LICENSE.txt", "CODICONS-LICENSE.txt"},
+		{"resources/workbench/assets/icons/LUCIDE-LICENSE.txt", "LUCIDE-LICENSE.txt"},
 	} {
 		data, err := os.ReadFile(license[0])
 		if err != nil {

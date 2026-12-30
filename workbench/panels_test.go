@@ -373,6 +373,8 @@ func TestPencodeOutputScrollbars(t *testing.T) {
 	model.logOutput(source, strings.Repeat("long log line ", 50)+strings.Repeat("\nline", 50))
 	model.bottom.source = model.outputStore().Channel(source)
 	editorContextClick(t, app, model, state, "status-output")
+	editorContextClick(t, app, model, state, "output-raw")
+	editorContextClick(t, app, model, state, "output-wrap")
 	languageInteractionStep(t, app)
 
 	pane := editorContextBounds(t, model, "output-pane")
@@ -521,6 +523,7 @@ func TestPencodeBottomPanelsDiagnosticsAndOutput(t *testing.T) {
 		languageInteractionStep(t, app)
 	}
 	selectSource("Extension: sample")
+	editorContextClick(t, app, model, state, "output-raw")
 	readOutput := func() string {
 		t.Helper()
 		entity, ok := world.HTMLControl(model.surface, "output-content")
@@ -559,7 +562,7 @@ func TestPencodeBottomPanelsDiagnosticsAndOutput(t *testing.T) {
 	model.languages.events <- pencodeLanguageEvent{session: provider, method: "window/logMessage", params: raw}
 	languageInteractionStep(t, app)
 	selectSource("Language Server: Fixture LSP")
-	if got := readOutput(); got != "[Warning] language warning\n" {
+	if got := readOutput(); got != "[WARN] language warning\n" {
 		t.Fatalf("missing classified LSP output %q", got)
 	}
 	state.Enqueue(input.Event{Kind: input.EventKeyDown, Key: input.KeyEscape})

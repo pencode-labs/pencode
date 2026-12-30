@@ -648,7 +648,7 @@ func (document *pencodeCustomDocument) openLink(href string) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			if err := openExternalCommand(ctx, u.String()).Run(); err != nil && output != nil {
-				fmt.Fprintf(output, "无法打开链接：%v\n", err)
+				fmt.Fprintf(output, "[ERROR] 无法打开链接：%v\n", err)
 			}
 		}()
 	case "":

@@ -241,4 +241,4 @@ Pencode is licensed under the [MIT License](LICENSE).
 
 The desktop platform logos come from Devicon. [Devicon license](docs/images/platforms/LICENSE-DEVICON.txt)
 
-Pencode uses Onix’s built-in tokenizer for editor syntax highlighting. Bundled third-party assets retain their own licenses, including [Codicons](resources/icons/CODICONS-LICENSE.txt), [Lucide](resources/icons/LUCIDE-LICENSE.txt), [Symbols Nerd Font Mono](workbench/fonts/NERD-FONTS-LICENSE.txt), and [Material file icons](extensions/material-icons/resources/LICENSE.txt). Preserve the corresponding notices when redistributing those assets.
+Pencode uses Onix’s built-in tokenizer for editor syntax highlighting. Bundled third-party assets retain their own licenses, including [Codicons](resources/workbench/assets/icons/CODICONS-LICENSE.txt), [Lucide](resources/workbench/assets/icons/LUCIDE-LICENSE.txt), [Symbols Nerd Font Mono](workbench/fonts/NERD-FONTS-LICENSE.txt), and [Material file icons](extensions/material-icons/resources/LICENSE.txt). Preserve the corresponding notices when redistributing those assets.

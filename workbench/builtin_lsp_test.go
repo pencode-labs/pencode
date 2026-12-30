@@ -341,9 +341,9 @@ func TestLanguageToolInstallFeedback(t *testing.T) {
 	wait()
 	logs, _ := channel.Snapshot()
 	start := fmt.Sprintf(m.tr("正在安装 %s…"), "gopls")
-	_, afterStart, ok := strings.Cut(logs, "[Info] "+start)
+	_, afterStart, ok := strings.Cut(logs, "[INFO] "+start)
 	failure := m.builtinTools.feedback
-	if !ok || !strings.Contains(failure, "gopls") || !strings.Contains(failure, "PATH") || !strings.Contains(afterStart, "[Error] "+failure) {
+	if !ok || !strings.Contains(failure, "gopls") || !strings.Contains(failure, "PATH") || !strings.Contains(afterStart, "[ERROR] "+failure) {
 		t.Fatalf("missing installer failure: feedback %q, output %q", failure, logs)
 	}
 	if editorContextBounds(t, m, "language-choice-php").Y <= nextRow.Y {
@@ -389,7 +389,7 @@ func TestLanguageToolInstallCompletionFeedback(t *testing.T) {
 		t.Fatal("installation did not finish")
 	}
 	logs, _ := m.outputStore().Channel("pencode").Snapshot()
-	if want := fmt.Sprintf(m.tr("已安装 %s"), "gopls"); state.feedback != want || !strings.Contains(logs, "[Info] "+want) {
+	if want := fmt.Sprintf(m.tr("已安装 %s"), "gopls"); state.feedback != want || !strings.Contains(logs, "[INFO] "+want) {
 		t.Fatalf("missing completion: feedback %q, output %q", state.feedback, logs)
 	}
 }

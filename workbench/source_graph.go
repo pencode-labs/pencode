@@ -75,7 +75,7 @@ func renderSourceGraphLanes(b *sourceVNodeView, c sourceCommit) int {
 	}
 	b.attr("style", fmt.Sprintf("width:%dpx", width))
 	// The filled dot overlaps the path without a background-colored halo.
-	b.text("span", "dot", "", "class", "sc-dot", "style", fmt.Sprintf("left:%dpx", x-6))
+	b.text("span", "dot", "", "class", "sc-dot", "style", fmt.Sprintf("left:%dpx", x-4))
 	b.close()
 	return width
 }

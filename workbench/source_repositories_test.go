@@ -81,8 +81,8 @@ func TestSourceControlRepositoryRefCache(t *testing.T) {
 			found := false
 			for _, group := range s.repositoryView.groups {
 				if group.node.Key == sourceVNodeKey("div", root) {
-					if len(group.children) == 5 && len(group.children[1].Children) == 1 {
-						content := group.children[1].Children[0].Children
+					if len(group.children) == 3 && len(group.children[2].Children) == 1 {
+						content := group.children[2].Children[0].Children
 						found = len(content) == 2 && content[1].Text == want[i]
 					}
 					break
@@ -176,8 +176,15 @@ func TestSourceControlRepositoryRowActionsRunIndependently(t *testing.T) {
 	push := sourceRepositoryActionPrefix + "push:" + slow.Root
 	pull := sourceRepositoryActionPrefix + "pull:" + fast.Root
 	refresh := sourceRepositoryActionPrefix + "refresh:" + fast.Root
+	hoverFast := func() {
+		repo := editorContextBounds(t, m, "sc-repository:"+fast.Root)
+		scale := float64(m.settings.Zoom) / 100
+		state.Enqueue(input.Event{Kind: input.EventMouseMove, X: float64(repo.X+6) * scale, Y: float64(repo.Y+8) * scale})
+		languageInteractionStep(t, app)
+	}
+	hoverFast()
 	branch := editorContextBounds(t, m, sourceRepositoryBranchPrefix+fast.Root)
-	if bounds := editorContextBounds(t, m, refresh); bounds.X < branch.X+branch.Width-1 || bounds.Y < branch.Y || bounds.Y+bounds.Height > branch.Y+branch.Height {
+	if bounds := editorContextBounds(t, m, refresh); bounds.X+bounds.Width > branch.X+1 || bounds.Y < branch.Y || bounds.Y+bounds.Height > branch.Y+branch.Height {
 		t.Fatalf("refresh is outside the branch's action area: branch=%+v refresh=%+v", branch, bounds)
 	}
 	if attribute(push, "aria-label") != "Push (1)" || attribute(pull, "aria-label") != "Pull" {
@@ -188,6 +195,7 @@ func TestSourceControlRepositoryRowActionsRunIndependently(t *testing.T) {
 		_, err := os.Stat(filepath.Join(slow.Root, ".git", "push-started"))
 		return err == nil && attribute(push, "aria-busy") == "true"
 	})
+	hoverFast()
 	editorContextClick(t, app, m, state, refresh)
 	wait(func() bool { return attribute(pull, "aria-label") == "Pull (2)" })
 	s.RepositoriesWidthStyle = "width:120px;"
@@ -489,10 +497,9 @@ func TestSourceControlRepositoryListAndAutomaticSelection(t *testing.T) {
 		t.Fatalf("repository HEAD labels = %q", s.RepositoryRefs)
 	}
 	repositories := editorContextBounds(t, m, "sc-repositories")
-	changes := editorContextBounds(t, m, "sc-changes")
 	history := editorContextBounds(t, m, "sc-history")
-	if repositories.X+repositories.Width > changes.X+1 || changes.X+changes.Width > history.X+1 {
-		t.Fatalf("source columns overlap: repositories=%+v changes=%+v history=%+v", repositories, changes, history)
+	if repositories.X+repositories.Width > history.X || history.Width != editorContextBounds(t, m, "sc-main").Width {
+		t.Fatalf("clean repository did not expand history: repositories=%+v history=%+v", repositories, history)
 	}
 	for _, id := range []string{"sc-repository:" + parentRoot, "sc-repository:" + nestedRoot, "sc-branches"} {
 		button := editorContextBounds(t, m, id)
@@ -722,24 +729,16 @@ func TestSourceControlRepositoryMultiSelection(t *testing.T) {
 			}
 		}
 	}
-	waitStats := func() {
-		t.Helper()
-		deadline := time.Now().Add(10 * time.Second)
-		for s.statsDirty || s.statsDone != nil {
-			if time.Now().After(deadline) {
-				t.Fatal("repository line counts did not finish")
-			}
-			languageInteractionStep(t, app)
-			time.Sleep(time.Millisecond)
-		}
-	}
+	checkSourceLineCounts(t, app, s, "+1", "-1")
 	click(toggle, last)
 	assertSections(first, last)
+	checkSourceLineCounts(t, app, s, "+2", "-2")
 	click(toggle, last)
 	assertSections()
+	checkSourceLineCounts(t, app, s, "+1", "-1")
 	click(input.KeyLeftShift, last)
 	assertSections(first, clean, last)
-	waitStats()
+	checkSourceLineCounts(t, app, s, "+2", "-2")
 	for _, i := range []int{0, 2} {
 		if sec := s.changeSections[i]; sec.added != "+1" || sec.deleted != "-1" {
 			t.Fatalf("incorrect initial line counts for %s: %q %q", sec.root, sec.added, sec.deleted)
@@ -806,7 +805,7 @@ func TestSourceControlRepositoryMultiSelection(t *testing.T) {
 	sourceTestGit(t, last, "add", name)
 	m.sourceAction("sc-refresh")
 	sourceWait(t, app, m)
-	waitStats()
+	checkSourceLineCounts(t, app, s, "+4", "-3")
 	assertSections(first, clean, last)
 	if s.changeSections[1].added != "+1" || s.changeSections[2].added != "+2" || s.changeSections[2].deleted != "-1" {
 		t.Fatal("inactive repository counts did not refresh after editing an already staged file")
@@ -822,6 +821,7 @@ func TestSourceControlRepositoryMultiSelection(t *testing.T) {
 	}
 	click(0, clean)
 	assertSections()
+	checkSourceLineCounts(t, app, s, "+1", "-1")
 	if !slices.Contains(s.panelView.clicks, "sc-open:changes:main.go") {
 		t.Fatal("plain click did not restore the single-repository tree")
 	}

@@ -56,6 +56,15 @@ var pencodeThemeIcons = [...]struct{ ref, source, foreground string }{
 	{"add-project-icon", "icons/add.svg", "icon.foreground"},
 	{"connection-open-icon", "icons/remote.svg", "icon.foreground"},
 	{"open-marketplace-icon", "icons/extensions.svg", "icon.foreground"},
+	{"market-title-icon", "icons/extensions.svg", "textLink.foreground"},
+	{"market-search-icon", "icons/search.svg", "descriptionForeground"},
+	{"market-refresh-icon", "icons/refresh-cw.svg", "icon.foreground"},
+	{"market-install-icon", "icons/arrow-up.svg", "button.foreground"},
+	{"market-more-icon", "icons/ellipsis.svg", "icon.foreground"},
+	{"market-menu-folder-icon", "icons/folder.svg", "icon.foreground"},
+	{"market-trash-icon", "icons/trash.svg", "errorForeground"},
+	{"market-folder-icon", "icons/folder.svg", "descriptionForeground"},
+	{"market-open-icon", "icons/arrow-right.svg", "textLink.foreground"},
 	{"close-marketplace-icon", "icons/close.svg", "icon.foreground"},
 	{"open-settings-icon", "icons/settings.svg", "icon.foreground"},
 	{"window-minimize-icon", "icons/minimize.svg", "icon.foreground"},
@@ -66,11 +75,14 @@ var pencodeThemeIcons = [...]struct{ ref, source, foreground string }{
 	{"keymap-rename-icon", "icons/edit.svg", "icon.foreground"},
 	{"keymap-delete-icon", "icons/trash.svg", "errorForeground"},
 	{"settings-extensions-toggle", "icons/chevron-right.svg", "icon.foreground"},
-	{"open-project-icon", "icons/folder-opened.svg", "button.foreground"},
+	{"open-project-icon", "icons/folder-opened.svg", "textLink.foreground"},
+	{"launcher-connect-icon", "icons/remote.svg", "icon.foreground"},
+	{"launcher-window-icon", "icons/add.svg", "icon.foreground"},
+	{"launcher-extensions-icon", "icons/extensions.svg", "icon.foreground"},
+	{"launcher-settings-icon", "icons/settings.svg", "icon.foreground"},
+	{"recent-search-icon", "icons/search.svg", "icon.foreground"},
+	{"recent-cancel-icon", "icons/close.svg", "icon.foreground"},
 	{"sidebar-collapse-icon", "icons/chevron-right.svg", "icon.foreground"},
-	{"code-graph-icon", "icons/code-graph.svg", "icon.foreground"},
-	{"sidebar-code-graph-icon", "icons/code-graph.svg", "icon.foreground"},
-	{"sidebar-expand-icon", "icons/folders.svg", "icon.foreground"},
 	{"collapse-directories-icon", "icons/list-collapse.svg", "icon.foreground"},
 	{"reveal-active-file-icon", "icons/locate-fixed.svg", "icon.foreground"},
 	{"reload-from-disk-icon", "icons/refresh-cw.svg", "icon.foreground"},
@@ -89,6 +101,11 @@ var pencodeThemeIcons = [...]struct{ ref, source, foreground string }{
 	{"panel-find-next-icon", "icons/chevron-right.svg", "icon.foreground"},
 	{"panel-find-close-icon", "icons/close.svg", "icon.foreground"},
 	{"output-clear-icon", "icons/clear-all.svg", "icon.foreground"},
+	{"output-error-icon", "icons/error.svg", "problemsErrorIcon.foreground"},
+	{"output-warning-icon", "icons/warning.svg", "problemsWarningIcon.foreground"},
+	{"output-search-icon", "icons/search.svg", "descriptionForeground"},
+	{"output-wrap-icon", "icons/word-wrap.svg", "icon.foreground"},
+	{"output-raw-icon", "icons/file-text.svg", "icon.foreground"},
 	{"debug-clear-icon", "icons/clear-all.svg", "icon.foreground"},
 	{"terminal-new-icon", "icons/add.svg", "icon.foreground"},
 	{"panel-close-icon", "icons/close.svg", "icon.foreground"},
@@ -97,13 +114,16 @@ var pencodeThemeIcons = [...]struct{ ref, source, foreground string }{
 	{"lsp-next-icon", "icons/chevron-right.svg", "icon.foreground"},
 	{"lsp-completion-previous-icon", "icons/chevron-right.svg", "icon.foreground"},
 	{"lsp-completion-next-icon", "icons/chevron-right.svg", "icon.foreground"},
-	{"debug-add-icon", "icons/add.svg", "icon.foreground"},
-	{"debug-reload-icon", "icons/refresh-cw.svg", "debugIcon.restartForeground"},
+	{"debug-add-icon", "icons/add.svg", "button.foreground"},
+	{"debug-launch-icon", "icons/debug-launch.svg", "descriptionForeground"},
+	{"debug-prompt-icon", "icons/chevron-right.svg", "textLink.foreground"},
+	{"debug-evaluate-icon", "icons/enter.svg", "icon.foreground"},
+	{"debug-reload-icon", "icons/refresh-cw.svg", "icon.foreground"},
 	{"debug-start-icon", "icons/debug-start.svg", "debugIcon.startForeground"},
-	{"debug-continue-icon", "icons/debug-continue.svg", "debugIcon.continueForeground"},
-	{"debug-next-icon", "icons/debug-step-over.svg", "debugIcon.stepOverForeground"},
-	{"debug-stepIn-icon", "icons/debug-step-into.svg", "debugIcon.stepIntoForeground"},
-	{"debug-stepOut-icon", "icons/debug-step-out.svg", "debugIcon.stepOutForeground"},
+	{"debug-continue-icon", "icons/debug-continue.svg", "debugIcon.startForeground"},
+	{"debug-next-icon", "icons/debug-step-over.svg", "icon.foreground"},
+	{"debug-stepIn-icon", "icons/debug-step-into.svg", "icon.foreground"},
+	{"debug-stepOut-icon", "icons/debug-step-out.svg", "icon.foreground"},
 	{"debug-stop-icon", "icons/debug-stop.svg", "debugIcon.stopForeground"},
 }
 
@@ -128,6 +148,8 @@ var pencodeColorParents = map[string]string{
 	"notificationsWarningIcon.foreground": "editorWarning.foreground",
 	"notificationsErrorIcon.foreground":   "editorError.foreground",
 	"titleBar.activeForeground":           "foreground",
+	"activityBar.foreground":              "icon.foreground",
+	"activityBar.inactiveForeground":      "descriptionForeground",
 	"sideBar.foreground":                  "foreground",
 	"sideBarSectionHeader.foreground":     "sideBar.foreground",
 	"sideBarSectionHeader.background":     "sideBar.background",
@@ -270,6 +292,29 @@ func preparePencodeTheme(id string, theme *syntax.Theme, source string) (pencode
 	var variables strings.Builder
 	variables.WriteString("\n.pencode-root {")
 	resolvedVariables := make(map[string]string)
+	resolve := func(name string) (string, error) {
+		if hex, ok := resolvedVariables[name]; ok {
+			return hex, nil
+		}
+		value, err := color(strings.ReplaceAll(name, "-", "."))
+		if err != nil {
+			return "", err
+		}
+		hex := value.Hex()
+		resolvedVariables[name] = hex
+		variables.WriteString("--vscode-")
+		variables.WriteString(name)
+		variables.WriteByte(':')
+		variables.WriteString(hex)
+		variables.WriteByte(';')
+		return hex, nil
+	}
+	// Extension sheets use the full tab palette even when the editor omits borders.
+	for _, name := range [...]string{"tab-border", "tab-activeBorder", "tab-inactiveBackground"} {
+		if _, err := resolve(name); err != nil {
+			return pencodeTheme{}, err
+		}
+	}
 	css.Grow(len(source))
 	// Resolve the CSS template once; frames and theme switches reuse the result.
 	const prefix = "var(--vscode-"
@@ -283,22 +328,24 @@ func preparePencodeTheme(id string, theme *syntax.Theme, source string) (pencode
 		if !closed {
 			return pencodeTheme{}, fmt.Errorf("unclosed workbench theme color")
 		}
-		hex, ok := resolvedVariables[name]
-		if !ok {
-			value, err := color(strings.ReplaceAll(name, "-", "."))
-			if err != nil {
-				return pencodeTheme{}, err
-			}
-			hex = value.Hex()
-			resolvedVariables[name] = hex
-			variables.WriteString("--vscode-")
-			variables.WriteString(name)
-			variables.WriteByte(':')
-			variables.WriteString(hex)
-			variables.WriteByte(';')
+		hex, err := resolve(name)
+		if err != nil {
+			return pencodeTheme{}, err
 		}
 		css.WriteString(hex)
 		source = after
+	}
+	// Darken the frame behind the panels without changing editor or launcher colors.
+	if bg := resolvedVariables["editor-background"]; bg != "" {
+		shade := 60
+		if theme.Type == "light" {
+			shade = 6
+		}
+		fmt.Fprintf(&css, "\n.pencode-workspace-root { background: color-mix(in srgb, #000 %d%%, %s); }", shade, bg)
+	}
+	// A borderless tab needs its own fill when it shares the editor background.
+	if bg := resolvedVariables["tab-activeBackground"]; bg != "" && bg == resolvedVariables["editor-background"] {
+		fmt.Fprintf(&css, "\n.pencode-tab.active { background: color-mix(in srgb, %s 12%%, %s); }", resolvedVariables["tab-activeForeground"], bg)
 	}
 	// Extension previews share the editor's TextMate palette, including colors
 	// that the workbench chrome itself does not use.
@@ -346,10 +393,17 @@ func preparePencodeTheme(id string, theme *syntax.Theme, source string) (pencode
 	}
 	// Retained rows and tabs select their foreground without rebuilding SVGs.
 	for _, key := range [...]pencodeIconKey{
+		{"icons/history.svg", "icon.foreground"},
+		{"icons/folders.svg", "activityBar.foreground"},
+		{"icons/folders.svg", "activityBar.inactiveForeground"},
+		{"icons/code-graph.svg", "activityBar.foreground"},
+		{"icons/code-graph.svg", "activityBar.inactiveForeground"},
+		{"icons/code-graph.svg", "icon.foreground"},
 		{"icons/info.svg", "notificationsInfoIcon.foreground"},
 		{"icons/warning.svg", "notificationsWarningIcon.foreground"},
 		{"icons/error.svg", "notificationsErrorIcon.foreground"},
 		{"icons/debug-pause.svg", "debugIcon.pauseForeground"},
+		{"icons/circle-filled.svg", "debugIcon.breakpointForeground"},
 		{"icons/git-commit.svg", "button.foreground"},
 		{"icons/refresh-cw.svg", "button.foreground"},
 		{"icons/arrow-right.svg", "button.foreground"},

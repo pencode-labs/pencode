@@ -288,7 +288,9 @@ func TestPencodeTerminalBlockCursor(t *testing.T) {
 		if pos.X.Value != origin.X.Value+float32(col)*width || pos.Y.Value != origin.Y.Value+height {
 			t.Fatalf("cursor at (%g, %g), want column %d of second row", pos.X.Value, pos.Y.Value, col)
 		}
-		if *world.Ref[scene.UIStackIndex](e) >= *world.Ref[scene.UIStackIndex](v.text) {
+		blockStack, blockOK := world.Get[scene.UIStackIndex](e)
+		textStack, textOK := world.Get[scene.UIStackIndex](v.text)
+		if !blockOK || !textOK || blockStack >= textStack {
 			t.Fatal("cursor block covers the glyph")
 		}
 		span := text.Spans[v.cursorSpan]

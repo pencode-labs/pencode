@@ -28,6 +28,7 @@ type graphFile struct {
 type graphLine struct {
 	text        string
 	number      int
+	currentLine int32 // zero-based navigation target, including paired removals
 	kind        sourceDiffKind
 	commentOnly bool
 }
@@ -36,8 +37,9 @@ type graphDocument struct {
 	client               *lsp.Client
 	file                 *graphFile
 	uri                  lsp.URI
-	symbols              []graphSymbol
+	symbols, php         []graphSymbol
 	comments             graphComments
+	edits                []sourceHunk
 	owners               []int // innermost declaration index + 1 at each worktree line
 	rowIndex             []int // worktree line to review row, including preceding deletions
 	column               int
@@ -45,14 +47,16 @@ type graphDocument struct {
 }
 
 type graphSymbol struct {
-	Name           string
-	Range          lsp.Range
-	SelectionRange lsp.Range
-	Kind           int
+	Name                  string
+	Range, SelectionRange lsp.Range
+	Kind                  graphSymbolKind
+	parent                int32 // index + 1 of the containing type
+	open                  int32 // line + 1 of a known opening brace
+	shown                 bool
 }
 
-func (s graphSymbol) callable() bool {
-	return s.Kind == 6 || s.Kind == 9 || s.Kind == 12 // method, constructor, function
+func (kind graphSymbolKind) container() bool {
+	return kind == 5 || kind == 10 || kind == 11 || kind == 23 // class, enum, interface, struct
 }
 
 func (s graphSymbol) endLine() int {
@@ -67,6 +71,9 @@ func (d *graphDocument) declare(s graphSymbol) {
 	if s.Name == "" || s.SelectionRange.Start.Line < 0 || s.SelectionRange.Start.Line >= len(d.owners) {
 		return
 	}
+	if outer := d.owners[s.SelectionRange.Start.Line]; outer != 0 && d.symbols[outer-1].Kind.container() {
+		s.parent = int32(outer)
+	}
 	end := s.endLine()
 	d.symbols = append(d.symbols, s)
 	for i := max(0, s.Range.Start.Line); i < min(end, len(d.owners)); i++ {
@@ -79,6 +86,67 @@ func (d *graphDocument) owner(line int) graphSymbol {
 		return d.symbols[d.owners[line]-1]
 	}
 	return graphSymbol{}
+}
+
+// Use real review rows for the declaration and closing delimiter. The diff
+// already supplies changed lines, including both sides of a renamed method.
+func (b *graphScan) addBlock(d *graphDocument, s graphSymbol, node int) {
+	for {
+		if s.Kind.callable() || s.Kind.container() {
+			b.addBlockRows(d, s, node)
+		}
+		if s.parent == 0 {
+			return
+		}
+		parent := &d.symbols[s.parent-1]
+		if parent.shown {
+			return
+		}
+		parent.shown = true
+		s = *parent
+	}
+}
+
+func (b *graphScan) addBlockRows(d *graphDocument, s graphSymbol, node int) {
+	first, last := s.SelectionRange.Start.Line, min(s.endLine(), len(d.rowIndex))-1
+	if first < 0 || first >= last {
+		return
+	}
+	rows := d.file.rows
+	end := strings.TrimSpace(rows[d.rowIndex[last]].text)
+	braced := strings.HasPrefix(end, "}") || strings.HasSuffix(end, "}")
+	open := int(s.open) - 1
+	if open < first || open > last {
+		// Document symbols generally give the name and extent, but no body start.
+		open = first
+		if braced {
+			for i := first; i < last; i++ {
+				if strings.Contains(rows[d.rowIndex[i]].text, "{") {
+					open = i
+					break
+				}
+			}
+		}
+	} else {
+		first = max(0, s.Range.Start.Line)
+	}
+	add := func(start, limit int) {
+		for start < limit {
+			if rows[start].kind != sourceUnchanged {
+				start++
+				continue
+			}
+			i := start
+			for start < limit && rows[start].kind == sourceUnchanged {
+				start++
+			}
+			b.delta.changes = append(b.delta.changes, graphRegion{i, start, -1, node})
+		}
+	}
+	add(d.rowIndex[first], d.rowIndex[open]+1)
+	if open < last && (braced || end == "end") {
+		add(d.rowIndex[last], d.rowIndex[last]+1)
+	}
 }
 
 // Resolve LSP character units before the UI splits a logical line into slots.
@@ -118,21 +186,29 @@ func (d *graphDocument) goDeclarations() {
 		at.Line = p.Line - 1
 		return at
 	}
-	add := func(n ast.Node, id *ast.Ident, kind int) {
-		d.declare(graphSymbol{Name: id.Name, Kind: kind, Range: lsp.Range{Start: position(n.Pos()), End: position(n.End())}, SelectionRange: lsp.Range{Start: position(id.Pos()), End: position(id.End())}})
+	add := func(n ast.Node, id *ast.Ident, kind graphSymbolKind, brace token.Pos) {
+		s := graphSymbol{Name: id.Name, Kind: kind, Range: lsp.Range{Start: position(n.Pos()), End: position(n.End())}, SelectionRange: lsp.Range{Start: position(id.Pos()), End: position(id.End())}}
+		if brace.IsValid() {
+			s.open = int32(set.PositionFor(brace, false).Line)
+		}
+		d.declare(s)
 	}
 	for _, decl := range tree.Decls {
 		switch v := decl.(type) {
 		case *ast.FuncDecl:
-			add(v, v.Name, 12)
+			var brace token.Pos
+			if v.Body != nil {
+				brace = v.Body.Lbrace
+			}
+			add(v, v.Name, 12, brace)
 		case *ast.GenDecl:
 			for _, spec := range v.Specs {
 				switch s := spec.(type) {
 				case *ast.TypeSpec:
-					add(s, s.Name, 23)
+					add(s, s.Name, 23, token.NoPos)
 				case *ast.ValueSpec:
 					if len(s.Names) != 0 {
-						add(s, s.Names[0], 13)
+						add(s, s.Names[0], 13, token.NoPos)
 					}
 				}
 			}
@@ -158,7 +234,7 @@ func (d *graphDocument) declarations(items []graphDocumentSymbol) {
 		default:
 			d.declare(s)
 		}
-		if !s.callable() {
+		if !s.Kind.callable() {
 			d.declarations(item.Children)
 		}
 	}
@@ -200,15 +276,14 @@ func graphText(data []byte) bool {
 
 // Review reads only the immutable scan inputs. Keep language sessions, the
 // document cache and all graph mutations on the scan goroutine.
-func (b *graphScan) review(name string, change *sourceFile) (*graphDocument, error) {
+func (b *graphScan) review(name string, change sourceFile) (*graphDocument, error) {
 	if b.Context.Err() != nil {
 		return nil, nil
 	}
-	f := &graphFile{path: name, deleted: change != nil && (change.Work == 'D' || change.Index == 'D')}
+	f := &graphFile{path: name, deleted: change.Work == 'D' || change.Index == 'D'}
 	var data, old []byte
 	var err error
 	var text string
-	selected := b.scope.fromFiles && b.scope.contains(name)
 	draft, dirty := b.drafts[name]
 	if dirty {
 		text = draft.String()
@@ -221,15 +296,15 @@ func (b *graphScan) review(name string, change *sourceFile) (*graphDocument, err
 			data, err = b.objectFile(b.revision, name)
 		}
 		if err != nil || !graphText(data) {
-			if selected {
+			if b.scope.fromFiles && b.scope.contains(name) {
 				return nil, err
 			}
 			return nil, nil
 		}
 		text = string(data)
 	}
-	changed := change != nil
-	if selected {
+	changed := change.Path != ""
+	if b.scope.fromFiles {
 		// A file-menu selection can span nested repositories. Resolve HEAD
 		// relative to the file, keeping its project path for LSP and the UI.
 		r := b.sourceRepository
@@ -239,9 +314,12 @@ func (b *graphScan) review(name string, change *sourceFile) (*graphDocument, err
 			old, err = b.workFile(name)
 		}
 		changed = (old != nil || dirty) && string(old) != text
-	} else if change != nil && b.scope.group == "changes" && change.Index != '?' {
+		if !changed {
+			old = nil
+		}
+	} else if changed && b.scope.group == "changes" && change.Index != '?' {
 		old, err = b.objectFile("", name)
-	} else if change != nil && b.base != "" && change.Index != '?' && change.Index != 'A' {
+	} else if changed && b.base != "" && change.Index != '?' && change.Index != 'A' {
 		base := change.Previous
 		if base == "" {
 			base = name
@@ -268,7 +346,7 @@ func (b *graphScan) review(name string, change *sourceFile) (*graphDocument, err
 	}
 	if b.revision != "" {
 		f.previous = base
-		if change == nil {
+		if !changed {
 			f.previous = text
 		}
 	}
@@ -282,8 +360,13 @@ func (b *graphScan) register(name string, d *graphDocument, err error) {
 		if err != nil {
 			b.delta.err = err
 		}
-	} else if len(b.launches) != 0 && !d.deferSymbols {
-		b.loadSymbols(d)
+	} else if !d.deferSymbols {
+		if len(b.launches) != 0 {
+			b.loadSymbols(d)
+		}
+		if len(d.php) != 0 {
+			d.phpDeclarations()
+		}
 	}
 }
 
@@ -318,8 +401,8 @@ func graphReview(f *graphFile, text, old, patch string, changed bool) *graphDocu
 	var previous graphComments
 	if changed && !f.deleted {
 		var doc syntax.Document
-		previous = graphCommentSpans(&doc, f.path, old)
-		d.comments = graphCommentSpans(&doc, f.path, text)
+		previous = graphCommentSpans(&doc, f.path, old, nil)
+		d.comments = graphCommentSpans(&doc, f.path, text, d)
 	}
 	lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
 	if text == "" {
@@ -332,12 +415,18 @@ func graphReview(f *graphFile, text, old, patch string, changed bool) *graphDocu
 	appendTo := func(end int, kind sourceDiffKind) {
 		for ; next < min(end, len(lines)); next++ {
 			d.rowIndex[next] = len(f.rows)
-			f.rows = append(f.rows, graphLine{text: strings.TrimSuffix(lines[next], "\r"), number: next + 1, kind: kind})
+			f.rows = append(f.rows, graphLine{text: strings.TrimSuffix(lines[next], "\r"), number: next + 1, currentLine: int32(next), kind: kind})
+		}
+	}
+	record := func(first, middle int) {
+		if n := len(f.rows) - first; n > 0 {
+			d.edits = append(d.edits, sourceHunk{first, n})
+			d.classifyEdits(f.rows[first:middle], f.rows[middle:], previous)
 		}
 	}
 	if changed && old == "" {
 		appendTo(len(lines), sourceAdded)
-		d.classifyEdits(nil, f.rows, nil)
+		record(0, 0)
 	} else if patch != "" {
 		before := strings.Split(old, "\n")
 		for left, right := range sourceHunks(patch) {
@@ -347,29 +436,37 @@ func graphReview(f *graphFile, text, old, patch string, changed bool) *graphDocu
 				f.previous = old
 			}
 			for i := left.start; i < left.start+left.count && i < len(before); i++ {
-				f.rows = append(f.rows, graphLine{text: strings.TrimSuffix(before[i], "\r"), number: i + 1, kind: sourceDeleted})
+				current := right.start + min(i-left.start, right.count)
+				f.rows = append(f.rows, graphLine{
+					text: strings.TrimSuffix(before[i], "\r"), number: i + 1, kind: sourceDeleted,
+					currentLine: int32(max(0, min(current, len(lines)-1))),
+				})
 			}
 			middle := len(f.rows)
 			appendTo(right.start+right.count, sourceAdded)
-			d.classifyEdits(f.rows[first:middle], f.rows[middle:], previous)
+			record(first, middle)
 		}
 	}
 	appendTo(len(lines), sourceUnchanged)
 	return d
 }
 
-// Treat a pure deletion inside a function as an edit to it, without attributing
-// a removed declaration to the next function in the file.
-func (b *graphScan) seed(d *graphDocument) {
+// Related files show their own edited declarations without turning those
+// declarations into new roots of the call graph.
+func (b *graphScan) addEdits(d *graphDocument, depth uint32) {
+	direction := graphBoth
+	if d.column != 0 {
+		direction = 0
+	}
+	add := func(first, end, focus int, s graphSymbol) {
+		id := b.node(d, s, focus, d.column, direction, depth)
+		b.delta.changes = append(b.delta.changes, graphRegion{first, end, focus, id})
+	}
 	rows := d.file.rows
-	for i := 0; i < len(rows); {
-		if rows[i].kind == sourceUnchanged {
-			i++
-			continue
-		}
-		first := i
+	for _, edit := range d.edits {
+		first, i, end := edit.start, edit.start, edit.start+edit.count
 		deleted := -1
-		for i < len(rows) && rows[i].kind == sourceDeleted {
+		for i < end && rows[i].kind == sourceDeleted {
 			if deleted < 0 && !rows[i].commentOnly {
 				deleted = i
 			}
@@ -377,10 +474,11 @@ func (b *graphScan) seed(d *graphDocument) {
 		}
 		// Keep comment-only hunks as review regions without giving them a
 		// declaration. In mixed hunks, anchor links on the first code edit.
-		for i < len(rows) && rows[i].kind == sourceAdded && rows[i].commentOnly {
+		for i < end && rows[i].commentOnly {
 			i++
 		}
-		if i == len(rows) || rows[i].kind != sourceAdded {
+		if i == end {
+			// A removed declaration does not belong to the following function.
 			var s graphSymbol
 			if deleted >= 0 && i < len(rows) {
 				line := rows[i].number - 1
@@ -388,18 +486,17 @@ func (b *graphScan) seed(d *graphDocument) {
 					s = next
 				}
 			}
-			id := b.node(d, s, max(first, deleted), 0, graphBoth, 0)
-			b.delta.changes = append(b.delta.changes, graphRegion{first, i, first, id})
+			add(first, i, max(first, deleted), s)
 			continue
 		}
-		for i < len(rows) && rows[i].kind == sourceAdded {
+		for i < end {
 			s := d.owner(rows[i].number - 1)
 			// Attach incoming calls to the new code, not a preceding deletion.
-			id := b.node(d, s, i, 0, graphBoth, 0)
-			for i < len(rows) && rows[i].kind == sourceAdded && (rows[i].commentOnly || d.owner(rows[i].number-1) == s) {
+			focus := i
+			for i < end && (rows[i].commentOnly || d.owner(rows[i].number-1) == s) {
 				i++
 			}
-			b.delta.changes = append(b.delta.changes, graphRegion{first, i, first, id})
+			add(first, i, focus, s)
 			first = i
 		}
 	}
@@ -411,11 +508,8 @@ type graphReviewResult struct {
 	path string
 }
 
-func (b *graphScan) seedFiles(files []sourceFile) bool {
-	n := len(files)
-	if b.scope.fromFiles {
-		n = len(b.scope.paths)
-	}
+func (b *graphScan) seedFiles() bool {
+	n := len(b.scope.paths)
 	if n == 0 {
 		return true
 	}
@@ -428,18 +522,20 @@ func (b *graphScan) seedFiles(files []sourceFile) bool {
 		}
 		return nil
 	}, func(i int, r *graphReviewResult) {
-		var change *sourceFile
-		if b.scope.fromFiles {
-			r.path = b.scope.paths[i]
+		r.path = b.scope.paths[i]
+		change := b.change(r.path)
+		if change.Path != "" || b.scope.fromFiles {
+			r.doc, r.err = b.review(r.path, change)
 		} else {
-			change = &files[i]
-			r.path = change.Path
+			r.path = ""
 		}
-		r.doc, r.err = b.review(r.path, change)
 	}, func(_ int, r *graphReviewResult) error {
+		if r.path == "" {
+			return nil
+		}
 		b.register(r.path, r.doc, r.err)
 		if r.doc != nil && r.doc.file.changed {
-			b.seed(r.doc)
+			b.addEdits(r.doc, 0)
 			if len(b.delta.nodes) != 0 && !b.send() {
 				return b.Context.Err()
 			}

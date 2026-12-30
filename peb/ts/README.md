@@ -1,6 +1,6 @@
 # PEB v20 TypeScript SDK
 
-Node.js 22+ / Bun 的扩展 SDK，与 `peb` Go 包使用相同的二进制帧、字段顺序、大小限制和 UTF-8 编码。标准输出只用于协议，日志使用 `console.error`。不使用 JSON-RPC。
+Node.js 22+ / Bun 的扩展 SDK，与 `peb` Go 包使用相同的二进制帧、字段顺序、大小限制和 UTF-8 编码。标准输出只用于协议。使用 `log('INFO', '工作区已打开')` 写入 stderr，支持 `DEBUG`、`INFO`、`WARN`、`ERROR` 四种级别。详见 [Output 日志](../README.md#output-日志)。
 
 `src/index.ts` 导出全部 v20 消息的 codec、类型、枚举、`Reader`、`Writer`、`Encoder`、`Decoder`、`serveExtension` 和 `Publisher`。通过 `encode(codec, value, encoder?)` / `decode(codec, buffer)` 使用底层消息；编码参数可以省略零值字段，解码结果始终具有完整字段。`view: null` 保留 DOM，`content: null` 保留文档；`content: ''` 清空文档。
 

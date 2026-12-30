@@ -52,7 +52,7 @@ func (m *workspaceModel) openProjectToolOptions(id string) {
 		}
 	}
 	if err != nil {
-		m.reportLanguageTool(id, "[Error]", fmt.Sprintf(m.tr("操作失败：%v"), err))
+		m.reportLanguageTool(id, "[ERROR]", fmt.Sprintf(m.tr("操作失败：%v"), err))
 		return
 	}
 	m.settingsOpen = false

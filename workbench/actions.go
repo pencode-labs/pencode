@@ -437,7 +437,7 @@ func (model *workspaceModel) pollProjectActions(project *pencodeProject, group *
 					changed = true
 					message := fmt.Sprintf(model.tr("扩展 %s action：%v"), id, result.Err)
 					model.projectInteraction(project).extensionFeedback = message
-					model.logProjectOutput(project, "Extension: "+id, message)
+					model.logProjectOutput(project, "Extension: "+id, "[ERROR] "+message)
 					if result.Fatal {
 						model.disconnectProjectActions(project, group, id, session)
 						goto nextSession
@@ -465,7 +465,7 @@ func (model *workspaceModel) pollProjectActions(project *pencodeProject, group *
 						changed = true
 						message := fmt.Sprintf(model.tr("扩展 %s UI：%v"), id, err)
 						model.projectInteraction(project).extensionFeedback = message
-						model.logProjectOutput(project, "Extension: "+id, message)
+						model.logProjectOutput(project, "Extension: "+id, "[ERROR] "+message)
 					} else {
 						if result.UI.View != nil && !result.UI.Close {
 							for _, surface := range group.ui.surfaces {

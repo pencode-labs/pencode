@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"io/fs"
 	"time"
 
 	"github.com/onix-engine/onix/module"
@@ -18,7 +19,7 @@ type Mod struct {
 	installed             bool
 }
 
-func (m *Mod) Install(c *module.Context) error {
+func (m *Mod) Install(c *module.Context, source fs.FS) error {
 	content := c.Content()
 	slot, err := c.Slot("workspace")
 	if err != nil {
@@ -66,7 +67,7 @@ func (m *Mod) Install(c *module.Context) error {
 	uiFont, uiBold := model.uiFont()
 	model.surface = spawnPencodeSurface(content, uiFont, uiBold, model.settings.UIFontSize)
 	model.windowBorder = spawnPencodeWindowBorder(content, model.workbenchTheme.border)
-	m.icons = &pencodeIconProvider{content: content, model: model, textures: make(map[string]*pencodeCachedImage)}
+	m.icons = &pencodeIconProvider{project: source, content: content, model: model, textures: make(map[string]*pencodeCachedImage)}
 	if surface := content.Mut[html.Surface](model.surface); surface != nil {
 		surface.Images = &html.Images{Provider: m.icons}
 	}
@@ -116,6 +117,7 @@ func (m *Mod) Enter(c *module.Context, _ module.SceneStartup) error {
 		m.model.highlightRevision = local.highlightRevision
 		m.model.lastFileClick = 0
 		m.model.inputContext = pencodeInputContext{}
+		m.model.recentFilter = recentProjectFilter{}
 		m.model.tooltip = pencodeTooltip{}
 		m.model.resetHighlight()
 	}

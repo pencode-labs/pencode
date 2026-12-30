@@ -6,6 +6,31 @@ server 负责扩展目录、安装、注册探测和进程；GUI 通过 CS 连�
 
 字体、主题与图标保持静态注册。窗口内每个项目为同一扩展按需启动一个常驻进程，工作台 action 和各文件编辑器通过独立逻辑会话复用它。不同窗口保持进程隔离；关闭文件或切换工具只释放该视图，最后一个视图关闭后进程仍保留，项目关闭、禁用、卸载或窗口连接关闭时回收。注册探测仍使用短生命周期进程；LSP 和调试适配器沿用各自的进程管理。注册、进程 I/O 和退出不阻塞 UI。v20 为帧增加会话标识；宿主与 Go、TypeScript 扩展需用当前 SDK 重新构建。
 
+## Output 日志
+
+扩展向 stderr 写入 UTF-8 文本，每行一条记录，以换行符结束。行首使用大写级别、一个空格和正文。宿主根据扩展 ID 分配来源，按首字节到达时间显示本地时间，精确到毫秒。扩展无需重复输出日期、时间和名称。stdout 专用于 PEB 帧。
+
+```text
+[DEBUG] 探测服务端 socket=/tmp/example.sock
+[INFO] 工作区已打开
+[WARN] 正在重试 attempt=2
+[ERROR] 连接失败
+```
+
+使用 `DEBUG` 记录排查细节，`INFO` 记录正常状态，`WARN` 记录可恢复异常，`ERROR` 记录失败。先写事件摘要，再按需附上 `key=value` 字段。不要记录令牌、密码或完整请求体。宿主会将没有明确级别的普通文本归为 `INFO`，保留原文供查看和复制。
+
+Go 和 TypeScript SDK 会给多行消息的每一行添加相同级别。
+
+```go
+peb.Log("INFO", "工作区已打开")
+peb.Log("WARN", "正在重试 attempt=2")
+```
+
+```ts
+import { log } from '@pencode/peb';
+log('ERROR', '连接失败');
+```
+
 ## 窗口与视图会话
 
 同一物理 stdin/stdout 上，帧的 session ID 标识工作台 action 或文档视图，请求 ID 仅在该会话内关联。宿主分配非零、进程内不复用的 session ID；每个会话独立 Initialize/Register，回复和主动推送必须携带原 session ID。非零会话上的 Shutdown 取消该会话的 context 并释放视图；控制会话 `0` 上的 Shutdown 退出进程。每进程最多 256 个会话。

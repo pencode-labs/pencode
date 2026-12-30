@@ -631,7 +631,7 @@ func (model *workspaceModel) pollLanguageServers(world *module.Content) bool {
 			case "failed":
 				event.session.failed = true
 				model.clearSessionProblems(event.session)
-				model.logLanguageOutput(event.session, fmt.Sprintf("[Error] %v", event.err))
+				model.logLanguageOutput(event.session, fmt.Sprintf("[ERROR] %v", event.err))
 				for _, doc := range state.documents {
 					delete(doc.diagnostics, event.session)
 					if doc.semantic != nil && doc.semantic.session == event.session {

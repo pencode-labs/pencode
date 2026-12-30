@@ -175,7 +175,7 @@ exec "$server"`
 func (c Connector) Connect(ctx context.Context, target Target, progress func(string)) (conn io.ReadWriteCloser, err error) {
 	defer func() {
 		if err != nil && c.Output != nil {
-			fmt.Fprintf(c.Output, "[SSH %s] 连接失败：%v\n", target.Host, err)
+			fmt.Fprintf(c.Output, "[ERROR] [SSH %s] 连接失败：%v\n", target.Host, err)
 		}
 	}()
 	if err := target.Validate(); err != nil {

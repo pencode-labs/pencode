@@ -291,3 +291,53 @@ func TestSourceControlRepositoryChangesWindow(t *testing.T) {
 		t.Fatal("folding a directory affected the same directory in another repository")
 	}
 }
+
+func TestSourceControlPromptScroll(t *testing.T) {
+	app, m := sourceChangesApp(t, 0)
+	m.fontResources.Mut[htmlui.Surface](m.surface).FontSize = 16
+	s := m.sourceState()
+	check := func(name string, wantScroll bool) {
+		t.Helper()
+		ref := "refs/heads/" + name
+		s.Snapshot.Branches = []sourceBranch{{Ref: ref, Name: name}}
+		s.Prompt, s.PromptHash = "delete-branch", ref
+		m.sourceChanged()
+		languageInteractionStep(t, app)
+		node, _ := m.fontResources.HTMLNode(m.surface, "sc-prompt-message")
+		area, _ := node.ScrollContainer()
+		scroll := app.World.GetRef[scene.UIScroll](area)
+		if scroll == nil || scroll.Vertical != wantScroll || (scroll.ContentSize.Y() > scroll.ViewportSize.Y()) != wantScroll {
+			t.Fatalf("expected vertical scrolling=%t for branch prompt, got %+v", wantScroll, scroll)
+		}
+	}
+	check("fix/"+strings.Repeat("分支名称", 6)+"-12345678", false)
+	check(strings.Repeat("long-branch/", 60)+"topic", true)
+}
+
+func TestSourceControlMergePromptLayout(t *testing.T) {
+	app, m := sourceChangesApp(t, 0)
+	m.fontResources.Mut[htmlui.Surface](m.surface).FontSize = 16
+	s := m.sourceState()
+	s.Snapshot.Branch = "main"
+	for _, name := range []string{"fix/" + strings.Repeat("分支名称", 6), strings.Repeat("long-branch/", 60) + "topic"} {
+		ref := "refs/heads/" + name
+		s.Snapshot.Branches = []sourceBranch{{Ref: ref, Name: name}}
+		m.sourceAction("sc-branches")
+		m.sourceAction("sc-branch:" + ref)
+		m.sourceAction("sc-branch-merge")
+		languageInteractionStep(t, app)
+		source := editorContextBounds(t, m, "sc-merge-source")
+		target := editorContextBounds(t, m, "sc-merge-target")
+		confirm := editorContextBounds(t, m, "sc-prompt-confirm")
+		if source.X != target.X || source.Y+source.Height > target.Y || target.Y+target.Height > confirm.Y {
+			t.Fatalf("misaligned merge prompt: source=%+v target=%+v confirm=%+v", source, target, confirm)
+		}
+		node, _ := m.fontResources.HTMLNode(m.surface, "sc-merge-source")
+		area, _ := node.ScrollContainer()
+		scroll := app.World.GetRef[scene.UIScroll](area)
+		if scroll == nil || scroll.Horizontal || scroll.Vertical != strings.HasPrefix(name, "long-branch/") {
+			t.Fatalf("unexpected merge source scroll: %+v", scroll)
+		}
+		m.sourceAction("sc-prompt-cancel")
+	}
+}

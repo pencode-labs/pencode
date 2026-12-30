@@ -56,7 +56,7 @@ func (m *workspaceModel) startBuiltinTools(action, id string) {
 	state.cancel = cancel
 	state.action = action
 	if action != "" {
-		m.reportLanguageTool(id, "[Info]", fmt.Sprintf(m.tr(languageToolActions[action].pending), languagetool.Find(id).Label))
+		m.reportLanguageTool(id, "[INFO]", fmt.Sprintf(m.tr(languageToolActions[action].pending), languagetool.Find(id).Label))
 	} else {
 		state.feedbackID, state.feedback = "", m.tr("正在检测语言工具…")
 	}
@@ -115,10 +115,10 @@ func (m *workspaceModel) pollBuiltinTools() bool {
 			id := state.feedbackID
 			name, labels := languagetool.Find(id).Label, languageToolActions[action]
 			if result.err != nil {
-				m.reportLanguageTool(id, "[Error]", name+" · "+m.tr(labels.label)+" · "+fmt.Sprintf(m.tr("操作失败：%v"), result.err))
+				m.reportLanguageTool(id, "[ERROR]", name+" · "+m.tr(labels.label)+" · "+fmt.Sprintf(m.tr("操作失败：%v"), result.err))
 				return true
 			}
-			m.reportLanguageTool(id, "[Info]", fmt.Sprintf(m.tr(labels.done), name))
+			m.reportLanguageTool(id, "[INFO]", fmt.Sprintf(m.tr(labels.done), name))
 		} else if result.err != nil {
 			state.feedback = result.err.Error()
 			return true

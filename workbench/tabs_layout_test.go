@@ -17,7 +17,7 @@ import (
 	"github.com/pencode-labs/pencode/peb"
 )
 
-func TestEditorTabsHaveNoGaps(t *testing.T) {
+func TestEditorTabSpacing(t *testing.T) {
 	app, session := newPencodeTestApp(t)
 	model := session.active.model
 	project, filePath := model.activeProjectState(), model.activePath
@@ -35,11 +35,41 @@ func TestEditorTabsHaveNoGaps(t *testing.T) {
 		file := editorContextBounds(t, model, fileTabID(project, filePath))
 		extension := editorContextBounds(t, model, fileTabID(nil, surface.rootID))
 		diff := editorContextBounds(t, model, "sc-tab-group:"+comparison.Key)
-		if gap := extension.X - (file.X + file.Width); math.Abs(float64(gap)) > .01 {
+		strip := editorContextBounds(t, model, "tabs")
+		if file.X-strip.X != 4 || file.Y-strip.Y != 4 || file.Height != 28 || strip.Height != 36 {
+			t.Errorf("unexpected tab inset or height: file=%+v strip=%+v", file, strip)
+		}
+		if gap := extension.X - (file.X + file.Width); math.Abs(float64(gap-3)) > .01 {
 			t.Errorf("file and extension tab gap = %g px for %q", gap, title)
 		}
-		if gap := diff.X - (extension.X + extension.Width); math.Abs(float64(gap)) > .01 {
+		if gap := diff.X - (extension.X + extension.Width); math.Abs(float64(gap-3)) > .01 {
 			t.Errorf("extension and comparison tab gap = %g px for %q", gap, title)
+		}
+	}
+}
+
+func TestEditorTabCloseStates(t *testing.T) {
+	_, session := newPencodeTestApp(t)
+	sheet, err := css.Parse(session.active.model.workbenchTheme.css)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := parse.Parse(`<div class="pencode-tab dirty"><button class="pencode-tab-select">main.go</button>
+		<button class="pencode-tab-close"><span class="pencode-tab-dot"></span><img id="close"></button></div>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closeIcon := root.FindByID("close")
+	dot := closeIcon.Parent.Children[0]
+	for _, state := range []*css.State{nil, {Hovered: closeIcon.Parent.Parent.Children[0]}, {Focused: closeIcon.Parent, FocusVisible: true}} {
+		styles, err := style.ComputeFresh(root, sheet, style.Viewport{Width: 800, Height: 100}, state, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		showClose := styles[closeIcon].Display != style.Keyword("none") && styles[closeIcon].Opacity.Number > 0
+		showDot := styles[dot].Display != style.Keyword("none")
+		if showClose != (state != nil) || showDot == showClose {
+			t.Errorf("dirty tab state %+v: close=%v, dot=%v", state, showClose, showDot)
 		}
 	}
 }

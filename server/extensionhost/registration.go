@@ -39,7 +39,7 @@ func Register(ctx context.Context, directory, id string, enable bool, stderr io.
 	if manifest.ID != id {
 		return result, fmt.Errorf("manifest id must match directory %q", id)
 	}
-	result.Info = Installed{ExtensionManifest: manifest, Path: directory}
+	result.Info = installedInfo(root, directory, manifest)
 	if manifest.Disabled && !enable {
 		return result, nil
 	}

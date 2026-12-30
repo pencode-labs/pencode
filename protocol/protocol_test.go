@@ -102,3 +102,25 @@ func TestPayloadTruncation(t *testing.T) {
 		t.Fatal("trailing data accepted")
 	}
 }
+
+func TestExtensionIconOwnershipAndLimit(t *testing.T) {
+	info := ExtensionInfo{
+		ExtensionManifest: ExtensionManifest{ID: "sample", Icon: "resources/logo.svg", Entry: "bin/sample", Disabled: true},
+		IconSVG:           bytes.Repeat([]byte{'a'}, MaxExtensionIconBytes),
+	}
+	var e Encoder
+	EncodeExtension(&e, info)
+	d := Decoder{Buffer: e.Buffer}
+	got := DecodeExtension(&d)
+	clear(e.Buffer)
+	if d.Done() != nil || got.Icon != info.Icon || !bytes.Equal(got.IconSVG, info.IconSVG) || got.Entry != info.Entry || !got.Disabled {
+		t.Fatal("extension metadata didn't survive buffer reuse")
+	}
+	e.Reset()
+	info.IconSVG = append(info.IconSVG, 'b')
+	EncodeExtension(&e, info)
+	d = Decoder{Buffer: e.Buffer}
+	if item := DecodeExtension(&d); !errors.Is(d.Err, ErrProtocol) || item.IconSVG != nil {
+		t.Fatal("accepted oversized extension icon")
+	}
+}

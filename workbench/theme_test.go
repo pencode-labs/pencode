@@ -172,6 +172,9 @@ func TestPencodeWorkbenchThemeColors(t *testing.T) {
 					{"quick-open", "quickInput.background"},
 				}
 				if pageName == "workspace.html" {
+					if computed["file-tree"] != nil {
+						t.Fatal("unexpected title bar sidebar button")
+					}
 					frame := computed["root"].BackgroundColor.Color
 					editor := style.Color(theme.EditorBackground())
 					if frame.A == 0 || frame == editor || frame.R > editor.R || frame.G > editor.G || frame.B > editor.B {
@@ -193,7 +196,7 @@ func TestPencodeWorkbenchThemeColors(t *testing.T) {
 						t.Fatal("completion scrollbar did not follow the workbench theme")
 					}
 					pairs = append(pairs, struct{ ref, key string }{"tabs", "editor.background"}, struct{ ref, key string }{"find-bar", "editorWidget.background"})
-					for _, ref := range []string{"workspace", "project-tree", "activity-bar", "file-tree", "code-graph"} {
+					for _, ref := range []string{"workspace", "project-tree", "activity-bar", "code-graph"} {
 						if node := computed[ref]; node == nil || node.BackgroundColor.Color.A != 0 {
 							t.Fatalf("%s should have a transparent background", ref)
 						}

@@ -21,10 +21,12 @@ type pencodeProjectLayout struct {
 	source                                          *output.Channel
 	sidebarWidth, changesWidth, panelHeight, filter string
 	loggedStatus                                    string
+	dock                                            dockLayout
 	panel                                           pencodePanel
 }
 
 type pencodeProjectView struct {
+	editors       *editorGroups
 	folder        *pencodeFolderSearch
 	problemGroups map[lsp.URI]*pencodeProblemGroup
 	market        pencodeMarketplaceView
@@ -99,7 +101,7 @@ func (m *workspaceModel) projectPanel(p *pencodeProject) *pencodePanel {
 
 func (m *workspaceModel) currentLayout() pencodeProjectLayout {
 	return pencodeProjectLayout{
-		source: m.bottom.source, sidebarWidth: m.sidebarWidthStyle, changesWidth: m.sourceChangesWidthStyle,
+		dock: m.dock.layout, source: m.bottom.source, sidebarWidth: m.sidebarWidthStyle, changesWidth: m.sourceChangesWidthStyle,
 		panelHeight: m.bottom.heightStyle, filter: m.bottom.filter, loggedStatus: m.bottom.lastStatus, panel: m.bottom.active,
 	}
 }
@@ -138,6 +140,8 @@ func (m *workspaceModel) switchProjectView(p *pencodeProject) {
 	old.layout = m.currentLayout()
 	m.switchTerminalProject(p)
 	layout := next.layout
+	m.dock = workbenchDock{layout: layout.dock}
+	m.resize.target, m.resize.slideDistance = pencodeResizeNone, 0
 	m.sidebarWidthStyle, m.sourceChangesWidthStyle = layout.sidebarWidth, layout.changesWidth
 	m.bottom.active, m.bottom.heightStyle, m.bottom.source, m.bottom.filter = layout.panel, layout.panelHeight, layout.source, layout.filter
 	m.bottom.lastStatus = layout.loggedStatus

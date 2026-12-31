@@ -290,7 +290,7 @@ func TestSourceControlBackgroundStatusOutsideRepository(t *testing.T) {
 				}
 				disabled = disabled || attr.Name == "disabled"
 			}
-			if disabled != (id != "sc-refresh" && id != "sc-panel-close") {
+			if disabled != (id != "sc-refresh" && id != "sc-tools-more" && id != "sc-panel-close") {
 				t.Fatalf("unexpected toolbar availability: %s disabled=%v", id, disabled)
 			}
 		}

@@ -597,6 +597,7 @@ func TestPencodeOpenWithActionsReplaceAndSplit(t *testing.T) {
 	if !model.textEditorActive() || !file.editorSplit || source.X+source.Width > preview.X || preview.X < body.X+body.Width/2-1 || preview.Width > body.Width/2+1 {
 		t.Fatalf("incorrect split: source=%+v preview=%+v body=%+v", source, preview, body)
 	}
+	checkEditorStatus(t, model)
 	// Switching an action in split mode replaces only the extension pane.
 	alternate := bundle.Editors[0]
 	alternate.ID, alternate.Text = "extensions/source/alternate", "Alternate view"

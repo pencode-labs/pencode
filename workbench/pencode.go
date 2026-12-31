@@ -157,6 +157,7 @@ type workspaceModel struct {
 	hoverDocument       *client.Syntax
 	highlightCancel     context.CancelFunc
 	highlightWorker     *latestWorker[pencodeHighlightJob, pencodeHighlightResult]
+	paneHighlight       editorPaneHighlighter
 	backend             *client.Client
 	files               map[string]*openFile
 	referenceWorker     *latestWorker[pencodeReferenceJob, pencodeReferenceResult]
@@ -247,7 +248,9 @@ type workspaceModel struct {
 	tabs                    []string
 	codeFontOptions         []htmlui.VNode
 	projectTabScroll        pencodeTabScroll
-	projectTabDrag          pencodeProjectTabDrag
+	projectTabDrag          pencodeTabDrag[*pencodeProject]
+	editorTabDrag           pencodeTabDrag[pencodeEditorTab]
+	tabLayout               []editorTabSlot
 	tabScroll               pencodeTabScroll
 	tooltip                 pencodeTooltip
 	tabContext              pencodeTabContext
@@ -265,6 +268,7 @@ type workspaceModel struct {
 	folderSearch pencodeFolderSearch
 	actions      pencodeActionState
 
+	dock                   workbenchDock
 	resize                 pencodeWorkbenchResize
 	languageUI             pencodeLanguageInteraction
 	editor                 pencodeEditor
@@ -362,6 +366,9 @@ type tabProps struct {
 	Path          string
 	Name          string
 	Icon          string
+	TabID         string
+	SelectID      string
+	Placeholder   bool
 	Active        bool
 	Preview       bool
 	Dirty         bool
@@ -381,6 +388,7 @@ type projectProps struct {
 }
 
 type pencodeDefinitions struct {
+	pane       *htmlui.Definition[editorPaneProps, struct{}]
 	action     *htmlui.Definition[pencodeActionProps, struct{}]
 	root       *htmlui.Definition[appProps, appState]
 	tree       *htmlui.Definition[treeProps, treeRowState]
@@ -614,10 +622,13 @@ func newPencodeDefinitions(content *module.Content, page string) (*pencodeDefini
 				if props.Active {
 					className += " active"
 				}
+				view.Attr("tab", "id", props.TabID)
+				view.Attr("select", "id", props.SelectID)
+				if props.Placeholder {
+					view.Attr("tab", "data-placeholder", "")
+				}
 				if props.Source != nil {
-					view.Attr("tab", "id", "sc-tab-group:"+props.Source.Key)
 					view.Attr("tab", "title", props.Path)
-					view.Attr("select", "id", "sc-tab:"+props.Source.Key)
 					view.Attr("select", "aria-controls", "source-content")
 					view.Attr("close", "id", "sc-close-tab:"+props.Source.Key)
 					if props.CloseDisabled {
@@ -625,10 +636,6 @@ func newPencodeDefinitions(content *module.Content, page string) (*pencodeDefini
 					} else {
 						view.RemoveAttr("close", "disabled")
 					}
-				} else if props.Active {
-					view.Attr("tab", "id", "active-tab")
-				} else {
-					view.Attr("tab", "id", fileTabID(props.Project, props.Path))
 				}
 				if props.Preview {
 					className += " preview"
@@ -661,14 +668,7 @@ func newPencodeDefinitions(content *module.Content, page string) (*pencodeDefini
 				if props.Active {
 					iconForeground = "tab.activeForeground"
 				}
-				icon := props.Icon
-				if icon == "" {
-					icon = props.Icons.source(props.Name, false)
-				}
-				if icon == "" {
-					icon = "icons/file-text.svg"
-				}
-				view.Attr("icon", "src", props.Model.themedIcon(icon, iconForeground))
+				view.Attr("icon", "src", props.iconSource(iconForeground))
 				if props.Unread {
 					view.Attr("select", "aria-label", props.Name+props.Model.tr("（已完成，尚未查看）"))
 				}
@@ -689,6 +689,10 @@ func newPencodeDefinitions(content *module.Content, page string) (*pencodeDefini
 			HandleEvent: handleTabEvent,
 		},
 	)
+	if err != nil {
+		return nil, err
+	}
+	definitions.pane, err = newEditorPaneDefinition(content, definitions.tab)
 	if err != nil {
 		return nil, err
 	}
@@ -816,7 +820,7 @@ func newPencodeDefinitions(content *module.Content, page string) (*pencodeDefini
 				if context.Props != nil && context.Props.Model != nil {
 					renderPencodeTranslations(context.Props.Model, view, translations)
 				}
-				renderPencodeRoot(context, view, definitions.project, definitions.tab, definitions.market, definitions.connect, definitions.action)
+				renderPencodeRoot(context, view, definitions)
 				if context.Props != nil && context.Props.Model != nil {
 					context.Props.Model.renderProjectTabs(view, definitions.projectTab)
 				}
@@ -859,7 +863,7 @@ func newPencodeDefinitions(content *module.Content, page string) (*pencodeDefini
 	return definitions, nil
 }
 
-func renderPencodeRoot(context module.ContentRenderContext[appProps, appState], view *htmlui.View, projectDefinition *htmlui.Definition[projectProps, struct{}], tabDefinition *htmlui.Definition[tabProps, struct{}], marketDefinition *htmlui.Definition[pencodeMarketProps, struct{}], connectionDefinition *htmlui.Definition[pencodeConnectionProps, pencodeConnectionState], actionDefinition *htmlui.Definition[pencodeActionProps, struct{}]) {
+func renderPencodeRoot(context module.ContentRenderContext[appProps, appState], view *htmlui.View, definitions *pencodeDefinitions) {
 	if context.Props == nil || context.Props.Model == nil {
 		return
 	}
@@ -884,7 +888,7 @@ func renderPencodeRoot(context module.ContentRenderContext[appProps, appState], 
 	}
 	model.renderTooltip(view)
 	model.renderDrawer(view)
-	model.renderWorkbenchResize(view)
+	view.Event("dock-reset", htmlui.EventClick)
 	model.renderActivityBar(view)
 	model.renderLanguageTools(view)
 	model.renderLanguageEditorPopups(view)
@@ -893,10 +897,14 @@ func renderPencodeRoot(context module.ContentRenderContext[appProps, appState], 
 	model.renderFileDrag(view)
 	model.renderTabContext(view)
 	model.renderFolderSearch(view)
-	model.renderActions(view, actionDefinition)
+	model.renderActions(view, definitions.action)
+	if context.Props.Screen == pencodeWorkspace {
+		model.renderEditorTabs(view, definitions)
+	}
+	model.renderWorkbenchResize(view)
 	model.renderExtensionUI(view)
-	model.renderMarketplace(view, marketDefinition)
-	model.renderConnection(view, connectionDefinition)
+	model.renderMarketplace(view, definitions.market)
+	model.renderConnection(view, definitions.connect)
 	view.Event("open-quick-search", htmlui.EventClick)
 	view.Event("quick-open-query", htmlui.EventClick)
 	view.Event("quick-open-query", htmlui.EventFocus)
@@ -914,9 +922,6 @@ func renderPencodeRoot(context module.ContentRenderContext[appProps, appState], 
 	view.Event("window-maximize", htmlui.EventClick)
 	view.Event("window-close", htmlui.EventClick)
 	view.Event("add-project", htmlui.EventClick)
-	view.Event("sidebar-collapse", htmlui.EventClick)
-	view.Event("file-tree", htmlui.EventClick)
-	view.Event("code-graph", htmlui.EventClick)
 	view.Event("collapse-directories", htmlui.EventClick)
 	view.Event("reveal-active-file", htmlui.EventClick)
 	view.Event("reload-from-disk", htmlui.EventClick)
@@ -1095,7 +1100,7 @@ func renderPencodeRoot(context module.ContentRenderContext[appProps, appState], 
 	}
 	model.setRenderedCustomDocument(model.renderCustomEditor(view))
 	view.Text("launcher-status", model.status)
-	view.Text("line-info", model.lineInfo)
+	model.renderStatusDetails(view)
 	view.Text("caret-info", model.editor.caretInfo)
 
 	if context.Props.Screen != pencodeWorkspace {
@@ -1124,13 +1129,12 @@ func renderPencodeRoot(context module.ContentRenderContext[appProps, appState], 
 	if project != nil && !project.Loose {
 		view.AppendComponentChild("project-tree",
 			componentKey(project.Path),
-			projectDefinition,
+			definitions.project,
 			projectProps{Model: model, Theme: model.workbenchTheme, Icons: model.fileIcons, Project: project, ProblemRevision: model.bottom.problemRevision},
 			struct{}{},
 		)
 	}
 
-	model.renderEditorTabs(view, tabDefinition)
 	model.renderSourceWorkspace(view)
 }
 
@@ -1201,6 +1205,16 @@ func handlePencodeRootEvent(context *module.ContentEventContext[appProps, appSta
 		return
 	}
 	model := context.Props.Model
+	if model.dock.suppress == context.Ref && context.Ref != "" && context.Event.Kind == htmlui.EventClick {
+		return
+	}
+	if context.Ref == "dock-reset" {
+		model.dock.layout = dockLayout{}
+		model.storedView(model.activeProjectState()).editors = nil
+		model.commitLayout()
+		markPencodeRootDirty(context, model)
+		return
+	}
 	inputContextDismissed := model.inputContext.open && !strings.HasPrefix(context.Ref, "input-context-")
 	if inputContextDismissed {
 		model.inputContext.open = false
@@ -1321,9 +1335,6 @@ func handlePencodeRootEvent(context *module.ContentEventContext[appProps, appSta
 		markPencodeRootDirty(context, model)
 	case "code-graph":
 		model.openCodeGraph(model.sourceState().Snapshot.Repository.Root, "", graphScope{})
-		markPencodeRootDirty(context, model)
-	case "sidebar-collapse", "file-tree":
-		model.toggleSidebar()
 		markPencodeRootDirty(context, model)
 	case "collapse-directories":
 		model.collapseDirectories()
@@ -1449,6 +1460,9 @@ func handleTabEvent(context *module.ContentEventContext[tabProps, struct{}]) {
 		return
 	}
 	props := context.Props
+	if props.Model.editorTabDrag.suppressClick {
+		return
+	}
 	if props.Source != nil {
 		props.Model.sourceClick(context.Event.ID, time.Now())
 		return
@@ -2658,6 +2672,9 @@ func updatePencodeShortcuts(world *module.Content, model *workspaceModel) {
 	model.languageUI.keysHandled = false
 	model.terminalView.context.keysHandled = false
 	model.syncZoom(world)
+	if model.dock.consumeInput {
+		return
+	}
 	state, ok := world.Resource[*input.State]()
 	if !ok {
 		return
@@ -2950,7 +2967,7 @@ func configurePencodeWindow(app *module.Host, model *workspaceModel) {
 		if model.drawer.narrow {
 			return y >= 0 && y < 44*zoom && !model.pointerInsideRefs(model.fontResources, float32(x/zoom), float32(y/zoom), []string{"drawer-toggle", "drawer-find", "project-tabs", "add-project", "file-search", "window-controls"})
 		}
-		if model.pointerInsideRefs(model.fontResources, float32(x/zoom), float32(y/zoom), []string{"project-tabs", "add-project", "actions-titlebar", "connection-open"}) {
+		if model.pointerInsideRefs(model.fontResources, float32(x/zoom), float32(y/zoom), []string{"activity-bar", "project-tabs", "add-project", "actions-titlebar", "connection-open"}) {
 			return false
 		}
 		return pencodeWindowDragRegion(width, zoom, x, y)

@@ -63,7 +63,12 @@ func TestWindowRecoveryIncludesProjectsLooseFilesTabsAndLayout(t *testing.T) {
 	m.sidebarWidthStyle = "width:300px;"
 	m.bottom.heightStyle = "height:250px;max-height:75%;"
 	m.viewportWidth, m.viewportHeight = 1200, 800
-	flushTestWindow(s, m)
+	m.dock.layout = dockLayout{[2]uint16{2600, 4100}, [3]dockPane{dockTools, dockTree, dockEditor}, [2]dockEdge{dockRight, dockLeft}}
+	split := editorPaneState{editorPaneID: editorPaneID{File: "second.txt"}, Share: 4250, Edge: dockBottom}
+	g := &editorGroups{}
+	g.add(split)
+	m.projects[0].view.editors = g
+	m.commitLayout()
 	if !s.window.due.IsZero() {
 		t.Fatal("checkpoint failed")
 	}
@@ -95,6 +100,9 @@ func TestWindowRecoveryIncludesProjectsLooseFilesTabsAndLayout(t *testing.T) {
 	}
 	if next.recentProjects.count != 2 || next.recentProjects.entries[0].Path != otherRoot || next.recentProjects.entries[1].Path != root {
 		t.Fatal("loose file parent was remembered as a project")
+	}
+	if model.dock.layout != m.dock.layout || model.editorGroups() == nil || len(model.editorGroups().panes) != 1 || model.editorGroups().panes[0].editorPaneState != split {
+		t.Fatal("committed panel layout lost during recovery")
 	}
 	if !model.sidebarHidden() || model.projects[1].sidebarCollapsed || model.sidebarWidthStyle != m.sidebarWidthStyle || model.bottom.heightStyle != m.bottom.heightStyle {
 		t.Fatal("window layout was not restored")

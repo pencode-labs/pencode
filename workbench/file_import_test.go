@@ -109,6 +109,7 @@ func TestExternalFileOverwriteDialogUsesExistingControls(t *testing.T) {
 	markPencodeRootDirtyByModel(model.fontResources, model)
 	languageInteractionStep(t, app)
 	languageInteractionStep(t, app)
+	checkFileConfirmation(t, model, "覆盖文件？", "main.go", project.Name, "覆盖")
 	editorContextClick(t, app, model, state, "file-dialog-submit")
 	if err := awaitFileIO(t, model); err != nil {
 		t.Fatal(err)
@@ -119,6 +120,37 @@ func TestExternalFileOverwriteDialogUsesExistingControls(t *testing.T) {
 	idle := input.NewState()
 	if n := testing.AllocsPerRun(100, func() { model.fileTreeShortcut(model.fontResources, idle, "windows") }); n != 0 {
 		t.Fatalf("idle file tree shortcuts allocated %g", n)
+	}
+}
+
+func TestFolderConflictDistinguishesMergeAndReplacement(t *testing.T) {
+	app, m, _, state := languageInteractionFixture(t)
+	p := m.activeProjectState()
+	resourceTestWrite(t, p, "docs/images/keep.txt", "keep")
+	m.startProjectScan(p, treeScanDisk)
+	waitPencodeProjectScan(t, p, func() { languageInteractionStep(t, app) })
+	m.changeLanguage("en")
+	for _, directory := range []bool{true, false} {
+		source := &pencodeProject{Path: t.TempDir()}
+		name, title, action := "images", "用文件替换文件夹？", "覆盖"
+		if directory {
+			name, title, action = "images/new.txt", "合并文件夹？", "合并"
+		}
+		resourceTestWrite(t, source, name, "new")
+		if err := m.submitResourceIO(&fileIOJob{kind: fileImport, project: p, imports: []string{filepath.Join(source.Path, "images")}, destination: "docs"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := awaitFileIO(t, m); err == nil {
+			t.Fatal("missing folder conflict")
+		}
+		markPencodeRootDirtyByModel(m.fontResources, m)
+		languageInteractionStep(t, app)
+		languageInteractionStep(t, app)
+		checkFileConfirmation(t, m, title, "images", p.Name+"/docs", action)
+		editorContextClick(t, app, m, state, "file-dialog-cancel")
+	}
+	if data, err := os.ReadFile(filepath.Join(p.Path, "docs/images/keep.txt")); err != nil || string(data) != "keep" {
+		t.Fatalf("cancelling changed the folder: %q, %v", data, err)
 	}
 }
 

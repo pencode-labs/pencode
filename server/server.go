@@ -312,6 +312,8 @@ func dispatch(s *workspace.Store, services *services, f protocol.Frame, e *proto
 			return err
 		}
 		e.String(name)
+	case protocol.ResourceUpload:
+		return s.Upload(&d, e)
 	case protocol.ResourceImport:
 		target, source, directory, overwrite := d.U64(), d.String(), d.String(), d.U32()
 		if err := d.Done(); err != nil {

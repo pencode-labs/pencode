@@ -6,6 +6,7 @@ import "github.com/onix-engine/onix/ui/html"
 // never markup; user values reach the DOM as text or attribute values.
 // A group's key is independent of its position in the parent's child list.
 type sourceVNodeView struct {
+	prefix string
 	groups []sourceVNodeGroup
 	stack  []int
 	clicks []string
@@ -58,7 +59,11 @@ func (b *sourceVNodeView) openKey(tag string, key uint64, attrs ...string) {
 	group.attrs = group.attrs[:0]
 	group.node = html.VNode{Key: key, Tag: tag}
 	for i := 0; i < len(attrs); i += 2 {
-		group.attrs = append(group.attrs, html.VNodeAttribute{Name: attrs[i], Value: attrs[i+1]})
+		value := attrs[i+1]
+		if b.prefix != "" && attrs[i] == "id" {
+			value = b.prefix + value
+		}
+		group.attrs = append(group.attrs, html.VNodeAttribute{Name: attrs[i], Value: value})
 	}
 	b.stack = append(b.stack, index)
 }

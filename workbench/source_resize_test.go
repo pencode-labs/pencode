@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/onix-engine/onix/input"
+	htmlui "github.com/onix-engine/onix/ui/html"
 )
 
 func TestSourceChangesResize(t *testing.T) {
@@ -56,8 +57,15 @@ func TestSourceChangesResize(t *testing.T) {
 				t.Helper()
 				history := editorContextBounds(t, m, "sc-graph-header")
 				list := editorContextBounds(t, m, "sc-graph")
+				if history.Height != 38 {
+					t.Fatalf("source header wrapped: %+v", history)
+				}
+				ids := []string{"sc-refresh", "sc-op:fetch", "sc-op:pull", "sc-op:push", "sc-op:abort", "sc-panel-close"}
+				if history.Width <= 480 {
+					ids = []string{"sc-tools-more", "sc-panel-close"}
+				}
 				left := history.X
-				for _, id := range []string{"sc-refresh", "sc-op:fetch", "sc-op:pull", "sc-op:push", "sc-op:abort", "sc-panel-close"} {
+				for _, id := range ids {
 					button := editorContextBounds(t, m, id)
 					if button.X < left || button.Y < history.Y || button.Y+button.Height > list.Y {
 						t.Fatalf("%s is outside the graph header or overlaps another action: button=%+v history=%+v list=%+v", id, button, history, list)
@@ -242,6 +250,100 @@ func TestSourceChangesResize(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSourceToolbarMenu(t *testing.T) {
+	app, m := sourceChangesApp(t, 0)
+	state, _ := app.World.GetResource[*input.State]()
+	world, s := m.fontResources, m.sourceState()
+	click := func(id string) { t.Helper(); editorContextClick(t, app, m, state, id) }
+	bounds := func(id string) htmlui.Rect { t.Helper(); return editorContextBounds(t, m, id) }
+	hidden := func(id string) {
+		t.Helper()
+		node, _ := world.HTMLNode(m.surface, id)
+		if _, visible := node.Bounds(); visible {
+			t.Fatalf("%s should be hidden", id)
+		}
+	}
+	hidden("sc-tools-more")
+	m.dock.layout = m.currentDock(world, bounds("workspace")).move(dockTools, dockNone, dockRight)
+	m.dock.layout.Share[0] = 2700
+	s.RepositoriesCollapsed = true
+	s.lineTotals = formatSourceLineCounts(0, 0)
+	m.sourceChanged()
+	languageInteractionStep(t, app)
+	header, more, closeButton := bounds("sc-graph-header"), bounds("sc-tools-more"), bounds("sc-panel-close")
+	last := bounds("sc-view-local")
+	if header.Height != 38 || last.X+last.Width > more.X || more.X+more.Width > closeButton.X {
+		t.Fatalf("narrow header: %+v history=%+v more=%+v close=%+v", header, last, more, closeButton)
+	}
+	click("sc-tools-more")
+	menu := bounds("sc-context-menu")
+	if math.Abs(float64(menu.X+menu.Width-more.X-more.Width)) > 1 || menu.Y < more.Y+more.Height {
+		t.Fatalf("menu is not anchored to its button: %+v more=%+v", menu, more)
+	}
+	items := s.overlayView.nodes()[0].Children
+	want := [...]string{"Refresh", "Fetch", "Pull", "Push", "Abort Merge"}
+	if len(items) != len(want) {
+		t.Fatalf("got %d menu items, want %d", len(items), len(want))
+	}
+	for i, tool := range s.toolsKey.actions() {
+		hidden(tool.id)
+		item := bounds(tool.menuID)
+		if text := items[i].Text; text != want[i] {
+			t.Fatalf("menu label %d = %q, want %q", i, text, want[i])
+		}
+		if item.Y < menu.Y || item.Y+item.Height > menu.Y+menu.Height {
+			t.Fatalf("%s falls outside menu: %+v menu=%+v", tool.menuID, item, menu)
+		}
+	}
+	if n := testing.AllocsPerRun(100, func() {
+		m.positionSourceToolsMenu(world)
+		s.overlayView.reset()
+		m.renderSourceMenu(&s.overlayView)
+	}); n != 0 {
+		t.Fatalf("unchanged toolbar menu allocated %g times", n)
+	}
+	click("sc-tool:push")
+	if s.MenuOpen || s.Prompt != "push" {
+		t.Fatalf("push did not open its confirmation: menu=%v prompt=%q", s.MenuOpen, s.Prompt)
+	}
+	click("sc-prompt-cancel")
+	click("sc-tools-more")
+	click("sc-tools-more")
+	hidden("sc-context-menu")
+	click("sc-tools-more")
+	state.Enqueue(input.Event{Kind: input.EventKeyDown, Key: input.KeyEscape})
+	state.Enqueue(input.Event{Kind: input.EventKeyUp, Key: input.KeyEscape})
+	languageInteractionStep(t, app)
+	hidden("sc-context-menu")
+	click("sc-tools-more")
+	click("sc-view-changes")
+	hidden("sc-context-menu")
+	s.RepositoryError = "no repository"
+	m.sourceChanged()
+	languageInteractionStep(t, app)
+	click("sc-tools-more")
+	for _, tool := range s.toolsKey.actions() {
+		node, _ := world.HTMLNode(m.surface, tool.menuID)
+		if _, disabled := node.Attribute("disabled"); disabled != (tool.id != "sc-refresh") {
+			t.Fatalf("unexpected menu availability: %s disabled=%v", tool.menuID, disabled)
+		}
+	}
+	s.RepositoryError, s.Snapshot.Rebasing = "", true
+	m.sourceChanged()
+	languageInteractionStep(t, app)
+	if label := s.overlayView.nodes()[0].Children[4].Text; label != "Abort Rebase" {
+		t.Fatalf("rebase action = %q", label)
+	}
+	m.dock.layout.Share[0] = 5500
+	m.sourceChanged()
+	for range 2 {
+		languageInteractionStep(t, app)
+	}
+	hidden("sc-tools-more")
+	hidden("sc-context-menu")
+	bounds("sc-refresh")
 }
 
 func TestSourcePaneSlideReversal(t *testing.T) {

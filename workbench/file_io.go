@@ -2,7 +2,9 @@ package workbench
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"path"
 	"time"
 
@@ -39,6 +41,7 @@ const (
 	fileOpenExternal
 	fileImagePreview
 	fileUntitledWorkspace
+	fileAttachment
 )
 const fileIOCapacity = 32
 
@@ -60,6 +63,11 @@ type fileReloadResult struct {
 	retired                   bool
 }
 
+type browserUpload struct {
+	write     func(*client.Upload) error
+	directory bool
+}
+
 // Jobs contain immutable inputs. Project/file pointers are identity tokens;
 // only the foreground may dereference them. The worker owns returned handles.
 type fileIOJob struct {
@@ -75,6 +83,7 @@ type fileIOJob struct {
 	gitHistory                                 *gitHistoryQuery
 	file                                       *openFile
 	imageDocument                              *pencodeCustomDocument
+	attachment                                 *extensionUpload
 	document                                   *client.Document
 	version                                    protocol.FileVersion
 	text, baseline                             piecetree.Snapshot
@@ -83,6 +92,7 @@ type fileIOJob struct {
 	cutClipboard                               []string
 	reload                                     []fileReloadResult
 	imports                                    []string
+	browserFiles                               []browserUpload
 	workspace, targetWorkspace                 uint64
 	id                                         uint64
 	offset                                     uint64
@@ -92,6 +102,7 @@ type fileIOJob struct {
 	finished                                   bool
 	external                                   bool
 	overwrite                                  bool
+	upload                                     bool
 	before                                     bool
 }
 type fileNavigation struct {
@@ -121,6 +132,8 @@ type fileIOResult struct {
 	completed            []string
 	page                 protocol.DocumentPage
 	importIndex          int
+	importConflict       bool
+	importDirectory      bool
 	historyMore          bool
 	external             bool
 }
@@ -266,11 +279,37 @@ func executeFileIO(j *fileIOJob) (r fileIOResult) {
 		r.err = j.backend.Create(j.ctx, j.workspace, j.destination, j.directory)
 	case fileRemove, fileRename, fileTransfer:
 		r.executeResources()
-	case fileImport:
+	case fileImport, fileAttachment:
 		for i, source := range j.imports {
 			r.importIndex = i
-			_, r.err = j.backend.Import(j.ctx, j.workspace, source, j.destination, j.overwrite && i == 0)
+			overwrite := j.overwrite && i == 0
+			if j.upload {
+				var write func(*client.Upload) error
+				if j.browserFiles != nil {
+					write = j.browserFiles[i].write
+				}
+				if j.kind == fileAttachment {
+					var name string
+					name, r.err = j.backend.UploadAttachment(j.ctx, j.workspace, source, write)
+					if r.err == nil {
+						r.completed = append(r.completed, name)
+					}
+				} else {
+					r.err = j.backend.Upload(j.ctx, j.workspace, source, j.destination, overwrite, write)
+				}
+			} else {
+				_, r.err = j.backend.Import(j.ctx, j.workspace, source, j.destination, overwrite)
+			}
 			if r.err != nil {
+				// A file replacing a folder removes it, while two folders merge.
+				if conflict, ok := errors.AsType[*protocol.Error](r.err); ok && conflict.Code == protocol.Conflict && j.kind == fileImport {
+					r.importConflict = true
+					if j.browserFiles != nil {
+						r.importDirectory = j.browserFiles[i].directory
+					} else if info, err := os.Lstat(source); err == nil {
+						r.importDirectory = info.IsDir()
+					}
+				}
 				break
 			}
 		}
@@ -358,7 +397,13 @@ func (m *workspaceModel) submitFileIO(j *fileIOJob) error {
 	if len(q.pending) >= fileIOCapacity {
 		return fmt.Errorf("%s", m.tr("文件任务队列已满，请稍后重试"))
 	}
-	j.ctx, j.cancel = context.WithTimeout(q.ctx, 30*time.Second)
+	j.upload = j.kind == fileAttachment || j.kind == fileImport && (!m.session.LocalWindow() || j.browserFiles != nil)
+	if j.upload {
+		// Bound each upload request independently so large drops can keep progressing.
+		j.ctx, j.cancel = context.WithCancel(q.ctx)
+	} else {
+		j.ctx, j.cancel = context.WithTimeout(q.ctx, 30*time.Second)
+	}
 	q.next++
 	j.id = q.next
 	j.backend = m.backend
@@ -375,6 +420,9 @@ func (m *workspaceModel) stopFileIO() {
 			if (j.kind == fileHistoryList || j.kind == fileGitHistory) && j.project.sourceControl.history.loading == j {
 				j.project.sourceControl.history.loading = nil
 				j.project.sourceControl.history.refresh = true
+			}
+			if j.attachment != nil {
+				j.attachment.finish(j.id, nil, context.Canceled)
 			}
 			if j.language != nil {
 				j.language.finish(fmt.Errorf("%s", m.tr("文件任务已取消，编辑未应用")))
@@ -503,6 +551,8 @@ func (m *workspaceModel) acceptFileIO(r *fileIOResult) {
 	switch j.kind {
 	case fileHistoryList, fileHistoryRestore, fileGitHistory:
 		m.acceptLocalHistory(r)
+	case fileAttachment:
+		j.attachment.finish(j.id, r.completed, r.err)
 	case fileImagePreview:
 		m.acceptImagePreview(r)
 	case fileOpen:

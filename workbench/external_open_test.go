@@ -10,6 +10,7 @@ import (
 
 	"github.com/onix-engine/onix/input"
 	engineui "github.com/onix-engine/onix/ui"
+	"github.com/pencode-labs/pencode/client"
 	"github.com/pencode-labs/pencode/connection"
 )
 
@@ -146,6 +147,85 @@ func TestExternalPathsIdleDoesNotAllocate(t *testing.T) {
 	}
 }
 
+func TestExternalFileDragPreviewsDropFolder(t *testing.T) {
+	app, m, _, state := languageInteractionFixture(t)
+	s, p := m.session, m.activeProjectState()
+	app.AddInputHandler(input.PhaseGlobal, s.HandleFileDrop)
+	resourceTestWrite(t, p, "docs/images/keep.txt", "keep")
+	m.startProjectScan(p, treeScanDisk)
+	waitPencodeProjectScan(t, p, func() { languageInteractionStep(t, app) })
+	p.ExpandedDirs = map[string]bool{"docs": true, "docs/images": false}
+	p.tree.revision++
+	m.setZoom(m.fontResources, 150)
+	languageInteractionStep(t, app)
+	row := func(name string) string { return m.projectTreeRowID(p, name) }
+	hover := func(ref, folder string) {
+		t.Helper()
+		x, y := fileDragPoint(t, m, ref)
+		s.HandleFileDrag(x, y, true)
+		languageInteractionStep(t, app)
+		if folder == "-" {
+			checkFileDragPreview(t, m, "")
+			if m.fileDrag.active || !m.fileDrag.expandAt.IsZero() {
+				t.Fatalf("stale drag over %s: %+v", ref, m.fileDrag)
+			}
+			return
+		}
+		if !m.fileDrag.isTarget(p, folder) || !m.fileDrag.positioned || len(s.treeDrops) != 0 {
+			t.Fatalf("wrong preview for %s: %+v", ref, m.fileDrag)
+		}
+		preview, _ := m.fontResources.HTMLNode(m.surface, "file-drag-preview")
+		html, _ := preview.Serialize()
+		name := p.Name
+		if folder != "" {
+			name = filepath.Base(folder)
+			target, _ := m.fontResources.HTMLNode(m.surface, row(folder))
+			class, _ := target.Attribute("class")
+			if !strings.Contains(class, "drop-target") {
+				t.Fatalf("folder %s was not highlighted: %s", folder, class)
+			}
+		}
+		checkFileDragDestination(t, m, name)
+		if folder == "docs/images" && !strings.Contains(html, ">docs/</span>") {
+			t.Fatalf("missing preview for %s: %s", folder, html)
+		}
+	}
+	hover(row("docs/images"), "docs/images")
+	if m.fileDrag.expandAt.IsZero() {
+		t.Fatal("missing hover expansion")
+	}
+	hover("sidebar-actions", "-")
+	hover(row("docs/images"), "docs/images")
+	m.fileDrag.expandAt = time.Now().Add(-time.Second)
+	languageInteractionStep(t, app)
+	hover(row("docs/images/keep.txt"), "docs/images")
+	x, y := fileDragPoint(t, m, row("docs/images/keep.txt"))
+	dx := 1.0
+	if n := testing.AllocsPerRun(100, func() {
+		s.HandleFileDrag(x+dx, y, true)
+		dx = -dx
+	}); n != 0 {
+		t.Fatalf("moving external drag allocated %g times", n)
+	}
+	hover("editor-body", "-")
+	hover(row("main.go"), "")
+	s.HandleFileDrag(0, 0, false)
+	languageInteractionStep(t, app)
+	checkFileDragPreview(t, m, "")
+	hover(row("docs/images/keep.txt"), "docs/images")
+	source := &pencodeProject{Path: t.TempDir()}
+	resourceTestWrite(t, source, "drop.txt", "drop")
+	state.Enqueue(input.Event{Kind: input.EventFilesDropped, File: filepath.Join(source.Path, "drop.txt"), X: x, Y: y})
+	languageInteractionStep(t, app)
+	checkFileDragPreview(t, m, "")
+	if err := awaitFileIO(t, m); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(p.Path, "docs/images/drop.txt")); err != nil || string(data) != "drop" {
+		t.Fatalf("drop missed the previewed folder: %q, %v", data, err)
+	}
+}
+
 func TestExternalDropCopiesIntoTree(t *testing.T) {
 	app, m, _, state := languageInteractionFixture(t)
 	app.AddInputHandler(input.PhaseGlobal, m.session.HandleFileDrop)
@@ -185,6 +265,81 @@ func TestExternalDropCopiesIntoTree(t *testing.T) {
 			if data, err := os.ReadFile(path); err != nil || string(data) != original {
 				t.Fatalf("copy %s: %q, %v", path, data, err)
 			}
+		}
+	}
+}
+
+func TestRemoteTreeDropUploadsInsteadOfOpeningLocalWindow(t *testing.T) {
+	app, m, _, state := languageInteractionFixture(t)
+	s, p := m.session, m.activeProjectState()
+	s.ConfigureConnection(nil, connection.Profile{})
+	s.connection.workspaceProfile.SSH.Host = "remote"
+	app.AddInputHandler(input.PhaseGlobal, s.HandleFileDrop)
+	var opened []string
+	s.SetWindowOpener(func(paths []string, _ connection.Profile) error {
+		opened = append(opened, paths...)
+		return nil
+	})
+	resourceTestWrite(t, p, "images/keep.png", "keep")
+	m.startProjectScan(p, treeScanDisk)
+	waitPencodeProjectScan(t, p, func() { languageInteractionStep(t, app) })
+	m.setZoom(m.fontResources, 150)
+	languageInteractionStep(t, app)
+	before := m.activeFile()
+	source := &pencodeProject{Path: t.TempDir()}
+	x, y := fileDragPoint(t, m, m.projectTreeRowID(p, "images"))
+	for _, name := range []string{"截图.png", "nested/file"} {
+		resourceTestWrite(t, source, name, name+"\x00\xff")
+		item, _, _ := strings.Cut(name, "/")
+		state.Enqueue(input.Event{Kind: input.EventFilesDropped, File: filepath.Join(source.Path, item), X: x, Y: y})
+	}
+	languageInteractionStep(t, app)
+	if s.externalJob == nil || !s.externalJob.upload || len(s.externalJob.imports) != 2 {
+		t.Fatal("remote drop did not queue a single upload batch")
+	}
+	if err := awaitFileIO(t, m); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"截图.png", "nested/file"} {
+		got, err := os.ReadFile(filepath.Join(p.Path, "images", name))
+		if err != nil || string(got) != name+"\x00\xff" {
+			t.Fatalf("uploaded %s: %q, %v", name, got, err)
+		}
+	}
+	if m.activeFile() != before || len(opened) != 0 || len(s.externalPaths) != 0 {
+		t.Fatal("tree drop opened a tab or local window")
+	}
+	x, y = fileDragPoint(t, m, "editor-body")
+	filename := filepath.Join(source.Path, "截图.png")
+	state.Enqueue(input.Event{Kind: input.EventFilesDropped, File: filename, X: x, Y: y})
+	languageInteractionStep(t, app)
+	if !slices.Equal(opened, []string{filename}) {
+		t.Fatalf("remote editor drop did not open a local window: %v", opened)
+	}
+}
+
+func TestBrowserTreeDropResumesMatchingFilesAfterConflict(t *testing.T) {
+	app, m, _, _ := languageInteractionFixture(t)
+	p := m.activeProjectState()
+	resourceTestWrite(t, p, "second", "old")
+	x, y := fileDragPoint(t, m, treeRowID(p.Path))
+	for _, name := range []string{"first", "second", "third"} {
+		if !m.session.queueTreeDrop(x, y, name, browserUpload{write: func(u *client.Upload) error {
+			return u.Add("", 0644, int64(len(name)), strings.NewReader(name))
+		}}) {
+			t.Fatal("drop missed the root")
+		}
+	}
+	languageInteractionStep(t, app)
+	if err := awaitFileIO(t, m); err == nil || m.fileContext.dialog != "overwrite" {
+		t.Fatal("missing conflict", err)
+	}
+	if err := fileDialogAndWait(t, m); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"first", "second", "third"} {
+		if got, err := os.ReadFile(filepath.Join(p.Path, name)); err != nil || string(got) != name {
+			t.Fatalf("uploaded %s: %q, %v", name, got, err)
 		}
 	}
 }

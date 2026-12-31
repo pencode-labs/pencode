@@ -17,42 +17,98 @@ type treeDrop struct {
 	x, y float64
 }
 
+func (m *workspaceModel) importTarget(x, y float32) (*pencodeProject, string, int) {
+	if m.pointerInsideRefs(m.fontResources, x, y, []string{"sidebar-actions"}) {
+		return nil, "", 0
+	}
+	return m.fileDropTarget(m.fontResources, x, y)
+}
+
+// HandleFileDrag previews an OS or browser drop without reading the files.
+func (s *Session) HandleFileDrag(x, y float64, over bool) {
+	if s.active == nil {
+		return
+	}
+	m := s.active.model
+	drag := &m.fileDrag
+	if drag.source != nil {
+		return
+	}
+	if over && m.fontResources != nil && m.fileDragEnabled() {
+		zoom := max(float32(m.settings.Zoom)/100, .01)
+		px, py := float32(x)/zoom, float32(y)/zoom
+		if p, dir, depth := m.importTarget(px, py); p != nil {
+			moved := px != drag.x || py != drag.y
+			drag.active, drag.x, drag.y = true, px, py
+			if m.setFileDragTarget(p, dir, depth) {
+				markPencodeRootDirtyByModel(m.fontResources, m)
+			} else if moved && m.app != nil {
+				m.app.RequestRender()
+			}
+			return
+		}
+	}
+	if drag.active {
+		*drag = pencodeFileDrag{}
+		markPencodeRootDirtyByModel(m.fontResources, m)
+	}
+}
+
 // HandleFileDrop consumes external files before ordinary editor input.
 func (s *Session) HandleFileDrop(dispatch *input.Dispatch) {
 	if dispatch.Event.Kind != input.EventFilesDropped {
 		return
 	}
 	dispatch.Consume()
+	s.HandleFileDrag(0, 0, false)
 	e := &dispatch.Event
 	if e.File == "" {
 		return
 	}
-	if s.active == nil || !s.LocalWindow() || !s.active.model.fileDragEnabled() || s.active.model.fontResources == nil {
+	if s.active != nil {
+		m := s.active.model
+		zoom := max(float32(m.settings.Zoom)/100, .01)
+		if target, event := m.extensionFileTarget(float32(e.X)/zoom, float32(e.Y)/zoom, false); target != nil {
+			target.attachFiles(event, []string{e.File}, nil)
+			return
+		}
+	}
+	if !s.queueTreeDrop(e.X, e.Y, e.File, browserUpload{}) {
 		s.OpenPaths(e.File)
-		return
+	}
+}
+
+func (s *Session) queueTreeDrop(x, y float64, name string, file browserUpload) bool {
+	if s.active == nil || !s.active.model.fileDragEnabled() || s.active.model.fontResources == nil {
+		return false
 	}
 	m := s.active.model
 	// Native drops send one event per path. Resolve the destination once
 	// and finish collecting the batch before handing it to the worker.
+	var job *fileIOJob
 	if n := len(s.treeDrops); n != 0 {
 		last := &s.treeDrops[n-1]
-		if last.x == e.X && last.y == e.Y && last.job.project == m.activeProjectState() {
-			last.job.imports = append(last.job.imports, e.File)
-			return
+		if last.x == x && last.y == y && last.job.project == m.activeProjectState() && last.job.backend == m.backend {
+			job = last.job
 		}
 	}
-	zoom := max(float32(m.settings.Zoom)/100, .01)
-	x, y := float32(e.X)/zoom, float32(e.Y)/zoom
-	p, dir, _ := m.fileDropTarget(m.fontResources, x, y)
-	if p == nil || m.pointerInsideRefs(m.fontResources, x, y, []string{"sidebar-actions"}) {
-		s.OpenPaths(e.File)
-		return
+	if job == nil {
+		zoom := max(float32(m.settings.Zoom)/100, .01)
+		p, dir, _ := m.importTarget(float32(x)/zoom, float32(y)/zoom)
+		if p == nil {
+			return false
+		}
+		job = &fileIOJob{kind: fileImport, project: p, backend: m.backend, destination: dir}
+		s.treeDrops = append(s.treeDrops, treeDrop{job: job, x: x, y: y})
+		if m.app != nil {
+			m.app.RequestRender()
+		}
 	}
-	job := &fileIOJob{kind: fileImport, project: p, destination: dir, imports: []string{e.File}}
-	s.treeDrops = append(s.treeDrops, treeDrop{job: job, x: e.X, y: e.Y})
-	if m.app != nil {
-		m.app.RequestRender()
+	job.imports = append(job.imports, name)
+	if file.write != nil {
+		job.browserFiles = append(job.browserFiles, file)
 	}
+	return true
 }
 
 // OpenPaths queues native drops, shell arguments and Finder document events.
@@ -82,7 +138,7 @@ func (s *Session) pollExternalPaths(m *workspaceModel) bool {
 		}
 		s.treeDrops[0] = treeDrop{}
 		s.treeDrops = s.treeDrops[1:]
-		if s.LocalWindow() && m.projectLive(job.project) {
+		if job.backend == m.backend && m.projectLive(job.project) {
 			if err := m.submitResourceIO(job); err != nil {
 				m.setProjectStatus(job.project, err.Error())
 			} else {

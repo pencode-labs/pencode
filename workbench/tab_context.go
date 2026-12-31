@@ -116,33 +116,30 @@ func (m *workspaceModel) updateTabContext(world *module.Content, state *input.St
 	if c.open && (state.PointerPressed() || state.MousePressed(input.MouseRight) || state.MousePressed(input.MouseMiddle)) {
 		c.open, changed = false, true
 	}
-	if !state.MousePressed(input.MouseRight) || !m.pointerInsideRefs(world, x, y, []string{"tabs"}) {
+	if !state.MousePressed(input.MouseRight) {
+		return changed
+	}
+	strip := m.pointerInsideRefs(world, x, y, []string{"tabs"})
+	if !strip && m.editorGroups() == nil {
 		return changed
 	}
 	var offset float32
 	if scroll, ok := world.Get[scene.UIScroll](m.tabScroll.area); ok {
 		offset = scroll.Position.X()
 	}
-	for tab := range m.editorTabs() {
-		id := "active-tab"
-		switch {
-		case tab.source != nil:
-			id = "sc-tab-group:" + tab.source.Key
-		case tab.surface != nil:
-			if m.actions.ui.editor != tab.surface {
-				id = "file-tab:" + tab.surface.rootID
-			}
-		default:
-			if tab.project != m.activeProjectState() || m.actions.ui.editor != nil || m.sourceState().visible() || tab.path != m.activePath {
-				id = fileTabID(tab.project, tab.path)
-			}
+	for _, slot := range m.tabLayout {
+		if (slot.pane == nil) != strip {
+			continue
 		}
-		node, ok := world.HTMLNode(m.surface, id)
+		tab := slot.tab
+		node, ok := world.HTMLNode(m.surface, slot.id)
 		if !ok {
 			continue
 		}
 		r, ok := node.Bounds()
-		r.X += offset
+		if strip {
+			r.X += offset
+		}
 		if !ok || !languageRectContains(r, x, y) {
 			continue
 		}

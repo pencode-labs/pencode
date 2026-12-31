@@ -31,44 +31,88 @@ type orderedEditorTab struct {
 
 func (m *workspaceModel) editorTabs() iter.Seq[pencodeEditorTab] {
 	return func(yield func(pencodeEditorTab) bool) {
-		project := m.activeProjectState()
-		tabs := m.tabScratch[:0]
-		m.tabScratch = nil
-		defer func() {
-			clear(tabs)
-			m.tabScratch = tabs[:0]
-		}()
-		sorted := true
-		appendTab := func(tab pencodeEditorTab, order uint64) {
-			sorted = sorted && (len(tabs) == 0 || tabs[len(tabs)-1].order <= order)
-			tabs = append(tabs, orderedEditorTab{tab, order})
-		}
-		paths, files := m.tabs, m.files
-		if project != nil {
-			paths, files = project.Tabs, project.Files
-		}
-		for _, path := range paths {
-			if file := files[path]; file != nil {
-				appendTab(pencodeEditorTab{project: project, path: path}, file.tabOrder)
-			}
-		}
-		for _, surface := range m.actions.ui.surfaces {
-			if surface.ui.Kind == peb.EditorTab {
-				appendTab(pencodeEditorTab{surface: surface}, surface.tabOrder)
-			}
-		}
-		if !sorted {
-			slices.SortStableFunc(tabs, func(a, b orderedEditorTab) int { return cmp.Compare(a.order, b.order) })
-		}
+		tabs := m.collectEditorTabs()
+		defer m.releaseEditorTabs(tabs)
 		for _, item := range tabs {
 			if !yield(item.tab) {
 				return
 			}
 		}
-		for _, tab := range m.sourceState().Tabs {
-			if !yield(pencodeEditorTab{project: project, source: tab}) {
-				return
-			}
+	}
+}
+
+func (m *workspaceModel) collectEditorTabs() []orderedEditorTab {
+	project := m.activeProjectState()
+	tabs := m.tabScratch[:0]
+	m.tabScratch = nil
+	sorted := true
+	appendTab := func(tab pencodeEditorTab, order uint64) {
+		sorted = sorted && (len(tabs) == 0 || tabs[len(tabs)-1].order <= order)
+		tabs = append(tabs, orderedEditorTab{tab, order})
+	}
+	paths, files := m.tabs, m.files
+	if project != nil {
+		paths, files = project.Tabs, project.Files
+	}
+	for _, path := range paths {
+		if file := files[path]; file != nil {
+			appendTab(pencodeEditorTab{project: project, path: path}, file.tabOrder)
+		}
+	}
+	for _, surface := range m.actions.ui.surfaces {
+		if surface.ui.Kind == peb.EditorTab {
+			appendTab(pencodeEditorTab{surface: surface}, surface.tabOrder)
+		}
+	}
+	for _, tab := range m.sourceState().Tabs {
+		// Comparisons start at the end until the user arranges the strip.
+		order := tab.tabOrder
+		if order == 0 {
+			order = ^uint64(0)
+		}
+		appendTab(pencodeEditorTab{project: project, source: tab}, order)
+	}
+	if !sorted {
+		slices.SortStableFunc(tabs, func(a, b orderedEditorTab) int { return cmp.Compare(a.order, b.order) })
+	}
+	return tabs
+}
+
+func (m *workspaceModel) releaseEditorTabs(tabs []orderedEditorTab) {
+	clear(tabs)
+	m.tabScratch = tabs[:0]
+}
+
+func (m *workspaceModel) moveEditorTab(from, to int) {
+	tabs := m.collectEditorTabs()
+	defer m.releaseEditorTabs(tabs)
+	// An asynchronous close or preview replacement can invalidate the rendered slots.
+	if !slices.EqualFunc(tabs, m.tabLayout, func(item orderedEditorTab, slot editorTabSlot) bool {
+		return item.tab == slot.tab
+	}) {
+		return
+	}
+	moveTab(m.tabLayout, from, to)
+	paths := m.tabs
+	if project := m.activeProjectState(); project != nil {
+		paths = project.Tabs
+	}
+	comparisons := m.sourceState().Tabs
+	// Reserve a consecutive range and update the persisted file order in the same pass.
+	count := uint64(len(tabs))
+	order := editorTabSequence.Add(count) - count
+	for _, slot := range m.tabLayout {
+		order++
+		tab := slot.tab
+		switch {
+		case tab.surface != nil:
+			tab.surface.tabOrder = order
+		case tab.source != nil:
+			tab.source.tabOrder = order
+			comparisons[0], comparisons = tab.source, comparisons[1:]
+		default:
+			tab.file(m).tabOrder = order
+			paths[0], paths = tab.path, paths[1:]
 		}
 	}
 }

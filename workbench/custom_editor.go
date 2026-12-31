@@ -204,10 +204,13 @@ func (d *pencodeCustomDocument) scopedEditor() extensions.Editor {
 }
 
 func (model *workspaceModel) customDocument() *pencodeCustomDocument {
+	return model.customDocumentFor(model.activeFile())
+}
+
+func (model *workspaceModel) customDocumentFor(file *openFile) *pencodeCustomDocument {
 	if !model.backendConnected() {
 		return nil
 	}
-	file := model.activeFile()
 	provider := model.fileEditor(file)
 	if provider == nil {
 		return nil

@@ -9,6 +9,12 @@
       <kbd data-ref="quick-search-shortcut" class="pencode-titlebar-search-shortcut" aria-hidden="true"></kbd>
     </div>
     <div id="project-switcher" data-ref="project-switcher" class="pencode-project-switcher">
+      <nav id="activity-bar" data-ref="activity-bar" class="pencode-activity-bar" aria-label="功能栏">
+        <button id="code-graph" data-ref="code-graph" class="pencode-icon-button" type="button" title="代码图谱" aria-label="代码图谱" aria-controls="source-content" aria-pressed="false">
+          <img id="code-graph-icon" data-ref="code-graph-icon" src="icons/code-graph.svg" alt="">
+        </button>
+        <span aria-hidden="true"></span>
+      </nav>
       <div id="project-tabs" data-ref="project-tabs" class="pencode-project-tabs" role="tablist" aria-label="打开的项目"></div>
       <button id="add-project" data-ref="add-project" class="pencode-icon-button" type="button" title="打开项目" aria-label="打开项目" aria-haspopup="menu" aria-controls="project-menu" aria-expanded="false"><img data-ref="add-project-icon" src="icons/add.svg" alt=""></button>
     </div>
@@ -334,22 +340,23 @@
   <section id="workspace" data-ref="workspace" class="pencode-workspace" aria-label="项目工作区">
     <button id="drawer-shade" data-ref="drawer-shade" class="pencode-drawer-shade" type="button" aria-label="收起侧栏" hidden></button>
     <div id="navigation" data-ref="navigation" class="pencode-navigation">
-      <nav id="activity-bar" data-ref="activity-bar" class="pencode-activity-bar" aria-label="功能栏">
-        <button id="file-tree" data-ref="file-tree" type="button" title="文件树" aria-label="文件树" aria-controls="sidebar" aria-expanded="true">
-          <span><img id="file-tree-icon" data-ref="file-tree-icon" src="icons/folders.svg" alt=""></span>
+      <nav id="drawer-bar" data-ref="drawer-bar" class="pencode-drawer-bar" aria-label="功能栏">
+        <button id="drawer-file-tree" data-ref="drawer-file-tree" type="button" title="文件树" aria-label="文件树" aria-controls="sidebar" aria-expanded="true">
+          <span><img id="drawer-file-tree-icon" data-ref="drawer-file-tree-icon" src="icons/folders.svg" alt=""></span>
         </button>
         <button id="drawer-search" data-ref="drawer-search" type="button" class="pencode-drawer-button" title="搜索项目文件和文件夹" aria-label="搜索项目文件和文件夹"><span><img data-ref="drawer-search-icon" src="icons/search.svg" alt=""></span></button>
         <button id="drawer-status-source-control" data-ref="drawer-status-source-control" type="button" class="pencode-drawer-button" title="源代码管理" aria-label="源代码管理"><span><img data-ref="drawer-status-source-control-icon" src="icons/git-branch.svg" alt=""></span></button>
         <button id="drawer-status-terminal" data-ref="drawer-status-terminal" type="button" class="pencode-drawer-button" title="终端" aria-label="终端"><span><img data-ref="drawer-status-terminal-icon" src="icons/terminal.svg" alt=""></span></button>
         <button id="drawer-status-debug" data-ref="drawer-status-debug" type="button" class="pencode-drawer-button" title="调试" aria-label="调试"><span><img data-ref="drawer-status-debug-icon" src="icons/debug-start.svg" alt=""></span></button>
-        <button id="code-graph" data-ref="code-graph" type="button" title="代码图谱" aria-label="代码图谱" aria-controls="source-content" aria-pressed="false">
-          <span><img id="code-graph-icon" data-ref="code-graph-icon" src="icons/code-graph.svg" alt=""></span>
+        <button id="drawer-code-graph" data-ref="drawer-code-graph" type="button" title="代码图谱" aria-label="代码图谱" aria-controls="source-content" aria-pressed="false">
+          <span><img id="drawer-code-graph-icon" data-ref="drawer-code-graph-icon" src="icons/code-graph.svg" alt=""></span>
         </button>
         <button id="drawer-tools" data-ref="drawer-tools" type="button" class="pencode-drawer-button" title="更多操作" aria-label="更多操作"><span><img data-ref="drawer-tools-icon" src="icons/ellipsis.svg" alt=""></span></button>
       </nav>
       <div data-ref="sidebar-group" class="pencode-sidebar-group">
         <aside id="sidebar" data-ref="sidebar" class="pencode-sidebar">
           <div id="sidebar-actions" class="pencode-sidebar-actions" tabindex="0" role="group" aria-label="项目操作">
+            <button type="button" tabindex="-1" id="sidebar-grip" data-ref="sidebar-grip" class="pencode-dock-grip" title="拖动面板，放到边缘分屏或放到中央交换位置"><img data-ref="sidebar-grip-icon" alt=""></button>
             <button data-ref="collapse-directories" class="pencode-icon-button" type="button" title="折叠所有目录"
               aria-label="折叠所有目录">
               <img data-ref="collapse-directories-icon" src="icons/list-collapse.svg" alt="">
@@ -362,7 +369,7 @@
               aria-label="从磁盘重新加载">
               <img data-ref="reload-from-disk-icon" src="icons/refresh-cw.svg" alt="">
             </button>
-            <button id="sidebar-collapse" data-ref="sidebar-collapse" class="pencode-icon-button" type="button" title="收起侧栏" aria-label="收起侧栏" aria-controls="sidebar" aria-expanded="true"><img id="sidebar-collapse-icon" data-ref="sidebar-collapse-icon" src="icons/chevron-right.svg" class="pencode-sidebar-collapse-icon" alt=""></button>
+            <button id="sidebar-collapse" data-ref="sidebar-collapse" class="pencode-drawer-button" type="button" title="收起侧栏" aria-label="收起侧栏" aria-controls="sidebar" aria-expanded="true"><img id="sidebar-collapse-icon" data-ref="sidebar-collapse-icon" src="icons/chevron-right.svg" class="pencode-sidebar-collapse-icon" alt=""></button>
           </div>
           <nav data-ref="project-tree" class="pencode-explorer" aria-label="项目目录"></nav>
         </aside>
@@ -384,7 +391,13 @@
 
     <main id="editor-shell" class="pencode-editor-shell">
       <div id="editor-panel" data-ref="editor-panel" class="pencode-editor-panel">
-        <div id="tabs" data-ref="tabs" class="pencode-tabs" role="tablist" aria-label="打开的文件"></div>
+        <div id="editor-tab-row" data-ref="editor-tab-row" class="pencode-tab-row">
+          <div id="tabs" data-ref="tabs" class="pencode-tabs" role="tablist" aria-label="打开的文件"></div>
+          <button id="dock-reset" data-ref="dock-reset" class="pencode-icon-button" type="button" title="还原面板布局" aria-label="还原面板布局" hidden><img data-ref="dock-reset-icon" alt=""></button>
+          <button type="button" tabindex="-1" id="editor-grip" data-ref="editor-grip" class="pencode-dock-grip" title="拖动面板，放到边缘分屏或放到中央交换位置"><img data-ref="editor-grip-icon" alt=""></button>
+        </div>
+        <div data-ref="editor-panes" class="pencode-editor-panes"></div>
+        <div id="editor-live" data-ref="editor-live" class="pencode-editor-live">
         <div id="editor-header" data-ref="editor-header" class="pencode-editor-header" hidden>
           <nav data-ref="editor-path" class="pencode-editor-path" aria-label="当前文件路径">
             <ol data-ref="editor-path-segments"></ol>
@@ -392,7 +405,6 @@
           <button id="editor-split" data-ref="editor-split" class="pencode-icon-button" type="button" title="切换双栏布局" aria-label="切换双栏布局" aria-pressed="false" hidden><img data-ref="editor-split-icon" src="icons/split-horizontal.svg" alt=""></button>
         </div>
         <div id="editor-body" data-ref="editor-body" class="pencode-editor-body">
-          <section data-ref="extension-editor" class="pencode-extension-editor-slot" aria-label="扩展会话" hidden></section>
           <div id="editor-tools" data-ref="editor-tools" class="pencode-editor-tools" role="toolbar" aria-label="文件打开方式" hidden>
             <button id="editor-text" data-ref="editor-text" class="pencode-action" type="button" title="代码编辑器" aria-label="代码编辑器" aria-pressed="true" hidden><img data-ref="editor-text-icon" src="icons/code.svg" alt=""></button>
             <button id="editor-image" data-ref="editor-image" class="pencode-action" type="button" title="图片预览" aria-label="图片预览" aria-pressed="false" hidden><img data-ref="editor-image-icon" src="icons/image.svg" alt=""></button>
@@ -407,6 +419,10 @@
           <aside id="editor-gutter" data-ref="editor-gutter" class="pencode-line-numbers" aria-hidden="true"></aside>
           <textarea id="editor" data-ref="editor" class="pencode-editor" wrap="soft" spellcheck="false" autocapitalize="off"
             autocomplete="off" aria-autocomplete="list" aria-controls="lsp-completion-list" aria-label="代码编辑器"></textarea>
+          <div id="status-details" data-ref="status-details" class="pencode-editor-status">
+            <span id="caret-info" data-ref="caret-info"></span>
+            <span id="line-info" data-ref="line-info"></span>
+          </div>
           <section id="lsp-panel" data-language-popup data-ref="lsp-panel" class="pencode-lsp-panel" aria-label="语言服务结果" hidden>
             <div id="lsp-panel-header" data-ref="lsp-panel-header" class="pencode-lsp-panel-header"><strong class="pencode-lsp-panel-title" data-ref="lsp-title"></strong><span class="pencode-lsp-summary" data-ref="lsp-reference-summary" hidden></span><button class="pencode-icon-button" data-ref="lsp-close" type="button" title="关闭语言服务结果" aria-label="关闭语言服务结果"><img data-ref="lsp-close-icon" class="pencode-close-icon" src="icons/close.svg" alt=""></button></div>
             <div data-ref="lsp-query-row" class="pencode-lsp-query" hidden>
@@ -531,12 +547,15 @@
             <span>从左侧打开一个文件</span>
           </div>
         </div>
+        </div>
+        <section data-ref="extension-editor" class="pencode-extension-editor-slot" aria-label="扩展会话" hidden></section>
       </div>
       <div id="panel-resize" data-ref="panel-resize" class="pencode-panel-resize" role="separator" aria-orientation="horizontal" aria-label="拖动调整底部面板高度" hidden></div>
       <section id="bottom-panel" data-ref="bottom-panel" class="pencode-bottom-panel" aria-label="工作区面板" hidden>
         <header data-ref="panel-toolbar" class="pencode-panel-toolbar">
           <div class="pencode-panel-tools">
-            <span data-ref="problems-title" class="pencode-panel-title" hidden>Problems</span>
+            <button type="button" tabindex="-1" id="panel-grip" data-ref="panel-grip" class="pencode-dock-grip" title="拖动面板，放到边缘分屏或放到中央交换位置"><img data-ref="panel-grip-icon" alt=""></button>
+            <span id="problems-title" data-ref="problems-title" class="pencode-panel-title" hidden>Problems</span>
             <div data-ref="terminal-tools" class="pencode-terminal-tools" hidden>
               <div id="terminal-tabs" data-ref="terminal-tabs" class="pencode-terminal-tabs" role="tablist" aria-label="终端会话"></div>
               <button id="terminal-new" data-ref="terminal-new" class="pencode-icon-button" type="button" title="新建终端 (Ctrl+Shift+`)" aria-label="新建终端"><img data-ref="terminal-new-icon" src="icons/add.svg" alt=""></button>
@@ -558,7 +577,7 @@
               <button id="output-clear" data-ref="output-clear" class="pencode-icon-button" type="button" title="清除当前信息源" aria-label="清除当前信息源"><img data-ref="output-clear-icon" src="icons/clear-all.svg" alt=""></button>
             </div>
             <div data-ref="debug-tools" class="pencode-debug-tools" hidden>
-              <span data-ref="debug-title" class="pencode-debug-title">调试</span>
+              <span id="debug-title" data-ref="debug-title" class="pencode-debug-title">调试</span>
               <button id="debug-reload" data-ref="debug-reload" class="pencode-icon-button" type="button" title="刷新调试配置" aria-label="刷新调试配置"><img data-ref="debug-reload-icon" alt=""></button>
               <select id="debug-config" data-ref="debug-config" class="pencode-debug-config" aria-label="调试配置"></select>
               <span data-ref="debug-divider" class="pencode-debug-divider"></span>
@@ -659,20 +678,17 @@
           </div>
         </section>
       </section>
-      <footer id="statusbar" class="pencode-statusbar">
+      <footer id="statusbar" data-ref="statusbar" class="pencode-statusbar">
+        <button type="button" tabindex="-1" id="statusbar-grip" data-ref="statusbar-grip" class="pencode-dock-grip" title="拖动状态栏到工作区边缘" aria-label="拖动状态栏到工作区边缘"><img data-ref="statusbar-grip-icon" alt=""></button>
         <div data-ref="status-panel-buttons" class="pencode-statusbar-buttons">
-          <button id="status-source-control" data-ref="status-source-control" type="button" aria-controls="bottom-panel" aria-expanded="false">源代码管理 <span data-ref="status-source-count" class="pencode-problem-count">0</span></button>
-          <button id="status-problems" data-ref="status-problems" type="button" aria-controls="bottom-panel" aria-expanded="false">问题 <span data-ref="status-problem-count" class="pencode-problem-count">0</span></button>
-          <button id="status-terminal" data-ref="status-terminal" type="button" aria-controls="bottom-panel" aria-expanded="false" title="切换终端 (Ctrl+`)">终端</button>
-          <button id="status-output" data-ref="status-output" type="button" aria-controls="bottom-panel" aria-expanded="false">输出</button>
-          <button id="status-debug" data-ref="status-debug" type="button" aria-controls="debug-pane" aria-expanded="false" title="启动调试 (F5)">调试</button>
-          <button id="status-ports" data-ref="status-ports" type="button" aria-controls="bottom-panel" aria-expanded="false" hidden>端口</button>
+          <button id="status-source-control" data-ref="status-source-control" type="button" aria-controls="bottom-panel" aria-expanded="false"><span data-ref="status-source-control-label" class="pencode-status-label">源代码管理</span><span data-ref="status-source-count" class="pencode-problem-count">0</span></button>
+          <button id="status-problems" data-ref="status-problems" type="button" aria-controls="bottom-panel" aria-expanded="false"><span data-ref="status-problems-label" class="pencode-status-label">问题</span><span data-ref="status-problem-count" class="pencode-problem-count">0</span></button>
+          <button id="status-terminal" data-ref="status-terminal" type="button" aria-controls="bottom-panel" aria-expanded="false" title="切换终端 (Ctrl+`)"><span data-ref="status-terminal-label" class="pencode-status-label">终端</span></button>
+          <button id="status-output" data-ref="status-output" type="button" aria-controls="bottom-panel" aria-expanded="false"><span data-ref="status-output-label" class="pencode-status-label">输出</span></button>
+          <button id="status-debug" data-ref="status-debug" type="button" aria-controls="debug-pane" aria-expanded="false" title="启动调试 (F5)"><span data-ref="status-debug-label" class="pencode-status-label">调试</span></button>
+          <button id="status-ports" data-ref="status-ports" type="button" aria-controls="bottom-panel" aria-expanded="false" hidden><span data-ref="status-ports-label" class="pencode-status-label">端口</span></button>
         </div>
         <div data-ref="actions-statusbar" class="pencode-actions pencode-actions-statusbar" role="group" aria-label="状态栏操作"></div>
-        <div class="pencode-statusbar-details">
-          <span id="caret-info" data-ref="caret-info"></span>
-          <span data-ref="line-info"></span>
-        </div>
       </footer>
     </main>
   </section>
@@ -799,14 +815,26 @@
   </div>
 
   <div data-ref="file-dialog" class="pencode-close-overlay" hidden>
-    <section class="pencode-close-dialog" role="dialog" aria-modal="true" aria-labelledby="file-dialog-title" aria-describedby="file-dialog-message">
-      <h2 id="file-dialog-title" data-ref="file-dialog-title"></h2>
-      <p id="file-dialog-message" data-ref="file-dialog-message" class="pencode-close-message"></p>
-      <p data-ref="file-dialog-error" class="pencode-close-error" role="alert" hidden></p>
-      <div class="pencode-close-actions">
-        <button id="file-dialog-submit" data-ref="file-dialog-submit" class="pencode-close-save" type="button">确定</button>
-        <button id="file-dialog-cancel" data-ref="file-dialog-cancel" type="button">取消</button>
+    <section id="file-dialog-panel" class="pencode-close-dialog pencode-save-dialog" role="alertdialog" aria-modal="true" aria-labelledby="file-dialog-title" aria-describedby="file-dialog-name file-dialog-directory file-dialog-message">
+      <header class="pencode-save-heading">
+        <img data-ref="file-dialog-icon" src="icons/warning.svg" alt="">
+        <h2 id="file-dialog-title" data-ref="file-dialog-title"></h2>
+      </header>
+      <div class="pencode-save-body">
+        <div class="pencode-save-file">
+          <img data-ref="file-dialog-resource" src="icons/file-text.svg" alt="">
+          <div class="pencode-save-file-details">
+            <strong id="file-dialog-name" data-ref="file-dialog-name"></strong>
+            <span id="file-dialog-directory" data-ref="file-dialog-directory"></span>
+          </div>
+        </div>
+        <p id="file-dialog-message" data-ref="file-dialog-message" class="pencode-close-message"></p>
+        <p data-ref="file-dialog-error" class="pencode-close-error" role="alert" hidden></p>
       </div>
+      <footer class="pencode-close-actions">
+        <button id="file-dialog-cancel" data-ref="file-dialog-cancel" type="button">取消</button>
+        <button id="file-dialog-submit" data-ref="file-dialog-submit" type="button">确定</button>
+      </footer>
     </section>
   </div>
   <div data-ref="close-dialog" class="pencode-close-overlay" hidden>
@@ -835,10 +863,24 @@
       </footer>
     </section>
   </div>
+  <div id="dock-drag" data-ref="dock-drag" class="pencode-dock-drag" aria-hidden="true" hidden>
+    <div><img data-ref="dock-drag-icon" alt=""><span data-ref="dock-drag-name"></span></div>
+  </div>
+  <div id="dock-preview" data-ref="dock-preview" class="pencode-dock-preview" aria-hidden="true" hidden></div>
+  <div id="editor-tab-preview" data-ref="editor-tab-preview" class="pencode-tab pencode-editor-tab-preview" aria-hidden="true" hidden>
+    <img data-ref="editor-tab-preview-icon" class="pencode-tab-icon" src="icons/file-text.svg" alt="">
+    <span data-ref="editor-tab-preview-name" class="pencode-tab-name"></span>
+  </div>
   <div id="project-tab-preview" data-ref="project-tab-preview" class="pencode-project-tab pencode-project-tab-preview" aria-hidden="true" hidden>
     <span data-ref="project-tab-preview-icon" class="pencode-project-tab-icon"><span data-ref="project-tab-preview-initial"></span></span>
     <span data-ref="project-tab-preview-name" class="pencode-project-tab-name"></span>
   </div>
-  <div id="file-drag-preview" data-ref="file-drag-preview" class="pencode-file-drag-preview" aria-hidden="true" hidden><span data-ref="file-drag-name"></span></div>
+  <div id="file-drag-preview" data-ref="file-drag-preview" class="pencode-file-drag-preview" aria-hidden="true" hidden>
+    <span data-ref="file-drag-name"></span>
+    <div data-ref="file-drag-target" class="pencode-file-drag-target">
+      <img data-ref="file-drag-icon" src="icons/folder-opened.svg" alt="">
+      <span data-ref="file-drag-parent"></span><strong id="file-drag-directory" data-ref="file-drag-directory"></strong>
+    </div>
+  </div>
   <div id="pencode-tooltip" data-ref="tooltip" class="pencode-tooltip" role="tooltip" hidden></div>
 </div>

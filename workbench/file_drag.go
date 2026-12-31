@@ -3,6 +3,7 @@ package workbench
 import (
 	"fmt"
 	"path"
+	"strings"
 	"time"
 
 	"github.com/onix-engine/onix/input"
@@ -30,12 +31,29 @@ func (drag *pencodeFileDrag) isTarget(project *pencodeProject, directory string)
 func (model *workspaceModel) renderFileDrag(view *htmlui.View) {
 	drag := &model.fileDrag
 	setPanelVisible(view, "file-drag-preview", drag.active)
-	if drag.active {
+	if !drag.active {
+		return
+	}
+	// External drags already carry the system's file thumbnail.
+	setPanelVisible(view, "file-drag-name", drag.source != nil)
+	if drag.source != nil {
 		name := path.Base(drag.paths[0])
 		if len(drag.paths) > 1 {
 			name = fmt.Sprintf(model.tr("已选择 %d 项"), len(drag.paths))
 		}
 		view.Text("file-drag-name", name)
+	}
+	setPanelVisible(view, "file-drag-target", drag.target != nil)
+	if drag.target != nil {
+		directory := drag.directory
+		if directory == "" {
+			directory = drag.target.Name
+		}
+		// Let the ancestors shrink before the destination folder.
+		i := strings.LastIndexByte(directory, '/') + 1
+		view.Attr("file-drag-icon", "src", model.themedIcon("icons/folder-opened.svg", "icon.foreground"))
+		view.Text("file-drag-parent", directory[:i])
+		view.Text("file-drag-directory", directory[i:])
 	}
 }
 
@@ -56,6 +74,9 @@ func (model *workspaceModel) syncFileDragPreview(world *module.Content) {
 	}
 	x := max(4, min(drag.x+12, viewport.Width-size.Width-4))
 	y := drag.y + 16
+	if drag.source == nil {
+		y += 12
+	}
 	if y+size.Height > viewport.Height-4 {
 		y = drag.y - size.Height - 8
 	}
@@ -85,6 +106,34 @@ func (model *workspaceModel) fileDropTarget(world *module.Content, x, y float32)
 		depth--
 	}
 	return project, relative, depth
+}
+
+func (model *workspaceModel) setFileDragTarget(target *pencodeProject, directory string, depth int) bool {
+	drag := &model.fileDrag
+	if drag.target == target && drag.directory == directory {
+		return false
+	}
+	drag.target, drag.directory, drag.depth = target, directory, depth
+	drag.expandAt = time.Time{}
+	if target != nil && directory != "" && !model.isProjectDirectoryExpanded(target, directory, depth) {
+		drag.expandAt = time.Now().Add(650 * time.Millisecond)
+		if model.app != nil && model.app.WakeAt != nil {
+			model.app.WakeAt(drag.expandAt)
+		}
+	}
+	return true
+}
+
+func (model *workspaceModel) expandFileDragTarget() bool {
+	drag := &model.fileDrag
+	if drag.expandAt.IsZero() || time.Now().Before(drag.expandAt) {
+		return false
+	}
+	drag.expandAt = time.Time{}
+	if !model.isProjectDirectoryExpanded(drag.target, drag.directory, drag.depth) {
+		model.toggleProjectDirectory(drag.target, drag.directory, drag.depth)
+	}
+	return true
 }
 
 func (model *workspaceModel) updateFileDrag(world *module.Content, state *input.State) bool {
@@ -117,7 +166,7 @@ func (model *workspaceModel) updateFileDrag(world *module.Content, state *input.
 		}
 	}
 	if drag.source == nil {
-		return false
+		return model.expandFileDragTarget()
 	}
 	if model.projectIndex(drag.source.Path) < 0 || !pointer.Down && !pointer.Released {
 		active := drag.active
@@ -145,17 +194,7 @@ func (model *workspaceModel) updateFileDrag(world *module.Content, state *input.
 		if target == drag.source && resourceIndex(drag.paths, directory) >= 0 {
 			target, directory, depth = nil, "", 0
 		}
-		if drag.target != target || drag.directory != directory {
-			drag.target, drag.directory, drag.depth = target, directory, depth
-			drag.expandAt = time.Time{}
-			if target != nil && directory != "" && !model.isProjectDirectoryExpanded(target, directory, depth) {
-				drag.expandAt = time.Now().Add(650 * time.Millisecond)
-				if model.app != nil && model.app.WakeAt != nil {
-					model.app.WakeAt(drag.expandAt)
-				}
-			}
-			changed = true
-		}
+		changed = model.setFileDragTarget(target, directory, depth) || changed
 	}
 	if pointer.Released {
 		if drag.target != nil {
@@ -163,16 +202,11 @@ func (model *workspaceModel) updateFileDrag(world *module.Content, state *input.
 				model.setProjectStatus(drag.target, err.Error())
 			}
 			setPencodeEditorValue(world, model.surface, model.activeContent())
+		} else if target, event := model.extensionFileTarget(x, y, false); target != nil {
+			target.attachProjectFiles(event, drag.source, drag.paths)
 		}
 		*drag = pencodeFileDrag{suppressClick: true}
 		return true
 	}
-	if drag.target != nil && !drag.expandAt.IsZero() && !time.Now().Before(drag.expandAt) {
-		if !model.isProjectDirectoryExpanded(drag.target, drag.directory, drag.depth) {
-			model.toggleProjectDirectory(drag.target, drag.directory, drag.depth)
-		}
-		drag.expandAt = time.Time{}
-		return true
-	}
-	return changed
+	return model.expandFileDragTarget() || changed
 }

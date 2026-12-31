@@ -95,6 +95,13 @@ func (m *workspaceModel) updateWorkbenchResize(world *module.Content, state *inp
 				r.size = bounds.Height
 			}
 			if r.target == pencodeResizeSidebar || r.target == pencodeResizeBottom {
+				if m.docked() {
+					cut := m.dockGrid().cut[r.target]
+					r.size, r.origin = float32(m.dock.layout.Share[cut]), px
+					if m.dock.layout.Edge[cut].vertical() {
+						r.origin = py
+					}
+				}
 				for _, surface := range m.actions.ui.surfaces {
 					if surface.visible {
 						for _, output := range surface.terminals {
@@ -120,12 +127,18 @@ func (m *workspaceModel) updateWorkbenchResize(world *module.Content, state *inp
 	workspace, _ := world.HTMLNode(m.surface, "workspace")
 	bounds, _ := workspace.Bounds()
 	switch r.target {
-	case pencodeResizeSidebar:
-		node, _ := world.HTMLNode(m.surface, "sidebar")
-		sidebar, _ := node.Bounds()
-		width := bounds.X + bounds.Width - sidebar.X
-		changed = resizePaneWidth(&m.sidebarWidthStyle, r.size+x-r.origin, 220, min(width*.6, width-206)) || changed
-	case pencodeResizeBottom:
+	case pencodeResizeSidebar, pencodeResizeBottom:
+		if m.docked() {
+			changed = m.resizeDock(bounds, x, y) || changed
+			break
+		}
+		if r.target == pencodeResizeSidebar {
+			node, _ := world.HTMLNode(m.surface, "sidebar")
+			sidebar, _ := node.Bounds()
+			width := bounds.X + bounds.Width - sidebar.X
+			changed = resizePaneWidth(&m.sidebarWidthStyle, r.size+x-r.origin, 220, min(width*.6, width-206)) || changed
+			break
+		}
 		limit := max(100, min(bounds.Height*.75, bounds.Height-160))
 		height := int(min(max(100, r.size+r.origin-y), limit))
 		style := paneSizeStyle(m.bottom.heightStyle, "height:", height, "px;max-height:75%;")
@@ -166,6 +179,7 @@ func (m *workspaceModel) updateWorkbenchResize(world *module.Content, state *inp
 	// Capture the region before clearing a drag completed in one input batch.
 	regions := previous.region() | r.target.region()
 	if p.Released {
+		m.commitLayout()
 		r.target = pencodeResizeNone
 	}
 	return regions
@@ -210,9 +224,13 @@ func (m *workspaceModel) toggleSidebar() {
 		return
 	}
 	project.sidebarCollapsed = !project.sidebarCollapsed
+	m.commitLayout()
 	r := &m.resize
 	if project.sidebarCollapsed {
 		r.target = pencodeResizeNone
+	}
+	if m.docked() {
+		return
 	}
 	width := paneWidth(m.sidebarWidthStyle)
 	if width == 0 {
@@ -346,24 +364,30 @@ func (m *workspaceModel) updateSidebarSlide(world *module.Content, now time.Time
 func (m *workspaceModel) renderActivityBar(view *htmlui.View) {
 	project := m.activeProjectState()
 	visible := project != nil && !project.Loose
-	setPanelVisible(view, "activity-bar", visible || m.drawer.narrow)
-	setPanelVisible(view, "file-tree", visible)
-	setPanelVisible(view, "code-graph", visible)
+	setPanelVisible(view, "activity-bar", visible && !m.drawer.narrow)
+	if m.drawer.narrow {
+		setPanelVisible(view, "drawer-file-tree", visible)
+		setPanelVisible(view, "drawer-code-graph", visible)
+	}
 	if !visible {
 		return
 	}
-	tree, graph := !m.sidebarHidden() && !m.quickOpen, project.sourceControl.Active == "code-graph"
-	view.Attr("file-tree", "aria-expanded", boolAttribute(tree))
-	view.Attr("code-graph", "aria-pressed", boolAttribute(graph))
-	view.Attr("file-tree-icon", "src", m.activityIcon("icons/folders.svg", tree))
-	view.Attr("code-graph-icon", "src", m.activityIcon("icons/code-graph.svg", graph))
-}
-
-func (m *workspaceModel) activityIcon(source string, active bool) string {
-	if active {
-		return m.themedIcon(source, "activityBar.foreground")
+	button := func(ref, icon, source, attr string, active bool) {
+		color := "activityBar.inactiveForeground"
+		if active {
+			color = "activityBar.foreground"
+		}
+		view.Event(ref, htmlui.EventClick)
+		view.Attr(ref, attr, boolAttribute(active))
+		view.Attr(icon, "src", m.themedIcon(source, color))
 	}
-	return m.themedIcon(source, "activityBar.inactiveForeground")
+	tree, graph := !m.sidebarHidden(), project.sourceControl.Active == "code-graph"
+	if m.drawer.narrow {
+		button("drawer-file-tree", "drawer-file-tree-icon", "icons/folders.svg", "aria-expanded", tree && !m.quickOpen)
+		button("drawer-code-graph", "drawer-code-graph-icon", "icons/code-graph.svg", "aria-pressed", graph)
+		return
+	}
+	button("code-graph", "code-graph-icon", "icons/code-graph.svg", "aria-pressed", graph)
 }
 
 func (m *workspaceModel) renderSidebar(view *htmlui.View) {
@@ -388,6 +412,9 @@ func (m *workspaceModel) renderSidebar(view *htmlui.View) {
 	}
 	setPanelVisible(view, "sidebar", !hidden || sliding)
 	setPanelVisible(view, "sidebar-resize", !hidden && !sliding)
+	if m.docked() {
+		return
+	}
 	class, style := "pencode-workspace", m.resize.style(m.sidebarWidthStyle)
 	if sliding {
 		class = "pencode-workspace sidebar-sliding"
@@ -402,18 +429,28 @@ func (m *workspaceModel) renderSidebar(view *htmlui.View) {
 
 func (m *workspaceModel) renderWorkbenchResize(view *htmlui.View) {
 	m.renderSidebar(view)
-	if m.bottom.heightStyle != "" && !m.drawer.narrow {
-		view.Attr("bottom-panel", "style", m.bottom.heightStyle)
+	setPanelVisible(view, "dock-preview", m.dock.preview != "")
+	if m.dock.preview != "" {
+		view.Attr("dock-preview", "style", m.dock.preview)
 	}
-	sidebar, bottom := "pencode-sidebar-resize", "pencode-panel-resize"
-	switch m.resize.target {
-	case pencodeResizeSidebar:
-		sidebar = "pencode-sidebar-resize resizing"
-	case pencodeResizeBottom:
-		bottom = "pencode-panel-resize resizing"
+	setPanelVisible(view, "dock-reset", m.docked() || m.editorGroups() != nil)
+	if m.docked() {
+		m.renderDock(view)
+	} else {
+		if m.bottom.heightStyle != "" && !m.drawer.narrow {
+			view.Attr("bottom-panel", "style", m.bottom.heightStyle)
+		}
+		sidebar, bottom := "pencode-sidebar-resize", "pencode-panel-resize"
+		switch m.resize.target {
+		case pencodeResizeSidebar:
+			sidebar = "pencode-sidebar-resize resizing"
+		case pencodeResizeBottom:
+			bottom = "pencode-panel-resize resizing"
+		}
+		view.Attr("sidebar-resize", "class", sidebar)
+		view.Attr("panel-resize", "class", bottom)
 	}
-	view.Attr("sidebar-resize", "class", sidebar)
-	view.Attr("panel-resize", "class", bottom)
+	m.renderDockDrag(view)
 	if m.bottom.active == pencodePanelDebug && !m.drawer.narrow {
 		view.Attr("debug-stack", "style", m.debug.stackStyle)
 		view.Attr("debug-output", "style", m.debug.outputStyle)

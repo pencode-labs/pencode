@@ -110,7 +110,7 @@ func (s *Session) Close() {
 // InstallFrameSystems keeps workbench input and layout in the same stages as
 // the Onix UI, even on frames with zero or multiple fixed updates.
 func (s *Session) InstallFrameSystems(app *onix.App) error {
-	if err := app.AddSystem(onix.StageFrameStart, s.projectTabDragSystem()); err != nil {
+	if err := app.AddSystem(onix.StageFrameStart, s.tabDragSystem()); err != nil {
 		return err
 	}
 	return app.AddSystems(onix.StageFrameEnd, s.scrollSystem(), s.layoutSystem())
@@ -211,7 +211,7 @@ func (s *Session) syncLayout(state *input.State, caretVisible bool) (scrollChang
 	}
 	model := s.active.model
 	// Only checkpoint the settled pane sizes. The close path still saves immediately.
-	if model.resize.target == pencodeResizeNone {
+	if g := model.editorGroups(); model.resize.target == pencodeResizeNone && (g == nil || g.resize == nil) {
 		defer s.checkpointWindow(model)
 	}
 	defer s.active.icons.trimImages()
@@ -243,7 +243,8 @@ func (s *Session) syncLayout(state *input.State, caretVisible bool) (scrollChang
 		scrollChanged = true
 	}
 	model.syncFileDragPreview(model.fontResources)
-	model.syncProjectTabPreview(model.fontResources, state.Pointer())
+	model.projectTabDrag.syncPreview(model, model.fontResources, state.Pointer(), "project-tab-preview")
+	model.editorTabDrag.syncPreview(model, model.fontResources, state.Pointer(), "editor-tab-preview")
 	if doc := model.customDocuments[model.activeFile()]; doc != nil {
 		scrollChanged = doc.draft.restoreFocused(model.fontResources) || scrollChanged
 	}
@@ -267,6 +268,7 @@ func (s *Session) syncLayout(state *input.State, caretVisible bool) (scrollChang
 	model.restoreEditorFocus(model.fontResources, state)
 	// HTML/native reconciliation may replace text spans after FrameUpdate.
 	// Publish paint against the final field value and focus state.
+	model.syncEditorPanes(model.fontResources)
 	var editorText *scene.Text2D
 	if field, ok := model.fontResources.Get[engineui.TextField](model.editor.control); ok {
 		editorText = model.fontResources.Mut[scene.Text2D](model.editor.text)
@@ -284,6 +286,7 @@ func (s *Session) syncLayout(state *input.State, caretVisible bool) (scrollChang
 	model.editor.findPaint.sync(model.fontResources, model)
 	model.syncDiffFind(model.fontResources)
 	model.constrainLanguagePopups(model.fontResources)
+	scrollChanged = model.syncDockDrag(model.fontResources) || scrollChanged
 	model.editor.saveView(model.fontResources, model)
 	return
 }

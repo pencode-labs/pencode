@@ -98,7 +98,7 @@ func (m *workspaceModel) drawerEvent(c *module.ContentEventContext[appProps, app
 			m.closeQuickOpen(c.World)
 		}
 		m.setDrawer(c.Ref == "drawer-toggle" && !m.drawer.open)
-	case "file-tree", "drawer-tools":
+	case "drawer-file-tree", "drawer-tools":
 		if m.quickOpen {
 			m.closeQuickOpen(c.World)
 		}
@@ -106,9 +106,6 @@ func (m *workspaceModel) drawerEvent(c *module.ContentEventContext[appProps, app
 		m.setDrawer(true)
 	case "drawer-find", "drawer-search":
 		m.openQuickOpen()
-	case "code-graph":
-		m.showEditor()
-		return false
 	default:
 		ref, ok := strings.CutPrefix(c.Ref, "drawer-")
 		if !ok {
@@ -117,7 +114,11 @@ func (m *workspaceModel) drawerEvent(c *module.ContentEventContext[appProps, app
 		if m.quickOpen {
 			m.closeQuickOpen(c.World)
 		}
-		m.setDrawer(false)
+		if ref == "code-graph" {
+			m.showEditor()
+		} else {
+			m.setDrawer(false)
+		}
 		c.Ref, c.Event.ID = ref, ref
 		return false
 	}
@@ -126,6 +127,7 @@ func (m *workspaceModel) drawerEvent(c *module.ContentEventContext[appProps, app
 
 var drawerButtons = [...]struct{ ref, icon, source string }{
 	{"drawer-toggle", "drawer-toggle-icon", "icons/menu.svg"},
+	{"sidebar-collapse", "sidebar-collapse-icon", "icons/chevron-right.svg"},
 	{"drawer-find", "drawer-find-icon", "icons/search.svg"},
 	{"drawer-search", "drawer-search-icon", "icons/search.svg"},
 	{"drawer-status-source-control", "drawer-status-source-control-icon", "icons/git-branch.svg"},

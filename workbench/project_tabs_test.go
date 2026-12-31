@@ -111,7 +111,10 @@ func TestProjectTitlebarDragReordersWithoutSwitching(t *testing.T) {
 	second := &pencodeProject{Path: "/workspace/another-project-with-a-long-path", Name: "Second"}
 	third := &pencodeProject{Path: "/workspace/yet-another-project-with-a-long-path", Name: "Third"}
 	m.projects = append(m.projects, second, third)
-	m.settings.Zoom = 125
+	// Keep all three drag targets visible at 125% alongside the titlebar actions.
+	m.app.GetViewport = func() (int, int) { return 1920, 1080 }
+	app.World.InsertResource(scene.ViewportSize{Width: 1920, Height: 1080, ScaleFactor: 1})
+	m.setZoom(m.fontResources, 125)
 	m.updateActiveContent("unsaved\n")
 	markPencodeRootDirtyByModel(m.fontResources, m)
 	languageInteractionStep(t, app)
@@ -366,7 +369,7 @@ func TestProjectTitlebarFitsNativeControlsAndSearch(t *testing.T) {
 		{name: "macOS", macZoom: pencodeMaxZoom},
 	} {
 		zoom := setup.macZoom
-		for _, width := range []float64{520, 560, 640, 800, 910, 960, 1440} {
+		for _, width := range []float64{520, 560, 640, 768, 800, 801, 910, 960, 1022, 1023, 1440} {
 			t.Run(fmt.Sprintf("%s/zoom=%d/width=%g", setup.name, zoom, width), func(t *testing.T) {
 				class := "pencode-titlebar"
 				inline := ""
@@ -378,8 +381,13 @@ func TestProjectTitlebarFitsNativeControlsAndSearch(t *testing.T) {
 				} else if setup.name == "web" {
 					class += " native-controls"
 				}
-				page := `<html style="font-size:14px"><body><div class="pencode-root"><div class="pencode-content"><header class="` + class + `">
-<div id="switcher" class="pencode-project-switcher" style="` + inline + `"><div id="tabs" class="pencode-project-tabs"><div id="active" class="pencode-project-tab active">
+				rootClass, actions := "pencode-root", ""
+				if width >= narrowWidth {
+					rootClass += " pencode-workspace-root"
+					actions = `<nav id="actions" class="pencode-activity-bar"><button class="pencode-icon-button"></button><button class="pencode-icon-button"></button><span></span></nav>`
+				}
+				page := `<html style="font-size:14px"><body><div class="` + rootClass + `"><div class="pencode-content"><header class="` + class + `">
+<div id="switcher" class="pencode-project-switcher" style="` + inline + `">` + actions + `<div id="tabs" class="pencode-project-tabs"><div id="active" class="pencode-project-tab active">
 <button id="select" class="pencode-project-tab-select"><span id="icon" class="pencode-project-tab-icon" style="` + projectTabIconStyles[0] + `"><span>项</span></span><span id="name" class="pencode-project-tab-name">A very long project name for a narrow window</span></button>
 <button id="close" class="pencode-project-tab-close"></button></div></div><button id="add" class="pencode-icon-button"></button></div>
 <div id="search" class="pencode-titlebar-search"></div></header></div></div></body></html>`
@@ -407,19 +415,25 @@ func TestProjectTitlebarFitsNativeControlsAndSearch(t *testing.T) {
 				}
 				visit(root)
 				tabs, tab, close, add, search := boxes["tabs"].BorderBox(), boxes["active"].BorderBox(), boxes["close"].BorderBox(), boxes["add"].BorderBox(), boxes["search"].BorderBox()
-				if zoom != 0 && tabs.X*float64(zoom)/100 < 88 {
-					t.Fatalf("tabs overlap native controls at %d%%: tabs=%+v", zoom, tabs)
+				start := tabs.X
+				if actions != "" {
+					bar := boxes["actions"].BorderBox()
+					start = bar.X
+					if bar.Width < 58 || bar.X+bar.Width >= tabs.X || tabs.Width < 80 {
+						t.Fatalf("titlebar buttons crowd project tabs: actions=%+v tabs=%+v", bar, tabs)
+					}
 				}
-				if zoom == pencodeDefaultZoom && tabs.X != 88 {
-					t.Fatalf("tabs start at %g, want 88 at default zoom", tabs.X)
+				if zoom != 0 && start*float64(zoom)/100 < 88 {
+					t.Fatalf("project switcher overlaps native controls at %d%%: x=%g", zoom, start)
 				}
-				if setup.name == "web" && tabs.X != 9 {
-					t.Fatalf("web project tabs start at %g, want 9", tabs.X)
+				if zoom == pencodeDefaultZoom && start != 88 || setup.name == "web" && start != 9 {
+					t.Fatalf("unexpected project switcher start at %g", start)
 				}
 				if tabs.Width <= 0 || add.X+add.Width > search.X-.1 || tab.Width > tabs.Width+.1 || close.X+close.Width > tabs.X+tabs.Width+.1 {
 					t.Fatalf("titlebar overlaps or clips controls: tabs=%+v tab=%+v close=%+v add=%+v search=%+v", tabs, tab, close, add, search)
 				}
-				wantWidth := min(120, boxes["switcher"].BorderBox().Width-add.Width-4)
+				switcher := boxes["switcher"].BorderBox()
+				wantWidth := min(120, switcher.X+switcher.Width-tabs.X-add.Width-4)
 				if tab.Width < wantWidth-.1 || tab.Width > wantWidth+.1 {
 					t.Fatalf("project tab width = %g, want %g", tab.Width, wantWidth)
 				}

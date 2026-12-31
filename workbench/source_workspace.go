@@ -62,32 +62,33 @@ type sourceClickBinding struct {
 }
 
 type sourcePanelKey struct {
-	Theme                                    *pencodeTheme
-	Icons                                    *pencodeFileIcons
-	Files, CommitFiles                       *sourceFile
-	Commits                                  *sourceCommit
-	Locale, RepositoryError                  string
-	ChangesWidthStyle                        string
-	Message, Selected, MergeMessage          string
-	Repositories                             sourceRepositoryListKey
-	Changes                                  [3]sourceRowRange
-	Sync                                     sourceSyncStatus
-	First, Visible                           int
-	TreeRevision, HistoryRevision            uint64
-	ChangeRevision                           uint64
-	FileCount, CommitCount, CommitFileCount  int
-	Busy, Modal, HasMore, Multiline, Syncing bool
-	Resizing                                 pencodeResizeTarget
-	Rebasing                                 bool
-	GraphRefreshing, ChangesOnly             bool
+	Icons                                   *pencodeFileIcons
+	Files, CommitFiles                      *sourceFile
+	Commits                                 *sourceCommit
+	RepositoryError                         string
+	ChangesWidthStyle                       string
+	Message, Selected, MergeMessage         string
+	Tools                                   sourceToolsKey
+	Repositories                            sourceRepositoryListKey
+	Changes                                 [3]sourceRowRange
+	Sync                                    sourceSyncStatus
+	First, Visible                          int
+	TreeRevision, HistoryRevision           uint64
+	ChangeRevision                          uint64
+	FileCount, CommitCount, CommitFileCount int
+	Modal, HasMore, Multiline, Syncing      bool
+	Resizing                                pencodeResizeTarget
+	ChangesOnly                             bool
 }
 
 type sourceToolsKey struct {
 	Theme       *pencodeTheme
+	Locale      string
 	Busy        bool
 	Unavailable bool
 	Rebasing    bool
 	Refreshing  bool
+	Open        bool
 }
 
 func sourceFirst[T any](values []T) *T {
@@ -131,6 +132,7 @@ type pencodeSourceControl struct {
 	lastClick                               string
 	OpenID, OpenKey                         string
 	menuCompare                             string
+	toolsMenuStyle                          string
 	MenuHash                                string
 	MenuPath, menuGroup                     string
 	FollowPath                              string
@@ -586,6 +588,7 @@ func (m *workspaceModel) pollSourceResult(s *pencodeSourceControl, project *penc
 					} else {
 						tab.ScrollX, tab.ScrollY, tab.FirstRow = old.ScrollX, old.ScrollY, old.FirstRow
 						s.releaseTab(old)
+						tab.tabOrder = old.tabOrder
 						s.Tabs[i] = tab
 					}
 					found = true
@@ -604,6 +607,7 @@ func (m *workspaceModel) pollSourceResult(s *pencodeSourceControl, project *penc
 					// A double click also consumes the preview slot, even if its
 					// first click's job has not completed yet.
 					s.releaseTab(old)
+					tab.tabOrder = old.tabOrder
 					s.Tabs[i], found = tab, true
 					break
 				}
@@ -695,6 +699,34 @@ func (m *workspaceModel) reloadSourceFiles(project *pencodeProject) {
 	}
 }
 
+// The toolbar is the only Git context menu without a commit or file target.
+func (s *pencodeSourceControl) toolsMenuOpen() bool {
+	return s.MenuOpen && s.MenuHash == "" && s.MenuPath == ""
+}
+
+func (m *workspaceModel) positionSourceToolsMenu(world *module.Content) bool {
+	s := m.sourceState()
+	trigger, _ := world.HTMLNode(m.surface, "sc-tools-more")
+	root, _ := world.HTMLNode(m.surface, "pencode-root")
+	button, visible := trigger.Bounds()
+	area, ok := root.Bounds()
+	if !visible || !ok || s.busy() || s.modal() {
+		s.MenuOpen = false
+		return true
+	}
+	const gap = 4
+	width := min(float32(160), area.Width-2*gap)
+	height := float32(len(s.toolsKey.actions())*27 + 12)
+	x := max(gap, min(button.X+button.Width-area.X, area.Width-gap)-width)
+	y := button.Y + button.Height - area.Y + gap
+	if y+height > area.Height-gap {
+		y = max(gap, button.Y-area.Y-height-gap)
+	}
+	previous := s.toolsMenuStyle
+	s.toolsMenuStyle = languageUnderlineStyle(previous, x, y, width, height)
+	return previous != s.toolsMenuStyle
+}
+
 func (m *workspaceModel) updateSourceControl(world *module.Content, state *input.State) bool {
 	changed := false
 	for _, p := range m.projects {
@@ -742,6 +774,9 @@ func (m *workspaceModel) updateSourceControl(world *module.Content, state *input
 	if !s.visible() && m.bottom.active != pencodePanelSourceControl && !s.modal() {
 		return changed
 	}
+	if s.toolsMenuOpen() {
+		changed = m.positionSourceToolsMenu(world) || changed
+	}
 	if s.BranchMenuOpen {
 		x, y, width, height := s.MenuX, s.MenuY, s.BranchWidth, s.BranchHeight
 		m.positionSourceBranches(world)
@@ -771,7 +806,9 @@ func (m *workspaceModel) updateSourceControl(world *module.Content, state *input
 			changed = true
 		}
 	}
-	if s.MenuOpen && (state.MousePressed(input.MouseLeft) || state.MousePressed(input.MouseRight)) && !m.pointerInsideRefs(world, x, y, []string{"sc-context-menu"}) {
+	if s.MenuOpen && (state.MousePressed(input.MouseLeft) || state.MousePressed(input.MouseRight)) &&
+		!m.pointerInsideRefs(world, x, y, []string{"sc-context-menu"}) &&
+		!(s.toolsMenuOpen() && m.pointerInsideRefs(world, x, y, []string{"sc-tools-more"})) {
 		s.MenuOpen = false
 		changed = true
 	}

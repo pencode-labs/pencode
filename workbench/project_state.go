@@ -16,6 +16,7 @@ import (
 // Session metadata contains no document contents or running process state.
 // It is read on project open and checkpointed for window recovery.
 type pencodeProjectState struct {
+	EditorMain                  *editorPaneID     `json:"editorMain,omitempty"`
 	ExpandedDirs                map[string]bool   `json:"expandedDirs,omitempty"`
 	ActivePath                  string            `json:"activePath,omitempty"`
 	Repository                  string            `json:"repository,omitempty"`
@@ -25,8 +26,10 @@ type pencodeProjectState struct {
 	SourceRepositoriesWidth     string            `json:"sourceRepositoriesWidth,omitempty"`
 	OutputSource                string            `json:"outputSource,omitempty"`
 	OutputFilter                string            `json:"outputFilter,omitempty"`
+	EditorPanes                 []editorPaneState `json:"editorPanes,omitempty"`
 	Tabs                        []pencodeTabState `json:"tabs,omitempty"`
 	TreePosition                float32           `json:"treePosition,omitempty"`
+	Dock                        dockLayout        `json:"dock,omitzero"`
 	Panel                       pencodePanel      `json:"panel"`
 	SidebarHidden               bool              `json:"sidebarHidden,omitempty"`
 	SourceRepositoriesCollapsed bool              `json:"sourceRepositoriesCollapsed,omitempty"`
@@ -90,9 +93,17 @@ func (m *workspaceModel) captureProjectState(p *pencodeProject) pencodeProjectSt
 	state := pencodeProjectState{
 		ExpandedDirs: p.ExpandedDirs, ActivePath: p.ActivePath, Repository: p.sourceControl.Snapshot.Repository.Root,
 		TreePosition: p.tree.position, AllDirectoriesCollapsed: p.AllDirectoriesCollapsed,
-		SidebarHidden: p.sidebarCollapsed, SidebarWidth: layout.sidebarWidth, PanelHeight: layout.panelHeight,
+		Dock: layout.dock, SidebarHidden: p.sidebarCollapsed, SidebarWidth: layout.sidebarWidth, PanelHeight: layout.panelHeight,
 		SourceChangesWidth: layout.changesWidth, Panel: layout.panel, OutputFilter: layout.filter,
 		SourceRepositoriesWidth: p.sourceControl.RepositoriesWidthStyle, SourceRepositoriesCollapsed: p.sourceControl.RepositoriesCollapsed,
+	}
+	if g := p.view.editors; g != nil && len(g.panes) > 0 {
+		main := g.main.editorPaneID
+		state.EditorMain = &main
+		state.EditorPanes = make([]editorPaneState, 0, len(g.panes))
+		for _, pane := range g.panes {
+			state.EditorPanes = append(state.EditorPanes, pane.editorPaneState)
+		}
 	}
 	if layout.source != nil {
 		state.OutputSource = layout.source.Name
@@ -162,6 +173,25 @@ func (m *workspaceModel) applyProjectState(p *pencodeProject, state *pencodeProj
 	p.sourceControl.RepositoriesWidthStyle = state.SourceRepositoriesWidth
 	p.sourceControl.RepositoriesCollapsed = state.SourceRepositoriesCollapsed
 	p.sidebarCollapsed = !p.Loose && state.SidebarHidden
+	p.view.editors = nil
+	for _, pane := range state.EditorPanes {
+		if pane.Target > dockEditor || pane.Edge < dockLeft || pane.Edge > dockBottom || pane.Share < 1200 || pane.Share > 8800 || pane.editorPaneID == (editorPaneID{}) {
+			continue
+		}
+		if p.view.editors == nil {
+			p.view.editors = &editorGroups{}
+			if state.EditorMain != nil {
+				p.view.editors.main.editorPaneID = *state.EditorMain
+			}
+		}
+		if g := p.view.editors; g.byID[pane.editorPaneID] == nil {
+			g.add(pane)
+		}
+	}
+	m.dock = workbenchDock{}
+	if state.Dock.valid() {
+		m.dock.layout = state.Dock
+	}
 	m.sidebarWidthStyle = ""
 	if width := paneWidth(state.SidebarWidth); width > 0 {
 		m.sidebarWidthStyle = paneSizeStyle(state.SidebarWidth, "width:", int(width), "px;")

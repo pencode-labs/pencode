@@ -74,12 +74,24 @@ func checkFileDragPreview(t *testing.T, model *workspaceModel, name string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	_, hidden := node.Attribute("hidden")
 	if name == "" {
-		if !strings.Contains(source, " hidden=") {
+		if !hidden {
 			t.Fatalf("inactive drag preview is visible: %s", source)
 		}
-	} else if strings.Contains(source, " hidden=") || !strings.Contains(source, ">"+name+"</span>") {
+	} else if hidden || !strings.Contains(source, ">"+name+"</span>") {
 		t.Fatalf("drag preview does not show %q: %s", name, source)
+	}
+}
+
+func checkFileDragDestination(t *testing.T, model *workspaceModel, name string) {
+	t.Helper()
+	preview := editorContextBounds(t, model, "file-drag-preview")
+	leaf := editorContextBounds(t, model, "file-drag-directory")
+	node, _ := model.fontResources.HTMLNode(model.surface, "file-drag-directory")
+	html, _ := node.Serialize()
+	if !strings.Contains(html, ">"+name+"</strong>") || leaf.X < preview.X || leaf.X+leaf.Width > preview.X+preview.Width+1 || leaf.Y+leaf.Height > preview.Y+preview.Height+1 {
+		t.Fatalf("destination %q missing or clipped: %s, %+v in %+v", name, html, leaf, preview)
 	}
 }
 
@@ -101,6 +113,7 @@ func TestFileDragMovesBuffersAndFolderToRoot(t *testing.T) {
 			checkFileDragPreview(t, model, "")
 			fileDragOver(t, app, model, state, model.projectTreeRowID(project, "target"))
 			checkFileDragPreview(t, model, "main.go")
+			checkFileDragDestination(t, model, "target")
 			if !model.fileDrag.isTarget(project, "target") {
 				t.Fatal("folder was not selected as the drop target")
 			}
@@ -127,6 +140,7 @@ func TestFileDragMovesBuffersAndFolderToRoot(t *testing.T) {
 			fileDragStart(t, app, model, state, model.projectTreeRowID(project, "target/src"))
 			fileDragOver(t, app, model, state, "sidebar-actions")
 			checkFileDragPreview(t, model, "src")
+			checkFileDragDestination(t, model, project.Name)
 			fileDragRelease(t, app, state)
 			waitFileDragTransfer(t, app, model, project)
 			if content, err := os.ReadFile(filepath.Join(project.Path, "src/nested/note.txt")); err != nil || string(content) != "note" {

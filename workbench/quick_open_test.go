@@ -48,7 +48,7 @@ func TestTitlebarSearchResultLayout(t *testing.T) {
 			}
 			row, label := bounds("quick-row-0"), bounds("quick-label-0")
 			if width*100 < zoom*narrowWidth {
-				bar, path, icon := bounds("activity-bar"), bounds("quick-path-0"), bounds("quick-icon-0")
+				bar, path, icon := bounds("drawer-bar"), bounds("quick-path-0"), bounds("quick-icon-0")
 				if !model.drawer.open || panel.X != bar.Width || panel.Width != 380-bar.Width ||
 					row.Height < 44 || row.X < panel.X || row.X+row.Width > panel.X+panel.Width ||
 					icon.X < row.X || icon.X+icon.Width >= label.X || icon.Y < row.Y || icon.Y+icon.Height > row.Y+row.Height ||

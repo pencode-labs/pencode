@@ -1,4 +1,6 @@
-# Pencode CS v34
+# Pencode CS v35
+
+v35 增加 ResourceUpload，桌面和浏览器可将外部文件或目录拖入远程文件树。客户端和服务端需同时更新。
 
 v34 的 ExtensionInfo 包含扩展图标路径和 SVG 数据，禁用的扩展也可展示图标。客户端和服务端需同时更新。
 
@@ -45,7 +47,7 @@ GUI 和无头服务通过有序双向字节流通信。本地传输是子进程�
 | 偏移 | 长度 | 内容 |
 | --- | --- | --- |
 | 0 | 4 | `pcs\0` |
-| 4 | 2 | 协议版本，当前 34 |
+| 4 | 2 | 协议版本，当前 35 |
 | 6 | 2 | Kind，见 protocol.go |
 | 8 | 8 | 非零 request ID |
 | 16 | 4 | 保留的 stream ID，当前必须为 0 |
@@ -74,12 +76,15 @@ v10 为 WorkspaceWatch 增加独立游标、工作区相对路径事件和完整
 | ResourceRename | workspace:u64, from:string, to:string | 空 |
 | ResourceTransfer | source:u64, target:u64, from:string, directory:string, flags:u32 | destination:string |
 | ResourceImport | target:u64, source:string, directory:string, overwrite:u32 | destination:string |
+| ResourceUpload | target:u64, uploadID:u64, flags:u32, [destination:string], data | 提交临时附件时返回 path:string，其余为空 |
 
 directory 只接受 0/1；DocumentOpen mode 接受 0（路径）、1（检查文本）、2（用户确认以文本打开）；ResourceTransfer flags 的 bit 0 表示移动，bit 1 表示碰撞时生成副本名称。DocumentMove 在文件系统移动完成后重定位打开的文档，保留其未保存缓冲和磁盘基线。二进制文件打开只校验普通文件，返回零文档 ID 和空内容。
 
 DocumentRead 的 `before` 只接受 0/1。为 1 时，指定偏移是所读分段的排他终点。返回的 `line` 和 `column` 是实际分段起点的零基行号和 Unicode 码点列号，换行按 LF 计数，包含未保存编辑。
 
 v12 新增 ResourceImport：source 是服务端主机的绝对原生路径，directory 是目标工作区内的目录，overwrite 只接受 0/1。未确认覆盖时遇到同名资源返回 Conflict；确认后目录合并，同名文件替换。GUI 只在本地工作区将系统剪贴板文件传给此请求，远端工作区不能使用本机路径。GUI 与 server 必须同时更新。
+
+ResourceUpload 每个请求最多 1 MiB，每个工作区同时暂存一项。非零 uploadID 由客户端分配。flags 的 bit 0 开始传输并附带工作区内的目标路径（含文件名），bit 1 表示已确认覆盖，仅可与开始标记一起使用，bit 2 提交，bit 3 单独使用表示取消。bit 4 与开始标记一起使用表示临时附件，仅接受单个普通文件，destination 仅含文件名。服务端将附件保存在独立临时目录，提交时返回绝对路径，关闭工作区或断开连接时删除。data 是按父目录优先顺序排列的记录，每项为 `relative:string, mode:u32, size:u64` 后跟 size 字节原始数据。首项路径为空，其余相对于首项，mode 只含 Go 的 ModeDir 和权限位，目录大小为零。记录头必须完整，文件内容可以跨请求。服务端在开始和提交时检查冲突，合并目录时沿用 ResourceImport 的覆盖规则。取消、关闭工作区或断开连接时清理未提交的暂存项。
 
 路径相对于工作区，采用 `/`，禁止绝对路径、`..`、反斜杠和 NUL；DirectoryRead 额外允许 `.`。DocumentOpen 的工作区 ID 为 0 时使用绝对路径，服务端为独立文档持有其父目录句柄，关闭文档时释放。工作区根目录由服务端规范化并通过 os.Root 持有；WorkspaceOpen 的 `~` 和 `~/...` 在服务端展开，绝不使用 GUI 的 home。文档初始版本为 1，每个有效 Change 递增一次；范围为 UTF-8 字节边界。每份 GUI 增量作为一个 DocumentChange 发送，可包含多个 Data 帧，只在完整请求到达后原子应用并确认一次版本；合并 GUI 编辑时不得跳过版本确认。v13 移除打开文本文件的大小上限：超过 4 MiB 的文件保留磁盘句柄，首次和 DocumentRead 每次只读取最多 64 KiB 的 UTF-8 分段，优先在换行处结束；超长行仍有界。offset 与 size 为 64 位逻辑字节偏移及文档总字节数，DocumentChange 的 start/end 相对于 pageOffset，普通文档的 pageOffset 为零。修改保存在磁盘编辑暂存文件及分段引用中，切换分段不保存原文件；DocumentSave 流式原子写回所有内容，并检查文件身份、大小及修改时间以检测外部变更。GUI 的分段模式仅对当前段执行查找、撤销与语法高亮，不把部分内容发送给 LSP。超过 4 MiB 的强制文本模式仍要求各分段是有效 UTF-8。连接关闭释放大文件句柄和暂存修改。普通内存文档保留每连接 128 MiB 总量、128 个文档及 32 个工作区预算；这些不等于进程 RSS 上限。
 

@@ -26,6 +26,8 @@ func TestEditorPointerCursor(t *testing.T) {
 		}
 		editor := editorContextBounds(t, model, "editor")
 		move(editor.X+editor.Width/2, editor.Y+editor.Height/2, input.CursorText)
+		status := editorContextBounds(t, model, "status-details")
+		move(status.X+status.Width/2, status.Y+status.Height/2, input.CursorText)
 		// The line-number gutter keeps its normal pointer.
 		body := editorContextBounds(t, model, "editor-body")
 		move(body.X+8, body.Y+body.Height/2, input.CursorDefault)

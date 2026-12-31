@@ -43,15 +43,16 @@ type pencodeExtensionUIState struct {
 	revealNotifications bool
 }
 type pencodeExtensionSurfaceProps struct {
-	Surface  *pencodeExtensionSurface
-	Theme    *pencodeTheme
-	Icons    *pencodeFileIcons
-	Revision uint64
-	Visible  bool
+	Surface     *pencodeExtensionSurface
+	Theme       *pencodeTheme
+	Icons       *pencodeFileIcons
+	EditorStyle string
+	Revision    uint64
+	Visible     bool
 }
 type pencodeExtensionFocus struct {
 	inputLinks            *pencodeInputLinks
-	ref, id               string
+	ref, id, dropID       string
 	submit                string
 	style                 string
 	caret                 string
@@ -62,6 +63,7 @@ type pencodeExtensionFocus struct {
 	autosize              bool
 	completion            bool
 	pasteImages           bool
+	pickFiles             bool
 	placeCaret            bool
 	selectText            bool
 	openExtensionSettings bool
@@ -531,6 +533,10 @@ func (s *pencodeExtensionSurface) setView(view *peb.EditorView) error {
 				}
 				completion, _ := node.Attr("data-pencode-completion")
 				_, pasteImages := node.Attr("data-pencode-paste-images")
+				dropID, pasteFiles := node.Attr("data-pencode-paste-files")
+				if pasteFiles && dropID == "" {
+					dropID = id
+				}
 				caret, _ := node.Attr("data-pencode-caret")
 				var inputLinks *pencodeInputLinks
 				if _, enabled := node.Attr("data-pencode-markdown-links"); enabled && node.Data == "textarea" {
@@ -552,7 +558,7 @@ func (s *pencodeExtensionSurface) setView(view *peb.EditorView) error {
 					}
 				}
 				role, _ := node.Attr("role")
-				focus = append(focus, pencodeExtensionFocus{ref: ref, id: id, submit: submit, showOutput: showOutput, autosize: node.Data == "textarea" && autosize, style: style, completion: completion == "true", pasteImages: pasteImages, caret: caret, placeCaret: placeCaret, inputLinks: inputLinks, selectText: node.Data == "a" || role == "link", terminalCommand: terminalCommand, terminalCWD: terminalCWD, openExtensionSettings: openExtensionSettings})
+				focus = append(focus, pencodeExtensionFocus{ref: ref, id: id, submit: submit, showOutput: showOutput, pickFiles: node.Data == "button" && action == "pick-files", autosize: node.Data == "textarea" && autosize, style: style, completion: completion == "true", pasteImages: pasteImages, dropID: dropID, caret: caret, placeCaret: placeCaret, inputLinks: inputLinks, selectText: node.Data == "a" || role == "link", terminalCommand: terminalCommand, terminalCWD: terminalCWD, openExtensionSettings: openExtensionSettings})
 			}
 		}
 	}); err != nil {
@@ -607,7 +613,7 @@ func (s *pencodeExtensionSurface) setView(view *peb.EditorView) error {
 			for _, f := range surface.focus {
 				target.Attr(f.ref, "id", f.id)
 				target.Event(f.ref, htmlui.EventFocus)
-				if f.showOutput || f.terminalCommand != "" || f.openExtensionSettings {
+				if f.showOutput || f.pickFiles || f.terminalCommand != "" || f.openExtensionSettings {
 					target.Event(f.ref, htmlui.EventClick)
 				}
 			}
@@ -672,6 +678,10 @@ func (s *pencodeExtensionSurface) setView(view *peb.EditorView) error {
 				for _, f := range surface.focus {
 					if f.ref != c.Ref {
 						continue
+					}
+					if f.pickFiles {
+						surface.pickFiles(peb.EditorEvent{Kind: "pick", Ref: f.ref})
+						return
 					}
 					if f.showOutput {
 						p := &surface.model.bottom
@@ -937,7 +947,7 @@ func (s *pencodeExtensionSurface) live() bool {
 	}
 	state := &s.model.actions.ui
 	if s.ui.Kind == peb.EditorTab {
-		return state.editor == s
+		return state.editor == s || s.model.surfacePane(s) != nil
 	}
 	if s.ui.Kind == peb.Notification {
 		for _, candidate := range state.surfaces {
@@ -1021,6 +1031,9 @@ func newExtensionSurfaceDefinition() (*htmlui.Definition[pencodeExtensionSurface
 				view.Attr("severity-icon", "alt", label)
 			case peb.EditorTab:
 				class = "pencode-extension-editor"
+				if c.Props.EditorStyle != "" {
+					view.Attr("surface", "style", c.Props.EditorStyle)
+				}
 				view.Attr("header", "hidden", "")
 			}
 			if s.ui.Kind != peb.Panel && s.ui.Kind != peb.Notification && s.ui.Kind != peb.EditorTab {
@@ -1070,7 +1083,7 @@ func (model *workspaceModel) refreshExtensionSurface(s *pencodeExtensionSurface)
 			continue
 		}
 		world.Mut[htmlui.Component[pencodeExtensionSurfaceProps, struct{}]](entity).Props = pencodeExtensionSurfaceProps{
-			Surface: s, Theme: model.workbenchTheme, Icons: model.fileIcons, Revision: s.revision, Visible: s.live(),
+			Surface: s, Theme: model.workbenchTheme, Icons: model.fileIcons, Revision: s.revision, Visible: s.live(), EditorStyle: component.Props.EditorStyle,
 		}
 		world.UpdateState[pencodeExtensionSurfaceProps, struct{}](entity, func(*struct{}) {})
 		if model.app != nil {
@@ -1085,6 +1098,7 @@ func (model *workspaceModel) renderExtensionUI(view *htmlui.View) {
 	state := &model.actions.ui
 	dialog := state.overlay != nil && state.overlay.ui.Kind == peb.Dialog
 	setPanelVisible(view, "extension-modal-shade", dialog)
+	showEditor := state.editor != nil
 	for _, s := range state.surfaces {
 		if s.view != nil && s.theme != model.workbenchTheme {
 			if err := s.setView(s.view); err != nil {
@@ -1092,18 +1106,23 @@ func (model *workspaceModel) renderExtensionUI(view *htmlui.View) {
 			}
 		}
 		slot := "extension-overlays"
+		var editorStyle string
 		if s.ui.Kind == peb.Panel {
 			slot = "extension-pane"
 		} else if s.ui.Kind == peb.Notification {
 			slot = "extension-notifications"
 		} else if s.ui.Kind == peb.EditorTab {
 			slot = "extension-editor"
+			if p := model.surfacePane(s); p != nil {
+				editorStyle = p.body
+				showEditor = true
+			}
 		}
-		view.AppendComponentChild(slot, componentKey(s.rootID), state.wrapper, pencodeExtensionSurfaceProps{Surface: s, Theme: model.workbenchTheme, Icons: model.fileIcons, Revision: s.revision, Visible: s.live()}, struct{}{})
+		view.AppendComponentChild(slot, componentKey(s.rootID), state.wrapper, pencodeExtensionSurfaceProps{Surface: s, Theme: model.workbenchTheme, Icons: model.fileIcons, Revision: s.revision, Visible: s.live(), EditorStyle: editorStyle}, struct{}{})
 	}
 	setPanelVisible(view, "extension-pane", model.bottom.active == pencodePanelExtension)
 	model.renderPanelFind(view)
-	setPanelVisible(view, "extension-editor", state.editor != nil)
+	setPanelVisible(view, "extension-editor", showEditor)
 }
 
 func (model *workspaceModel) closeExtensionSurface(s *pencodeExtensionSurface, reason string, restore bool) {
@@ -1406,7 +1425,7 @@ func (model *workspaceModel) syncExtensionUI(world *module.Content) (scrollChang
 			}
 		}
 		for _, f := range s.focus {
-			if f.submit != "" || f.completion || f.pasteImages || f.inputLinks != nil || s.ui.Kind != peb.Panel && s.ui.Kind != peb.EditorTab {
+			if f.submit != "" || f.completion || f.pasteImages || f.dropID != "" || f.inputLinks != nil || s.ui.Kind != peb.Panel && s.ui.Kind != peb.EditorTab {
 				s.bindKeys(world, f.id)
 			}
 		}
@@ -1598,7 +1617,7 @@ func (s *pencodeExtensionSurface) interceptKeys(state *input.State) bool {
 	if !s.live() || state.Composing() {
 		return false
 	}
-	if s.interceptImagePaste(state, readClipboardImage) {
+	if s.interceptPaste(state, readClipboardFiles, readClipboardImage) {
 		return true
 	}
 	if s.interceptCompletion(state) {

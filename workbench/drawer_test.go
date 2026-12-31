@@ -36,6 +36,7 @@ func TestNarrowWorkbench(t *testing.T) {
 	m.bottom.heightStyle = "height:212px;max-height:75%;"
 	for _, w := range []int{320, 350, 390, 430, 700, 767} {
 		resize(w, 740)
+		checkEditorStatus(t, m)
 		ed := bounds("editor-panel")
 		menu, projects, search := bounds("drawer-toggle"), bounds("project-switcher"), bounds("drawer-find")
 		if ed.Width < float32(w-4) || ed.Height < 690 || menu.X+menu.Width > projects.X || projects.X+projects.Width > search.X || search.X+search.Width > float32(w) {
@@ -48,7 +49,7 @@ func TestNarrowWorkbench(t *testing.T) {
 			t.Fatalf("drawer not sliding: %+v", mid)
 		}
 		finish()
-		nav, tree, bar := bounds("navigation"), bounds("sidebar"), bounds("activity-bar")
+		nav, tree, bar := bounds("navigation"), bounds("sidebar"), bounds("drawer-bar")
 		row := bounds(m.projectTreeRowID(project, "main.go"))
 		if nav.X != 0 || nav.Width > float32(w-42) || tree.X+tree.Width > nav.X+nav.Width+1 || tree.X < bar.X+bar.Width || row.Height != 44 || ed != bounds("editor-panel") {
 			t.Fatalf("%dpx drawer: navigation=%v tree=%v bar=%v row=%v", w, nav, tree, bar, row)
@@ -66,6 +67,11 @@ func TestNarrowWorkbench(t *testing.T) {
 		t.Fatal("768px should use the desktop sidebar")
 	}
 	resize(350, 740)
+	click("drawer-toggle")
+	click("sidebar-collapse")
+	if m.drawer.open {
+		t.Fatal("collapse button did not close the drawer")
+	}
 	swipe(5, 110)
 	if !m.drawer.open {
 		t.Fatal("edge swipe did not open navigation")
@@ -91,7 +97,7 @@ func TestNarrowWorkbench(t *testing.T) {
 		t.Fatalf("output not fullscreen: %+v", panel)
 	}
 	click("drawer-toggle")
-	click("file-tree")
+	click("drawer-file-tree")
 	click(m.projectTreeRowID(project, "main.go"))
 	if m.drawer.open || m.bottom.active != pencodePanelClosed {
 		t.Fatal("opening a file did not return to editor")
@@ -150,11 +156,18 @@ func TestNarrowWorkbench(t *testing.T) {
 	if m.bottom.active != pencodePanelSourceControl || bounds("bottom-panel").Height < 690 {
 		t.Fatal("source control not fullscreen")
 	}
+	click("drawer-toggle")
+	click("drawer-code-graph")
+	if m.drawer.open || m.bottom.active != pencodePanelClosed || m.sourceState().Active != "code-graph" {
+		t.Fatal("code graph did not open in the editor")
+	}
+	click("drawer-toggle")
+	click("drawer-status-source-control")
 	resize(1280, 800)
 	if m.drawer.narrow || project.sidebarCollapsed || bounds("sidebar").Width != 310 || bounds("bottom-panel").Height != 212 {
 		t.Fatal("desktop preferences were lost")
 	}
-	for _, id := range []string{"drawer-actions", "drawer-shade"} {
+	for _, id := range []string{"drawer-actions", "drawer-shade", "drawer-bar", "sidebar-collapse"} {
 		node, _ := m.fontResources.HTMLNode(m.surface, id)
 		if rect, ok := node.Bounds(); ok {
 			t.Fatalf("%s still covers desktop at %v", id, rect)

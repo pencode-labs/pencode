@@ -228,7 +228,7 @@ func (model *workspaceModel) updateStatusActionContext(world *module.Content, st
 	x, y := pointer.X/zoom, pointer.Y/zoom
 	for _, row := range model.actions.rows {
 		a := row.Action
-		if a.Location == peb.StatusBar && strings.HasPrefix(a.ID, "extensions/") && model.pointerInsideRefs(world, x, y, []string{row.Ref}) {
+		if a.Location == peb.StatusBar && strings.HasPrefix(a.ID, "extensions/") && model.statusButtonHit(world, row.Ref, x, y) {
 			return model.invokeAction(world, a.ID+peb.StatusBarContextMenuSuffix, a.ID)
 		}
 	}

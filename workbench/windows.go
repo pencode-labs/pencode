@@ -163,6 +163,7 @@ func (w *pencodeWindow) fingerprint(m *workspaceModel) uint64 {
 	windowHash(&h, m.activeProjectIndex)
 	windowHash(&h, m.viewportWidth)
 	windowHash(&h, m.viewportHeight)
+	windowHash(&h, m.dock.layout)
 	windowHash(&h, m.sidebarWidthStyle)
 	windowHash(&h, m.sourceChangesWidthStyle)
 	windowHash(&h, m.bottom.heightStyle)
@@ -179,6 +180,12 @@ func (w *pencodeWindow) fingerprint(m *workspaceModel) uint64 {
 		windowHash(&h, p != m.activeProjectState() && p.terminals != nil && p.terminals.visible)
 		windowHash(&h, p.Loose)
 		windowHash(&h, p.sidebarCollapsed)
+		if g := p.view.editors; g != nil {
+			windowHash(&h, g.main.editorPaneID)
+			for _, pane := range g.panes {
+				windowHash(&h, pane.editorPaneState)
+			}
+		}
 		windowHash(&h, p.ActivePath)
 		windowHash(&h, p.AllDirectoriesCollapsed)
 		windowHash(&h, p.tree.position)
@@ -204,6 +211,20 @@ func (w *pencodeWindow) fingerprint(m *workspaceModel) uint64 {
 		}
 	}
 	return h.Sum64()
+}
+
+// Commit on release, including when the next frame would be after shutdown.
+func (m *workspaceModel) commitLayout() {
+	if m.session == nil {
+		return
+	}
+	if p := m.activeProjectState(); p != nil {
+		m.saveProjectState(p)
+	}
+	if w := m.session.window; w != nil {
+		w.due = time.Now()
+		m.session.checkpointWindow(m)
+	}
 }
 
 func (s *Session) checkpointWindow(m *workspaceModel) {

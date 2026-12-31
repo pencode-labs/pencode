@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -148,6 +149,7 @@ func TestFileTreeMultiSelectionActions(t *testing.T) {
 	if !slices.Equal(model.fileContext.paths, moved) {
 		t.Fatalf("delete confirmation missed the moved selection: %+v", model.fileContext)
 	}
+	checkFileConfirmation(t, model, "永久删除？", fmt.Sprintf(model.tr("已选择 %d 项"), len(moved)), strings.Join(moved, "\n"), "删除")
 	editorContextClick(t, app, model, state, "file-dialog-submit")
 	if err := awaitFileIO(t, model); err != nil {
 		t.Fatal(err)

@@ -22,6 +22,12 @@ type highlightDocument interface {
 	Close()
 }
 
+type editorPaneHighlighter struct {
+	worker  *latestWorker[pencodeHighlightJob, pencodeHighlightResult]
+	cancel  context.CancelFunc
+	pending *editorPane
+}
+
 type pencodeHighlightJob struct {
 	theme             *syntax.Theme
 	file              *openFile // Identity only; the worker never dereferences UI state.
@@ -220,12 +226,25 @@ func processPencodeHighlight(document highlightDocument, job pencodeHighlightJob
 	return true
 }
 
-func (model *workspaceModel) submitHighlight(file *openFile) {
+func fileHighlightJob(file *openFile) pencodeHighlightJob {
 	job := pencodeHighlightJob{file: file, path: file.Path, documentText: file.snapshot()}
 	if file.buffer.MatchesSnapshot(file.snapshot()) {
 		job.counted, job.lines, job.characters = true, file.buffer.Lines(), file.buffer.Runes()
 	}
-	model.submitHighlightJob(job)
+	return job
+}
+
+func (model *workspaceModel) submitHighlight(file *openFile) {
+	model.submitHighlightJob(fileHighlightJob(file))
+}
+
+func (model *workspaceModel) newHighlightWorker() (*latestWorker[pencodeHighlightJob, pencodeHighlightResult], context.CancelFunc) {
+	ctx, cancel := context.WithCancel(context.Background())
+	document := model.backend.NewSyntax(ctx)
+	worker := newLatestWorker(func(job pencodeHighlightJob, result *pencodeHighlightResult) bool {
+		return processPencodeHighlight(document, job, result)
+	}, resetPencodeHighlightResult, document.Close, model.backgroundWake())
+	return worker, cancel
 }
 
 func (model *workspaceModel) submitHighlightJob(job pencodeHighlightJob) {
@@ -233,14 +252,7 @@ func (model *workspaceModel) submitHighlightJob(job pencodeHighlightJob) {
 		return
 	}
 	if model.highlightWorker == nil {
-		ctx, cancel := context.WithCancel(context.Background())
-		model.highlightCancel = cancel
-		document := model.backend.NewSyntax(ctx)
-		model.highlightWorker = newLatestWorker(func(job pencodeHighlightJob, result *pencodeHighlightResult) bool {
-			return processPencodeHighlight(document, job, result)
-		}, resetPencodeHighlightResult, func() {
-			document.Close()
-		}, model.backgroundWake())
+		model.highlightWorker, model.highlightCancel = model.newHighlightWorker()
 	}
 	model.syntaxMemoryDue = time.Time{}
 	model.highlightRevision++
@@ -273,6 +285,7 @@ func (model *workspaceModel) pollHighlight() bool {
 			model.syntaxDefinitions != job.definitions || !model.textEditorActive() || model.highlightPending {
 			return
 		}
+		model.cacheFileHighlight(result, nil)
 		model.highlightedPath, model.highlightedContent, model.highlighted = job.path, job.documentText, true
 		model.highlightScratch, result.spans = result.spans, model.highlightScratch
 		index := &model.editor.brackets
@@ -284,17 +297,6 @@ func (model *workspaceModel) pollHighlight() bool {
 		format := model.tr("行 %d · %d 字符")
 		if job.lineInfoFormat != format {
 			model.lineInfo = fmt.Sprintf(format, result.lines, result.characters)
-		}
-		if result.err != nil {
-			model.status = fmt.Sprintf(model.tr("语法解析失败：%v"), result.err)
-		} else {
-			if model.highlightCache == nil {
-				model.highlightCache = &pencodeHighlightCache{}
-			}
-			model.highlightCache.put(pencodeHighlightCacheEntry{
-				file: file, source: job.documentText, theme: job.theme, definitions: job.definitions,
-				spans: model.highlightScratch, brackets: model.editor.brackets.items, lines: result.lines, characters: result.characters, lineInfo: model.lineInfo, lineInfoFormat: model.tr("行 %d · %d 字符"),
-			})
 		}
 		// Retire references from the live field before returning the previous
 		// paint buffer to the worker, which may start another tokenization immediately.
@@ -310,6 +312,30 @@ func (model *workspaceModel) pollHighlight() bool {
 	return changed
 }
 
+func (m *workspaceModel) cacheFileHighlight(result *pencodeHighlightResult, pane *editorPane) {
+	job := result.job
+	if result.err != nil && pane == nil {
+		m.status = fmt.Sprintf(m.tr("语法解析失败：%v"), result.err)
+		return
+	}
+	if m.highlightCache == nil {
+		m.highlightCache = &pencodeHighlightCache{}
+	}
+	// When visible files exceed the cache budget, keep just the pane's spans
+	// locally so they cannot repeatedly evict one another. Remember failed
+	// snapshots too, to avoid submitting them on every frame.
+	if pane != nil && (result.err != nil || m.highlightCache.spans+len(result.spans)+len(result.brackets.items) > pencodeHighlightCacheSpanLimit) {
+		pane.paint = &pencodeHighlightCacheEntry{file: job.file, source: job.documentText, theme: job.theme, definitions: job.definitions, spans: result.spans}
+		result.spans = nil
+		return
+	}
+	m.highlightCache.put(pencodeHighlightCacheEntry{
+		file: job.file, source: job.documentText, theme: job.theme, definitions: job.definitions,
+		spans: result.spans, brackets: result.brackets.items, lines: result.lines, characters: result.characters,
+		lineInfo: result.lineInfo, lineInfoFormat: job.lineInfoFormat,
+	})
+}
+
 func (model *workspaceModel) releaseSyntaxWorker() {
 	model.highlightRevision++
 	model.highlightRequest = pencodeHighlightJob{}
@@ -319,6 +345,11 @@ func (model *workspaceModel) releaseSyntaxWorker() {
 }
 
 func (model *workspaceModel) closeHighlightWorker() {
+	if h := &model.paneHighlight; h.worker != nil {
+		h.cancel()
+		h.worker.close()
+		*h = editorPaneHighlighter{}
+	}
 	if model.highlightWorker != nil {
 		if model.highlightCancel != nil {
 			model.highlightCancel()

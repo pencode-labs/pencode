@@ -139,40 +139,12 @@ func (editor *pencodeEditor) syncText(world *module.Content, surface ecs.Entity,
 	if !world.IsAlive(editor.text) {
 		editor.text, _ = world.FindPart[engineui.ValuePart, scene.Text2D](editor.control)
 	}
-	if model.workbenchTheme != nil && editor.control != 0 {
-		model.workbenchTheme.editorColors.apply(world, editor.control)
-	}
 	if control := world.Mut[html.Control](editor.control); control != nil {
 		control.ReadOnly = file.pageLoading
 	}
-	font := model.codeFont()
-	if binding := world.Mut[html.ControlTextFont](editor.control); binding != nil {
-		binding.Font = font
-	} else {
-		_ = world.Insert(editor.control, html.ControlTextFont{Font: font})
-	}
-	valueText := world.Mut[scene.Text2D](editor.text)
-	ok := valueText != nil
-	if !ok {
+	valueText := model.bindCodeText(world, editor.control, editor.text, file)
+	if valueText == nil {
 		return
-	}
-	valueText.Index = file.snapshotBuffer()
-	if font != nil {
-		valueText.Font = font
-	}
-	if width, ok := world.ControlTextTabWidth(editor.control, valueText); ok {
-		valueText.TabWidth = width
-	}
-	if textarea := world.Mut[engineui.Textarea](editor.control); textarea != nil {
-		textarea.CaptureTab = true
-		textarea.WheelStep = valueText.LineHeight * pencodeEditorWheelLines
-		textarea.WrapTokens = true
-		textarea.SelectTokens = true
-		textarea.WrapWidthPercent = float32(model.settings.EditorWidth)
-		if link, ok := world.Get[html.ControlText](editor.text); ok {
-			valueText.WrapMode = scene.TextWrapTokens
-			valueText.WrapWidth = link.Content.Width * textarea.WrapWidthPercent / 100
-		}
 	}
 	guideColor := graphics.ColorRGBA{}
 	if model.workbenchTheme != nil {
@@ -221,6 +193,47 @@ func (editor *pencodeEditor) syncText(world *module.Content, surface ecs.Entity,
 	editor.syncFolds(model, valueText, file, field.Caret, field.Anchor, field.Composition != "")
 	editor.syncDiagnosticLayout(world, model, valueText)
 	editor.syncCaretStatus(world, surface, model)
+}
+
+func (model *workspaceModel) bindCodeText(world *module.Content, control, entity ecs.Entity, file *openFile) *scene.Text2D {
+	if model.workbenchTheme != nil && control != 0 {
+		model.workbenchTheme.editorColors.apply(world, control)
+	}
+	font := model.codeFont()
+	if binding := world.Mut[html.ControlTextFont](control); binding != nil {
+		binding.Font = font
+	} else {
+		_ = world.Insert(control, html.ControlTextFont{Font: font})
+	}
+	valueText := world.Mut[scene.Text2D](entity)
+	if valueText == nil {
+		return nil
+	}
+	valueText.Index = file.snapshotBuffer()
+	if font != nil {
+		valueText.Font = font
+	}
+	if width, ok := world.ControlTextTabWidth(control, valueText); ok {
+		valueText.TabWidth = width
+	}
+	if textarea := world.Mut[engineui.Textarea](control); textarea != nil {
+		textarea.CaptureTab = true
+		textarea.WheelStep = valueText.LineHeight * pencodeEditorWheelLines
+		textarea.WrapTokens = true
+		textarea.SelectTokens = true
+		textarea.WrapWidthPercent = float32(model.settings.EditorWidth)
+		if link, ok := world.Get[html.ControlText](entity); ok {
+			valueText.WrapMode = scene.TextWrapTokens
+			valueText.WrapWidth = link.Content.Width * textarea.WrapWidthPercent / 100
+		}
+	}
+	return valueText
+}
+
+func (m *workspaceModel) renderStatusDetails(view *html.View) {
+	setPanelVisible(view, "status-details", m.textEditorActive())
+	setPanelVisible(view, "line-info", m.lineInfo != "")
+	view.Text("line-info", m.lineInfo)
 }
 
 func (editor *pencodeEditor) syncCaretStatus(world *module.Content, surface ecs.Entity, model *workspaceModel) {

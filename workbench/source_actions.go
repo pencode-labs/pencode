@@ -162,6 +162,17 @@ func (a *workspaceModel) sourceAction(id string) {
 		return
 	}
 	switch id {
+	case "sc-tools-more":
+		if a.bottom.active != pencodePanelSourceControl || s.busy() {
+			return
+		}
+		s.MenuOpen, s.BranchMenuOpen, s.history.menu = !s.toolsMenuOpen(), false, false
+		s.MenuHash, s.MenuPath, s.menuGroup, s.menuCompare = "", "", "", ""
+		if s.MenuOpen {
+			a.positionSourceToolsMenu(a.fontResources)
+		}
+		a.sourceChanged()
+		return
 	case "sc-view-overview", "sc-view-changes", "sc-view-local":
 		local := id == "sc-view-local"
 		if s.history.expanded != local {
@@ -190,6 +201,18 @@ func (a *workspaceModel) sourceAction(id string) {
 	if id == "sc-panel-close" && a.bottom.active == pencodePanelSourceControl {
 		a.handleBottomPanelEvent(a.fontResources, "panel-close", "")
 		a.sourceChanged()
+		return
+	}
+	if strings.HasPrefix(id, "sc-tool:") {
+		if !s.toolsMenuOpen() {
+			return
+		}
+		for _, tool := range a.sourceToolsKey().actions() {
+			if tool.menuID == id && !tool.disabled {
+				a.sourceAction(tool.id)
+				break
+			}
+		}
 		return
 	}
 	if id == "sc-toggle" {
@@ -935,17 +958,16 @@ func (a *workspaceModel) renderSourceControl(b *sourceVNodeView) {
 		windows = s.changeRanges()
 	}
 	key := sourcePanelKey{
-		HistoryRevision: s.history.revision, Locale: a.locale.ID,
-		Theme: a.workbenchTheme, Icons: a.fileIcons, Files: sourceFirst(s.Snapshot.Files), CommitFiles: sourceFirst(s.CommitFiles), Commits: sourceFirst(s.Snapshot.Commits),
+		HistoryRevision: s.history.revision, Tools: a.sourceToolsKey(),
+		Icons: a.fileIcons, Files: sourceFirst(s.Snapshot.Files), CommitFiles: sourceFirst(s.CommitFiles), Commits: sourceFirst(s.Snapshot.Commits),
 		FileCount: len(s.Snapshot.Files), CommitCount: len(s.Snapshot.Commits), CommitFileCount: len(s.CommitFiles),
 		First: s.GraphFirst, Visible: s.GraphVisible, Changes: windows, ChangeRevision: s.changeRevision, TreeRevision: s.TreeRevision,
 		Sync:    s.Snapshot.Sync,
-		Message: s.CommitMessage, MergeMessage: s.Snapshot.MergeMessage, Multiline: s.MessageMultiline, Selected: s.SelectedHash, Busy: s.busy(), Modal: s.modal(), HasMore: s.Snapshot.HasMore,
+		Message: s.CommitMessage, MergeMessage: s.Snapshot.MergeMessage, Multiline: s.MessageMultiline, Selected: s.SelectedHash, Modal: s.modal(), HasMore: s.Snapshot.HasMore,
 		Syncing:           s.repositoryJobs[s.Snapshot.Repository.Root].Name == sourceRepositorySync,
 		RepositoryError:   s.RepositoryError,
 		Repositories:      a.sourceRepositoryKey(),
 		ChangesWidthStyle: a.sourceChangesWidthStyle, ChangesOnly: s.changesOnly, Resizing: a.resize.target,
-		Rebasing: s.Snapshot.Rebasing, GraphRefreshing: s.refreshButton == "sc-refresh",
 	}
 	if b.used != 0 && s.panelKey == key {
 		return
@@ -1256,6 +1278,9 @@ func (a *workspaceModel) renderSourceGraphHeader(b *sourceVNodeView) {
 	s := a.sourceState()
 	b.open("header", "graph-header", "id", "sc-graph-header", "class", "sc-graph-header")
 	b.open("nav", "views", "class", "sc-views", "aria-label", a.tr("源代码管理"))
+	b.open("button", "grip", "type", "button", "tabindex", "-1", "id", "source-grip", "class", "pencode-dock-grip", "title", a.tr("拖动面板，放到边缘分屏或放到中央交换位置"))
+	a.sourceIcon(b, "icon", "gripper", "")
+	b.close()
 	overview := a.tr("提交记录")
 	if s.RepositoryError != "" {
 		overview = a.tr("源代码管理")
@@ -1282,12 +1307,38 @@ func (a *workspaceModel) renderSourceGraphHeader(b *sourceVNodeView) {
 	b.close()
 }
 
-func (a *workspaceModel) renderSourceToolbar(b *sourceVNodeView) {
+type sourceTool struct {
+	id, menuID, label, icon string
+	disabled                bool
+}
+
+func (k sourceToolsKey) actions() [5]sourceTool {
+	abort := "Abort Merge"
+	if k.Rebasing {
+		abort = "Abort Rebase"
+	}
+	disabled := k.Busy || k.Unavailable
+	return [...]sourceTool{
+		{"sc-refresh", "sc-tool:refresh", "Refresh", "refresh-cw", k.Busy},
+		{"sc-op:fetch", "sc-tool:fetch", "Fetch", "git-fetch", disabled},
+		{"sc-op:pull", "sc-tool:pull", "Pull", "repo-pull", disabled},
+		{"sc-op:push", "sc-tool:push", "Push", "repo-push", disabled},
+		{"sc-op:abort", "sc-tool:abort", abort, "git-merge-abort", disabled},
+	}
+}
+
+func (a *workspaceModel) sourceToolsKey() sourceToolsKey {
 	s := a.sourceState()
-	key := sourceToolsKey{
-		Theme: a.workbenchTheme, Busy: s.busy(), Unavailable: s.RepositoryError != "",
+	return sourceToolsKey{
+		Theme: a.workbenchTheme, Locale: a.locale.ID, Open: s.toolsMenuOpen(),
+		Busy: s.busy(), Unavailable: s.RepositoryError != "",
 		Rebasing: s.Snapshot.Rebasing, Refreshing: s.refreshButton == "sc-refresh",
 	}
+}
+
+func (a *workspaceModel) renderSourceToolbar(b *sourceVNodeView) {
+	s := a.sourceState()
+	key := a.sourceToolsKey()
 	if b.used != 0 && s.toolsKey == key {
 		return
 	}
@@ -1296,18 +1347,27 @@ func (a *workspaceModel) renderSourceToolbar(b *sourceVNodeView) {
 	if key.Busy {
 		b.text("span", "busy", "Git…", "role", "status")
 	}
-	a.sourceRefreshButton(b, "sc-refresh", "Refresh", key.Busy, key.Refreshing)
-	for _, item := range []struct{ ID, Label, Icon string }{
-		{"sc-op:fetch", "Fetch", "git-fetch"}, {"sc-op:pull", "Pull", "repo-pull"}, {"sc-op:push", "Push", "repo-push"},
-		{"sc-op:abort", "Abort Merge", "git-merge-abort"},
-	} {
-		if item.ID == "sc-op:abort" && key.Rebasing {
-			item.Label = "Abort Rebase"
+	b.open("div", "actions", "class", "sc-graph-actions")
+	for _, tool := range key.actions() {
+		if tool.id == "sc-refresh" {
+			a.sourceRefreshButton(b, tool.id, tool.label, tool.disabled, key.Refreshing)
+		} else {
+			a.sourceIconButton(b, tool.id, tool.label, tool.icon, tool.disabled, "")
 		}
-		a.sourceIconButton(b, item.ID, item.Label, item.Icon, key.Busy || key.Unavailable, "")
 	}
+	b.close()
+	openSourceIconButton(b, "sc-tools-more", a.tr("更多操作"), key.Busy, "")
+	b.attr("aria-haspopup", "menu")
+	b.attr("aria-controls", "sc-context-menu")
+	b.attr("aria-expanded", boolAttribute(key.Open))
+	if key.Refreshing {
+		b.attr("aria-busy", "true")
+	}
+	a.sourceIcon(b, "icon", "ellipsis", "")
+	b.close()
 	a.sourceIconButton(b, "sc-panel-close", a.tr("收起面板"), "close", false, "")
 }
+
 func (a *workspaceModel) sourceFileIcon(b *sourceVNodeView, key, name string, directory, expanded bool) {
 	source := a.fileIcons.source(name, directory)
 	if source == "" {

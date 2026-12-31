@@ -113,7 +113,8 @@ func (m *Mod) Enter(c *module.Context, _ module.SceneStartup) error {
 		m.model.terminalView = local.terminalView
 		m.model.customDocuments = local.customDocuments
 		m.model.highlightScratch, m.model.highlightRebaseScratch = local.highlightScratch, local.highlightRebaseScratch
-		m.model.highlightWorker = local.highlightWorker
+		m.model.highlightWorker, m.model.highlightCancel = local.highlightWorker, local.highlightCancel
+		m.model.paneHighlight = local.paneHighlight
 		m.model.highlightRevision = local.highlightRevision
 		m.model.lastFileClick = 0
 		m.model.inputContext = pencodeInputContext{}

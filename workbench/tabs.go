@@ -57,6 +57,9 @@ func (model *workspaceModel) syncTabScroll(world *module.Content) {
 		return
 	}
 	model.tabScroll = next
+	if g := model.editorGroups(); g != nil && g.main.style != "" && !model.isCurrentTab(g.main.tab) {
+		return
+	}
 	id := "active-tab"
 	if next.sourceKey != "" {
 		id = "sc-tab-group:" + next.sourceKey

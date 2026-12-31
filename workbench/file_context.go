@@ -20,21 +20,22 @@ import (
 )
 
 type pencodeFileContext struct {
-	project                           *pencodeProject
-	transfer                          *fileIOJob
-	dialog, name, title, message, err string
-	path                              string
-	paths                             []string
-	depth, index                      int
-	x, y                              float32
-	pending                           bool
-	open, needsFocus                  bool
-	directory                         bool
-	externalFiles                     bool
+	project                    *pencodeProject
+	transfer                   *fileIOJob
+	dialog, name, details, err string
+	path                       string
+	paths                      []string
+	depth, index               int
+	x, y                       float32
+	pending                    bool
+	open, needsFocus           bool
+	directory                  bool
+	externalFiles              bool
 }
 
 type pencodeFileClipboard struct {
 	project *pencodeProject
+	text    string
 	paths   []string
 	cut     bool
 }
@@ -45,6 +46,24 @@ func (c *pencodeFileContext) inline() bool {
 
 func (c *pencodeFileContext) creating() bool {
 	return c.dialog == "new-file" || c.dialog == "new-folder"
+}
+
+func (model *workspaceModel) prepareFileConfirmation(c *pencodeFileContext) {
+	c.needsFocus = true
+	if len(c.paths) > 1 {
+		c.name = fmt.Sprintf(model.tr("已选择 %d 项"), len(c.paths))
+		c.details = strings.Join(c.paths[:min(3, len(c.paths))], "\n")
+		if len(c.paths) > 3 {
+			c.details += "\n…"
+		}
+		return
+	}
+	if c.dialog == "delete" {
+		c.path = c.paths[0]
+	}
+	_, c.directory = slices.BinarySearchFunc(c.project.Entries, treeEntry{Path: c.path, IsDir: true}, compareTreeEntries)
+	c.name = path.Base(c.path)
+	c.details = path.Join(c.project.Name, path.Dir(c.path))
 }
 
 func (model *workspaceModel) renderFileName(view *htmlui.View, props treeProps) {
@@ -136,20 +155,37 @@ func (model *workspaceModel) renderFileContext(view *htmlui.View) {
 	}
 	view.RemoveAttr("file-dialog", "hidden")
 	view.Attr("content", "disabled", "")
-	view.Text("file-dialog-title", c.title)
-	view.Text("file-dialog-message", c.message)
-	view.Text("file-dialog-error", c.err)
+	title, message := "永久删除？", "此操作无法撤销，未保存的更改也会丢失。"
+	icon := model.themedIcon("icons/trash.svg", "errorForeground")
 	label, class := "删除", "danger"
 	if c.dialog == "overwrite" {
+		title, message = "覆盖文件？", "将替换磁盘上的文件，未保存的编辑会保留。"
+		icon = model.themedIcon("icons/warning.svg", "notificationsWarningIcon.foreground")
 		label, class = "覆盖", "pencode-close-save"
+		if c.directory && c.transfer.directory {
+			title, label = "合并文件夹？", "合并"
+			message = "同名文件将被覆盖，其他文件和未保存的编辑会保留。"
+		} else if c.directory {
+			title, class = "用文件替换文件夹？", "danger"
+			message = "此文件夹及其所有内容将被删除。未保存的编辑会保留。"
+		}
+	} else if c.directory || len(c.paths) > 1 {
+		message = "所有内容和未保存的更改都将丢失。此操作无法撤销。"
 	}
+	resource := "icons/copy.svg"
+	if len(c.paths) <= 1 {
+		resource = treeIcon(&treeProps{Model: model, Project: c.project, Name: c.name, Path: c.path, IsDir: c.directory})
+	}
+	view.Attr("file-dialog-icon", "src", icon)
+	view.Attr("file-dialog-resource", "src", model.themedIcon(resource, "icon.foreground"))
+	view.Text("file-dialog-title", model.tr(title))
+	view.Text("file-dialog-name", c.name)
+	view.Text("file-dialog-directory", c.details)
+	view.Text("file-dialog-message", model.tr(message))
+	view.Text("file-dialog-error", c.err)
 	view.Text("file-dialog-submit", model.tr(label))
 	view.Attr("file-dialog-submit", "class", class)
-	if c.err == "" {
-		view.Attr("file-dialog-error", "hidden", "")
-	} else {
-		view.RemoveAttr("file-dialog-error", "hidden")
-	}
+	setPanelVisible(view, "file-dialog-error", c.err != "")
 	view.Event("file-dialog-submit", htmlui.EventClick)
 	view.Event("file-dialog-cancel", htmlui.EventClick)
 }
@@ -465,14 +501,9 @@ func (model *workspaceModel) handleFileContextEvent(world *module.Content, ref, 
 		c.dialog, c.needsFocus, c.err, c.name = action, true, "", path.Base(relative)
 		model.revealProject, model.revealPath = nil, ""
 	case "delete":
-		c.dialog, c.needsFocus, c.err = action, true, ""
-		c.title = model.tr("删除")
+		c.dialog, c.err = action, ""
 		c.paths = project.tree.selection.targets(relative, true)
-		if len(c.paths) == 1 {
-			c.message = fmt.Sprintf(model.tr("确定永久删除“%s”及其内容？未保存的更改也会丢失。"), c.paths[0])
-		} else {
-			c.message = fmt.Sprintf(model.tr("确定永久删除选中的 %d 项及其内容？未保存的更改也会丢失。"), len(c.paths))
-		}
+		model.prepareFileConfirmation(c)
 	case "open":
 		directory, depth := c.directory, c.depth
 		model.activateProject(project)
@@ -489,12 +520,13 @@ func (model *workspaceModel) handleFileContextEvent(world *module.Content, ref, 
 			model.setProjectStatus(project, model.tr("无法打开文件管理器：")+err.Error())
 		}
 	case "copy-path", "copy-relative":
+		model.fileClipboard.text = ""
 		model.copyTreePaths(world, project, project.tree.selection.targets(relative, false), action == "copy-path")
 	case "cut", "copy":
 		// Taking an internal copy replaces any older native file clipboard.
 		paths := project.tree.selection.targets(relative, true)
-		model.copyTreePaths(world, project, paths, true)
-		model.fileClipboard = pencodeFileClipboard{project: project, paths: paths, cut: action == "cut"}
+		text := model.copyTreePaths(world, project, paths, true)
+		model.fileClipboard = pencodeFileClipboard{project: project, paths: paths, text: text, cut: action == "cut"}
 		c.externalFiles = false
 	case "paste":
 		if err := model.pasteFileClipboard(project, model.fileContextDirectory()); err != nil {
@@ -507,7 +539,7 @@ func (model *workspaceModel) handleFileContextEvent(world *module.Content, ref, 
 	return true
 }
 
-func (model *workspaceModel) copyTreePaths(world *module.Content, project *pencodeProject, paths []string, absolute bool) {
+func (model *workspaceModel) copyTreePaths(world *module.Content, project *pencodeProject, paths []string, absolute bool) string {
 	var text strings.Builder
 	for i, relative := range paths {
 		if i != 0 {
@@ -522,6 +554,7 @@ func (model *workspaceModel) copyTreePaths(world *module.Content, project *penco
 	}
 	state, _ := world.Resource[*input.State]()
 	model.copyProjectPath(world, state, project, text.String())
+	return text.String()
 }
 
 func (model *workspaceModel) copyProjectPath(world *module.Content, state *input.State, project *pencodeProject, value string) {

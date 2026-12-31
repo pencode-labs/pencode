@@ -583,6 +583,10 @@ err := peb.ServeExtension(os.Stdin, os.Stdout,
 
 文本控件设置 `data-pencode-paste-images` 后，粘贴快捷键可接收剪贴板图片，无需额外订阅事件。宿主发送 `Kind:"paste"`、`InputType:"image/png"`、`Data:PNG data URL`，并携带当前 `Value`、`Anchor` 和 `Focus`。普通文本继续原生粘贴。图片编码后超过 `MaxDocument`（2 MiB，原图约 1.5 MiB）时发送 `InputType:"error"`，`Data` 为可展示的错误消息。扩展 UI 的 `img` 支持 PNG、JPEG 和 SVG 的 base64 data URL，也支持 HTTP(S) 图片地址。宿主校验后将图片缓存在内存中，沿用现有图片尺寸及总量限制。
 
+文本控件设置 `data-pencode-paste-files` 后可接收粘贴和拖入的文件。属性值可指定当前视图内接收拖放的容器 ID，留空则仅接收拖到控件上的文件。宿主发送 `Kind:"paste"` 或 `Kind:"drop"`，`InputType:"files"` 的 `Data` 是以 NUL 分隔的工作区服务器绝对路径列表。普通文本沿用原生粘贴，同时提供文件和图片时优先接收文件。需要上传时，宿主先发送 `InputType:"upload"`，完成后再发送 `"files"` 或 `"error"`，两次事件的 `UIEvent.Reason` 为同一上传 ID。仅首次事件携带当前文本和选区。上传文件在工作区关闭或连接断开时清理。
+
+按钮设置 `data-pencode-action="pick-files"` 后，点击会打开系统文件选择对话框，支持多选，无需声明点击事件。用户取消时不发送事件。选择文件后，宿主向按钮的 `data-ref` 发送 `Kind:"pick"`，路径格式和上传流程与粘贴文件相同，事件不携带文本或选区。打开对话框失败时，`InputType` 为 `"error"`，`Data` 包含错误消息。
+
 生命周期事件无需显式订阅：
 
 | `e.Event.Kind`     | 内容                                                                             |

@@ -19,8 +19,10 @@ import (
 )
 
 type project struct {
-	root *os.Root
-	info protocol.Workspace
+	root        *os.Root
+	upload      *upload
+	info        protocol.Workspace
+	attachments []string
 }
 type document struct {
 	project *project
@@ -98,6 +100,14 @@ func (s *Store) CloseProject(id uint64) error {
 		}
 	}
 	delete(s.projects, id)
+	return p.close()
+}
+
+func (p *project) close() error {
+	p.abortUpload()
+	for _, dir := range p.attachments {
+		_ = os.RemoveAll(dir)
+	}
 	return p.root.Close()
 }
 func (s *Store) Close() {
@@ -105,7 +115,7 @@ func (s *Store) Close() {
 		s.CloseDocument(id)
 	}
 	for id, p := range s.projects {
-		_ = p.root.Close()
+		_ = p.close()
 		delete(s.projects, id)
 	}
 }

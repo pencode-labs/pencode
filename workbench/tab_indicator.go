@@ -93,8 +93,10 @@ func (m *workspaceModel) syncBackgroundTabs(busy uint32, now time.Time) {
 // Reconcile the active indicator as a child. Toggling display on retained
 // animated boxes forces the renderer to rebuild the whole surface.
 func renderTabIndicator(view *htmlui.View, props *tabProps, foreground string) {
+	// Only hidden surfaces receive background steps from syncExtensionUI.
+	// A visible split pane can be unfocused.
 	switch {
-	case props.Busy && !props.Active && props.Surface != nil:
+	case props.Busy && props.Surface != nil && !props.Surface.live():
 		view.Keyed("close", backgroundTabIcon(props.Surface.busySlot).nodes[:])
 	case props.Busy:
 		view.Keyed("close", tabBusyIndicator[:])

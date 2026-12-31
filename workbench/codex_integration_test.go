@@ -25,6 +25,7 @@ import (
 	"github.com/onix-engine/onix/scene"
 	engineui "github.com/onix-engine/onix/ui"
 	htmlui "github.com/onix-engine/onix/ui/html"
+	"github.com/onix-engine/onix/window"
 	"github.com/pencode-labs/pencode/client"
 	"github.com/pencode-labs/pencode/extensions"
 	"github.com/pencode-labs/pencode/internal/extensionbuild"
@@ -49,6 +50,12 @@ func TestCodexAsyncQuestionOffersNativeChoices(t *testing.T) {
 			testCodexStatusBarWorkspace(t, "")
 		})
 	}
+}
+
+func TestCodexFilePasteAndDrop(t *testing.T) {
+	t.Setenv("PENCODE_CODEX_PATH", filepath.Join(t.TempDir(), "missing-codex"))
+	t.Setenv("PENCODE_CODEX_FILE_ATTACHMENTS", "1")
+	testCodexStatusBarWorkspace(t, "")
 }
 
 func TestCodexPastedImageThumbnailPreviewAndRemove(t *testing.T) {
@@ -300,6 +307,53 @@ func testCodexStatusBarWorkspace(t *testing.T, startupGate string) {
 		})
 		return id
 	}
+	if os.Getenv("PENCODE_CODEX_FILE_ATTACHMENTS") == "1" {
+		phase = "paste files into the native composer"
+		prompt := waitControl(surface, "prompt")
+		editorContextClick(t, app, model, state, prompt)
+		state.Enqueue(input.Event{Kind: input.EventTextInput, Text: "保留草稿"})
+		languageInteractionStep(t, app)
+		dir := t.TempDir()
+		video, notes := filepath.Join(dir, "视频.mp4"), filepath.Join(dir, "notes.pdf")
+		for _, name := range []string{video, notes} {
+			if err := os.WriteFile(name, []byte{0, 1, 255}, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if !surface.pasteClipboard(state, model.fontResources.FocusedControl(), func() ([]string, error) {
+			return []string{video}, nil
+		}, nil) {
+			t.Fatal("did not intercept pasted file")
+		}
+		wait(func() bool { return strings.Contains(surface.view.HTML, "视频.mp4") })
+		phase = "drop external file on the composer"
+		app.AddInputHandler(input.PhaseGlobal, model.session.HandleFileDrop)
+		x, y := fileDragPoint(t, model, prompt)
+		state.Enqueue(input.Event{Kind: input.EventFilesDropped, File: notes, X: x, Y: y})
+		wait(func() bool { return strings.Contains(surface.view.HTML, "notes.pdf") })
+		phase = "drag project file to the composer"
+		fileDragStart(t, app, model, state, model.projectTreeRowID(model.activeProjectState(), "main.go"))
+		fileDragOver(t, app, model, state, prompt)
+		fileDragRelease(t, app, state)
+		wait(func() bool { return strings.Contains(surface.view.HTML, `data-ref="remove-file/2"`) })
+		if !strings.Contains(surface.view.HTML, ">main.go</span>") || !strings.Contains(surface.view.HTML, ">保留草稿</textarea>") || model.actions.ui.editor != surface {
+			t.Fatal("file drop lost draft, project file or active tab")
+		}
+		phase = "upload a video from a browser file handle"
+		editorContextClick(t, app, model, state, prompt)
+		target, event := model.extensionFileTarget(0, 0, true)
+		if target != surface {
+			t.Fatal("focused prompt was not a paste target")
+		}
+		target.attachFiles(event, []string{"clip.mov"}, []browserUpload{{write: func(u *client.Upload) error {
+			return u.Add("", 0644, 3, strings.NewReader("mov"))
+		}}})
+		wait(func() bool { return strings.Contains(surface.view.HTML, ">clip.mov</span>") })
+		if !strings.Contains(surface.view.HTML, ">保留草稿</textarea>") || strings.Contains(surface.view.HTML, "正在上传附件") {
+			t.Fatal("upload did not finish with draft preserved")
+		}
+		return
+	}
 	if os.Getenv("PENCODE_CODEX_ASYNC_QUESTION") == "1" {
 		phase = "ask a structured async question"
 		wait(func() bool { return strings.Contains(surface.view.HTML, `data-ref="history/saved"`) })
@@ -465,7 +519,13 @@ func testCodexStatusBarWorkspace(t *testing.T, startupGate string) {
 			t.Fatal("closing preview removed the attachment")
 		}
 		if os.Getenv("PENCODE_CODEX_SENT_IMAGE") == "1" {
-			phase = "send image and display above the message"
+			phase = "send an image and a video with the message"
+			video := filepath.Join(t.TempDir(), "飞书 录屏.mp4")
+			if err := os.WriteFile(video, nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			surface.attachFiles(peb.EditorEvent{Kind: "pick", Ref: "add-file"}, []string{video}, nil)
+			wait(func() bool { return strings.Contains(surface.view.HTML, `data-ref="remove-file/0"`) })
 			editorContextClick(t, app, model, state, waitControl(surface, "send"))
 			wait(func() bool {
 				return strings.Contains(surface.view.HTML, `data-ref="preview-message-image/0/user"`) && strings.Contains(surface.view.HTML, `data-ref="accept/100"`)
@@ -475,6 +535,10 @@ func testCodexStatusBarWorkspace(t *testing.T, startupGate string) {
 			}
 			if strings.Contains(surface.view.HTML, `data-ref="preview-image/0"`) {
 				t.Fatal("successful send retained the draft image")
+			}
+			if surface.copies["copy-message/user"] != "保留草稿" || strings.Contains(surface.view.HTML, "请读取这些文件") ||
+				!strings.Contains(surface.view.HTML, ">飞书 录屏.mp4</span>") || !strings.Contains(surface.view.HTML, `data-ref="attachment-icon/0/user"`) {
+				t.Fatal("video attachment missing or copied as part of the message")
 			}
 			openID = waitControl(surface, "preview-message-image/0/user")
 			thumb = editorContextBounds(t, model, openID)
@@ -936,32 +1000,39 @@ func testCodexStatusBarWorkspace(t *testing.T, startupGate string) {
 		return false
 	}
 	wait(startupFailed)
-	file := "codex-context.txt"
-	if err := os.WriteFile(filepath.Join(model.projectPath, file), []byte("additional context"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	editorContextClick(t, app, model, state, waitControl(surface, "add-file"))
-	wait(func() bool {
-		picker := model.actions.ui.overlay
-		return picker != nil && picker.ui.ID == "files" && strings.Contains(picker.view.HTML, file)
-	})
-	picker := model.actions.ui.overlay
-	if picker.ui.Kind != peb.Dialog {
-		t.Fatal("plus did not open the file picker")
-	}
-	entries, err := os.ReadDir(model.projectPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for index, entry := range entries {
-		if entry.Name() == file {
-			editorContextClick(t, app, model, state, waitControl(picker, "file/"+strconv.Itoa(index)))
-			break
+	phase = "select files in the system dialog"
+	model.app.Context = &window.Context{}
+	first := filepath.Join(model.projectPath, "codex-context.txt")
+	second := filepath.Join(t.TempDir(), "extra notes.txt")
+	for _, name := range []string{first, second} {
+		if err := os.WriteFile(name, []byte("additional context"), 0600); err != nil {
+			t.Fatal(err)
 		}
 	}
-	wait(func() bool {
-		return model.actions.ui.overlay == nil && strings.Contains(surface.view.HTML, `data-ref="remove-file/0"`)
+	calls := 0
+	window.RegisterFileDialogBackend(func(owner *window.Context, options window.FileDialogOptions) ([]string, error) {
+		if owner != model.app.Context || options.Mode != window.FileDialogMultipleFiles || options.DefaultPath != model.projectPath {
+			t.Fatalf("wrong file dialog owner or options: %p %+v", owner, options)
+		}
+		calls++
+		if calls == 1 {
+			return []string{first, second}, nil
+		}
+		return nil, nil
 	})
+	t.Cleanup(func() { window.RegisterFileDialogBackend(nil) })
+	editorContextClick(t, app, model, state, waitControl(surface, "prompt"))
+	state.Enqueue(input.Event{Kind: input.EventTextInput, Text: "保留草稿"})
+	languageInteractionStep(t, app)
+	editorContextClick(t, app, model, state, waitControl(surface, "add-file"))
+	wait(func() bool { return strings.Contains(surface.view.HTML, `data-ref="remove-file/1"`) })
+	editorContextClick(t, app, model, state, waitControl(surface, "add-file"))
+	if calls != 2 || model.actions.ui.overlay != nil || !strings.Contains(surface.view.HTML, "codex-context.txt") ||
+		!strings.Contains(surface.view.HTML, "extra notes.txt") || !strings.Contains(surface.view.HTML, "保留草稿</textarea>") {
+		t.Fatal("selecting files or cancelling the system picker changed the draft or lost attachments")
+	}
+	editorContextClick(t, app, model, state, waitControl(surface, "remove-file/1"))
+	wait(func() bool { return !strings.Contains(surface.view.HTML, `data-ref="remove-file/1"`) })
 	editorContextClick(t, app, model, state, waitControl(surface, "remove-file/0"))
 	wait(func() bool { return !strings.Contains(surface.view.HTML, `data-ref="remove-file/0"`) })
 	for range 2 {

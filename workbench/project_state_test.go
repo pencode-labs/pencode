@@ -33,6 +33,7 @@ func TestProjectStateRoundTrip(t *testing.T) {
 	p.sourceControl.Snapshot.Repository.Root = p.Path + "/nested"
 	p.sourceControl.RepositoriesCollapsed, p.sourceControl.RepositoriesWidthStyle = true, "width:300px;"
 	m.toggleSidebar()
+	m.dock.layout = dockLayout{[2]uint16{3200, 4600}, [3]dockPane{dockEditor, dockTools, dockTree}, [2]dockEdge{dockRight, dockLeft}}
 	m.sidebarWidthStyle, m.sourceChangesWidthStyle = "width:300px;", "width:260px;"
 	m.bottom.active, m.bottom.heightStyle = pencodePanelSourceControl, "height:320px;max-height:75%;"
 	m.bottom.source, m.bottom.filter = m.outputStore().Channel("server"), "error"
@@ -70,7 +71,7 @@ func TestProjectStateRoundTrip(t *testing.T) {
 	if !maps.Equal(restored.ExpandedDirs, p.ExpandedDirs) || restored.tree.position != -1230 || !restored.tree.restore || next.revealProject != nil {
 		t.Fatal("restoration expanded or recentered the saved tree")
 	}
-	if next.bottom.active != m.bottom.active || next.bottom.heightStyle != m.bottom.heightStyle || !next.sidebarHidden() || next.sidebarWidthStyle != m.sidebarWidthStyle || next.sourceChangesWidthStyle != m.sourceChangesWidthStyle || next.bottom.source.Name != "server" || next.bottom.filter != "error" {
+	if next.dock.layout != m.dock.layout || next.bottom.active != m.bottom.active || next.bottom.heightStyle != m.bottom.heightStyle || !next.sidebarHidden() || next.sidebarWidthStyle != m.sidebarWidthStyle || next.sourceChangesWidthStyle != m.sourceChangesWidthStyle || next.bottom.source.Name != "server" || next.bottom.filter != "error" {
 		t.Fatal("panel layout was not restored")
 	}
 	if restored.sourceControl.Snapshot.Repository.Root != p.sourceControl.Snapshot.Repository.Root || restored.sourceControl.FollowPath != restored.ActivePath {

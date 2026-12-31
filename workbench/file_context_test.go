@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/onix-engine/onix"
@@ -14,6 +15,29 @@ import (
 	engineui "github.com/onix-engine/onix/ui"
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
+
+func checkFileConfirmation(t *testing.T, m *workspaceModel, title, name, directory, action string) {
+	t.Helper()
+	panel := editorContextBounds(t, m, "file-dialog-panel")
+	for ref, want := range map[string]string{
+		"file-dialog-title": m.tr(title), "file-dialog-name": name, "file-dialog-directory": directory,
+		"file-dialog-submit": m.tr(action), "file-dialog-cancel": m.tr("取消"),
+	} {
+		node, _ := m.fontResources.HTMLNode(m.surface, ref)
+		html, _ := node.Serialize()
+		if !strings.Contains(html, ">"+want+"<") {
+			t.Fatalf("expected %s to show %q: %s", ref, want, html)
+		}
+		r := editorContextBounds(t, m, ref)
+		if r.X < panel.X || r.X+r.Width > panel.X+panel.Width || r.Y < panel.Y || r.Y+r.Height > panel.Y+panel.Height {
+			t.Fatalf("%s spills outside the dialog: %+v in %+v", ref, r, panel)
+		}
+	}
+	cancel, _ := m.fontResources.HTMLControl(m.surface, "file-dialog-cancel")
+	if cancel == 0 || cancel != m.fontResources.FocusedControl() {
+		t.Fatal("confirmation should focus Cancel")
+	}
+}
 
 func fileContextRightClick(t *testing.T, app *onix.App, model *workspaceModel, state *input.State, ref string) {
 	t.Helper()
@@ -170,6 +194,7 @@ func TestFileContextNativeRenameCreateDeleteAndRefresh(t *testing.T) {
 		}
 	}
 	openDelete()
+	checkFileConfirmation(t, model, "永久删除？", "created.txt", project.Name, "删除")
 	if _, err := os.Stat(filepath.Join(project.Path, "created.txt")); err != nil {
 		t.Fatal("file was deleted before confirmation")
 	}

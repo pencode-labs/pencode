@@ -304,6 +304,12 @@ func (m *workspaceModel) runInputContextEdit(world *ecs.World, ref string) {
 		})
 		return
 	case 2:
+		ui := &m.actions.ui
+		for _, s := range [...]*pencodeExtensionSurface{ui.overlay, ui.panel, ui.editor} {
+			if s != nil && s.live() && s.pasteClipboard(state, target, readClipboardFiles, readClipboardImage) {
+				return
+			}
+		}
 		value, ok := state.ClipboardText()
 		if !ok || value == "" {
 			return

@@ -111,6 +111,7 @@ type sourceTab struct {
 	FirstRow         int
 	CodeColumns      int
 	DiffRevision     uint64
+	tabOrder         uint64
 	scrollApplied    [2][2]float32
 	ScrollX, ScrollY float32
 	Preview          bool

@@ -2,7 +2,6 @@ package workbench
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"path"
 	"path/filepath"
@@ -11,7 +10,6 @@ import (
 	"time"
 
 	"github.com/pencode-labs/pencode/internal/clipboard"
-	"github.com/pencode-labs/pencode/protocol"
 )
 
 func pencodeResourceContains(parent, name string) bool {
@@ -52,7 +50,7 @@ func (model *workspaceModel) applyFileDialog() error {
 			return fmt.Errorf("%s", model.tr("请等待编辑工具完成操作"))
 		}
 		return model.submitResourceIO(&fileIOJob{kind: fileImport, project: project,
-			destination: j.destination, imports: j.imports, overwrite: true})
+			destination: j.destination, imports: j.imports, browserFiles: j.browserFiles, overwrite: true})
 	}
 	if c.dialog == "delete" {
 		if len(c.paths) == 0 {
@@ -346,13 +344,16 @@ func (model *workspaceModel) acceptResourceIO(r *fileIOResult) {
 		model.refreshResourceProject(target)
 	}
 	if r.err != nil {
-		var conflict *protocol.Error
-		if j.kind == fileImport && errors.As(r.err, &conflict) && conflict.Code == protocol.Conflict {
+		if r.importConflict {
 			next := *j
+			next.directory = r.importDirectory
 			next.imports = j.imports[r.importIndex:]
+			if j.browserFiles != nil {
+				next.browserFiles = j.browserFiles[r.importIndex:]
+			}
 			name := filepath.Base(next.imports[0])
-			*c = pencodeFileContext{project: j.project, transfer: &next, dialog: "overwrite", title: model.tr("覆盖文件？"), needsFocus: true,
-				message: fmt.Sprintf(model.tr("“%s”已存在，是否覆盖？文件夹将合并，并覆盖其中的同名文件。未保存的编辑会保留。"), path.Join(j.destination, name))}
+			*c = pencodeFileContext{project: j.project, transfer: &next, dialog: "overwrite", path: path.Join(j.destination, name)}
+			model.prepareFileConfirmation(c)
 			return
 		}
 		status := r.err.Error()

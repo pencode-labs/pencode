@@ -33,7 +33,7 @@ func runBrowser() error {
 		app.Destroy()
 		return err
 	}
-	unbind := session.BindBrowserViewport()
+	unbind := session.BindBrowserViewport(app.GetLogicalXY)
 	defer unbind()
 	return app.Run()
 }

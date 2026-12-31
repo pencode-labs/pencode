@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	Version    = 34
+	Version    = 35
 	HeaderSize = 24
 	MaxPayload = 64 << 10
 	MaxMessage = 64 << 20
@@ -38,12 +38,23 @@ const (
 	ResourceRename
 	ResourceTransfer
 	ResourceImport
+	ResourceUpload
 	Service
 	Cancel
 	Reply
 	Data
 	Failure
 )
+
+const (
+	UploadBegin uint32 = 1 << iota
+	UploadOverwrite
+	UploadFinal
+	UploadAbort
+	UploadAttachment
+)
+
+const UploadChunk = 1 << 20
 
 type Code uint32
 

@@ -211,6 +211,42 @@ func TestExtensionEditorTabBusyAnimationFollowsBackgroundUpdates(t *testing.T) {
 	}
 }
 
+func TestBusyExtensionTabAnimatesInUnfocusedPane(t *testing.T) {
+	app, m, _, _ := languageInteractionFixture(t)
+	w := m.fontResources
+	if err := m.applyExtensionUI("codex", &extensions.ActionSession{}, peb.UI{
+		ID: "chat", Title: "Chat", Kind: peb.EditorTab, Busy: true, View: &peb.EditorView{HTML: "<p>reply</p>"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	chat := m.actions.ui.editor
+	refresh := func() {
+		markPencodeRootDirtyByModel(w, m)
+		languageInteractionStep(t, app)
+		languageInteractionStep(t, app)
+	}
+	refresh()
+	r := editorContextBounds(t, m, "editor-panel")
+	m.dropEditorTab(w, pencodeEditorTab{surface: chat}, r.X+r.Width/2, r.Y+r.Height-4, false, true)
+	refresh()
+	if m.actions.ui.editor == chat || !chat.live() {
+		t.Fatal("expected the chat to remain visible with the file focused")
+	}
+	if !htmlui.Animating(app.World) {
+		t.Fatal("detaching the busy tab stopped its animation")
+	}
+	for _, busy := range []bool{false, true} {
+		chat.ui.Busy = busy
+		if !m.refreshExtensionSurface(chat) {
+			t.Fatal("detached chat is missing")
+		}
+		languageInteractionStep(t, app)
+		if htmlui.Animating(app.World) != busy || !m.actions.ui.busyDeadline.IsZero() {
+			t.Fatalf("detached tab animation did not follow busy=%t", busy)
+		}
+	}
+}
+
 func TestBackgroundBusyTabsShareWakeAndPauseOffscreen(t *testing.T) {
 	app, session := newPencodeTestApp(t)
 	m := session.active.model

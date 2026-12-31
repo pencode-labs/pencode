@@ -39,6 +39,11 @@ func (m *workspaceModel) patchWorkbench(c module.ContentRenderContext[appProps, 
 	if full || regions == 0 || c.Props.Screen != pencodeWorkspace {
 		return false
 	}
+	if regions&(pencodeRefreshSelection|pencodeRefreshLayout) != 0 {
+		if g := m.editorGroups(); g != nil && g.main.style != "" {
+			return false
+		}
+	}
 	if regions&pencodeRefreshEditor != 0 {
 		if !m.textEditorActive() || m.findOpen || m.quickOpen || m.settingsOpen || m.languageUI.hover.open || m.languageUI.contextOpen || m.languages != nil && m.languages.panel.open {
 			return false
@@ -55,7 +60,7 @@ func (m *workspaceModel) patchWorkbench(c module.ContentRenderContext[appProps, 
 				}
 			}
 		}
-		view.Text("line-info", m.lineInfo)
+		m.renderStatusDetails(view)
 	}
 	if regions&(pencodeRefreshEditor|pencodeRefreshSave) != 0 {
 		view.Text("launcher-status", m.status)

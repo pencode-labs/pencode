@@ -48,7 +48,11 @@ func TestPencodeEditorOpenWithToolbarVisibility(t *testing.T) {
 			t.Fatal(err)
 		}
 		panel := editorContextBounds(t, model, "editor-panel")
-		tabs := editorContextBounds(t, model, "tabs")
+		tabs := editorContextBounds(t, model, "editor-tab-row")
+		strip, grip := editorContextBounds(t, model, "tabs"), editorContextBounds(t, model, "editor-grip")
+		if strip.X != tabs.X || strip.X+strip.Width > grip.X || grip.X+grip.Width > tabs.X+tabs.Width {
+			t.Fatalf("tab strip or panel grip outside row: strip=%v grip=%v row=%v", strip, grip, tabs)
+		}
 		body := editorContextBounds(t, model, "editor-body")
 		if tabs.X != body.X || tabs.Width != body.Width ||
 			tabs.Y != panel.Y || body.Y+body.Height != panel.Y+panel.Height {

@@ -132,7 +132,15 @@ type EditorReply struct {
 // A text control with data-pencode-paste-images receives images on the paste
 // shortcut as Kind:"paste", InputType:"image/png", Data:a PNG data URL, with
 // the current Value/Anchor/Focus. Text pastes retain native editing behavior.
-// InputType:"error" reports an image paste failure in Data.
+// data-pencode-paste-files accepts file pastes and drops. Its optional value
+// is the drop container ID. Kind is "paste" or "drop", InputType is "files",
+// and Data holds NUL-separated absolute paths on the workspace server.
+// A button with data-pencode-action="pick-files" opens the system picker.
+// It receives Kind:"pick" with the button ref and the same file payload,
+// without a text snapshot. Cancelling sends no event.
+// An asynchronous upload starts with InputType:"upload". Its result shares
+// the same UIEvent.Reason identifier and omits the initial text and selection.
+// InputType:"error" reports a file transfer or selection failure in Data.
 type EditorView struct {
 	HTML, CSS string
 	Events    []EditorBinding

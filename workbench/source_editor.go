@@ -9,15 +9,18 @@ import (
 )
 
 func (a *workspaceModel) renderSourceTabs(b *sourceVNodeView) {
+	a.renderSourceTab(b, a.sourceState().activeTab())
+}
+
+func (a *workspaceModel) renderSourceTab(b *sourceVNodeView, tab *sourceTab) {
 	s := a.sourceState()
-	if tab := s.activeTab(); tab != nil && tab.graph != nil {
+	if tab != nil && tab.graph != nil {
 		b.open("section", "code-graph", "class", "sc-editor cg-editor", "role", "tabpanel", "aria-label", a.tr("代码图谱"))
 		tab.graph.render(a, b)
 		b.close()
 		return
 	}
 	b.open("section", "editor", "class", "sc-editor", "id", "sc-editor", "aria-label", "Code comparison editor")
-	tab := s.activeTab()
 	if tab == nil {
 		b.close()
 		return
@@ -171,7 +174,7 @@ func (a *workspaceModel) sourceCodeLines(b *sourceVNodeView, tab *sourceTab, lef
 		}
 		numbers.WriteByte('\n')
 		highlight := &tab.Highlight[side]
-		if tab.Kind == "merge" {
+		if tab.Kind == "merge" || b.prefix != "" {
 			sourceCodeCell(b, strconv.Itoa(i), text, number, kind, highlight)
 		} else {
 			sourceCodeCell(b, strconv.Itoa(i), "", number, kind, nil)
@@ -189,7 +192,7 @@ func (a *workspaceModel) sourceCodeLines(b *sourceVNodeView, tab *sourceTab, lef
 		}
 	}
 	b.close()
-	if tab.Kind != "merge" {
+	if tab.Kind != "merge" && b.prefix == "" {
 		label := "Original code (read only)"
 		if !left {
 			label = "Modified code"
@@ -259,6 +262,18 @@ var sourceCommitActions = []struct{ ID, Label string }{
 
 func (a *workspaceModel) renderSourceMenu(b *sourceVNodeView) {
 	s := a.sourceState()
+	if s.toolsMenuOpen() {
+		b.open("div", "tools-menu", "id", "sc-context-menu", "class", "pencode-editor-context sc-context-menu", "role", "menu", "aria-labelledby", "sc-tools-more", "style", s.toolsMenuStyle)
+		for _, tool := range a.sourceToolsKey().actions() {
+			if tool.disabled {
+				b.button(tool.menuID, tool.label, "role", "menuitem", "disabled", "")
+			} else {
+				b.button(tool.menuID, tool.label, "role", "menuitem")
+			}
+		}
+		b.close()
+		return
+	}
 	b.open("div", "context", "id", "sc-context-menu", "class", "pencode-editor-context sc-context-menu", "role", "menu", "aria-label", "Git actions", "style", fmt.Sprintf("left:%gpx;top:%gpx", s.MenuX, s.MenuY))
 	if s.MenuPath != "" {
 		b.attr("data-file-menu", "")

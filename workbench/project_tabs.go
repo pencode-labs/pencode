@@ -6,14 +6,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 
-	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/html/markup"
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/module"
-	"github.com/onix-engine/onix/scene"
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
 
@@ -154,7 +151,7 @@ func (m *workspaceModel) renderProjectTabs(view *htmlui.View, definition *htmlui
 	active, drag := m.activeProjectState(), &m.projectTabDrag
 	setPanelVisible(view, "project-tab-preview", drag.active)
 	if drag.active {
-		view.Attr("root", "data-project-tab-drag", "")
+		view.Attr("root", "data-tab-drag", "")
 		view.Attr("project-tab-preview-icon", "style", drag.source.tabIconStyle)
 		view.Text("project-tab-preview-initial", projectTabInitial(drag.source.Name))
 		view.Text("project-tab-preview-name", drag.source.Name)
@@ -167,14 +164,7 @@ func (m *workspaceModel) renderProjectTabs(view *htmlui.View, definition *htmlui
 	preview := drag.active && drag.from < len(m.projects) && drag.to < len(m.projects) && m.projects[drag.from] == drag.source
 	for slot, project := range m.projects {
 		if preview {
-			switch {
-			case slot == drag.to:
-				project = drag.source
-			case drag.from <= slot && slot < drag.to:
-				project = m.projects[slot+1]
-			case drag.to < slot && slot <= drag.from:
-				project = m.projects[slot-1]
-			}
+			project = m.projects[drag.previewIndex(slot)]
 		}
 		if project.tabID == "" {
 			project.tabID = "project-tab:" + project.Path
@@ -185,201 +175,17 @@ func (m *workspaceModel) renderProjectTabs(view *htmlui.View, definition *htmlui
 	}
 }
 
-type pencodeProjectTabDrag struct {
-	nextScroll            time.Time
-	source                *pencodeProject
-	from, to              int
-	grabX, grabY          float32
-	previewX, previewY    float32
-	active, suppressClick bool
-	positioned            bool
-}
-
-func (m *workspaceModel) syncProjectTabPreview(world *module.Content, pointer input.Pointer) {
-	drag := &m.projectTabDrag
-	if !drag.active {
-		return
-	}
-	preview, _ := world.HTMLNode(m.surface, "project-tab-preview")
-	bounds, ok := preview.Bounds()
-	if !ok {
-		return
-	}
-	zoom := max(float32(m.settings.Zoom)/100, .01)
-	x := min(max(0, pointer.X/zoom-drag.grabX-bounds.X), max(0, m.viewportWidth/zoom-bounds.Width-bounds.X))
-	y := min(max(0, pointer.Y/zoom-drag.grabY-bounds.Y), max(0, m.viewportHeight/zoom-bounds.Height-bounds.Y))
-	if !drag.positioned || x != drag.previewX || y != drag.previewY {
-		drag.positioned = world.HTMLSetOffset(m.surface, "project-tab-preview", x, y)
-		drag.previewX, drag.previewY = x, y
-	}
-}
-
-// projectTabDragSystem resolves drags before pointer releases can activate a tab.
-func (s *Session) projectTabDragSystem() ecs.SystemConfig {
-	return ecs.SystemConfig{
-		Name: "update_pencode_project_tab_drag", Before: []string{"dispatch_pointer_events_2d"},
-		System: func(c *ecs.SystemContext) error {
-			if s.active != nil {
-				m := s.active.model
-				if state, ok := c.World.GetResource[*input.State](); ok && m.updateProjectTabDrag(m.fontResources, state) {
-					markPencodeRootDirtyByModel(m.fontResources, m)
-				}
-			}
-			return nil
-		},
-	}
-}
-
 func (m *workspaceModel) updateProjectTabDrag(world *module.Content, state *input.State) bool {
-	drag := &m.projectTabDrag
-	pointer := state.Pointer()
-	if drag.suppressClick && (pointer.Pressed || m.uiKey(state, input.KeyEnter) || m.uiKey(state, input.KeySpace)) {
-		drag.suppressClick = false
-	}
-	if drag.source == nil && !pointer.Pressed {
-		return false
-	}
-	if m.screen != pencodeWorkspace || len(m.projects) < 2 || m.settingsOpen || m.quickOpen || m.folderSearch.open ||
-		m.fileContext.dialog != "" || m.closing.action != pencodeCloseNone || m.market != nil && m.market.open ||
-		m.uiKey(state, input.KeyEscape) || state.MousePressed(input.MouseRight) ||
-		pointer.Device != input.PointerDeviceMouse || !pointer.Down && !pointer.Released {
-		return drag.finish()
-	}
-	node, _ := world.HTMLNode(m.surface, "project-tabs")
-	viewport, ok := node.Bounds()
-	if !ok {
-		return drag.finish()
-	}
-	zoom := max(float32(m.settings.Zoom)/100, .01)
-	x, y := pointer.X/zoom, pointer.Y/zoom
-	px, py := pointer.PressX/zoom, pointer.PressY/zoom
-	changed := false
-	if pointer.Pressed {
-		changed = drag.finish()
-		// The press location still identifies the tab when press and move arrive together.
-		if !languageRectContains(viewport, px, py) {
-			return changed
-		}
-	}
-	area, _ := node.ScrollContainer()
-	scroll := world.Ref[scene.UIScroll](area)
-	var offset float32
-	if scroll != nil {
-		offset = scroll.Position.X()
-	}
-	if pointer.Pressed {
-		for _, project := range m.projects {
-			selectNode, _ := world.HTMLNode(m.surface, project.tabSelectID)
-			bounds, ok := selectNode.Bounds()
-			if ok && languageRectContains(bounds, px-offset, py) {
-				tab, _ := world.HTMLNode(m.surface, project.titlebarTabID(project == m.activeProjectState()))
-				if box, ok := tab.Bounds(); ok {
-					drag.source = project
-					drag.grabX, drag.grabY = px-offset-box.X, py-box.Y
-				}
-				break
-			}
-		}
-	}
-	if drag.source == nil {
-		return changed
-	}
-	dx, dy := x-px, y-py
-	if !drag.active && dx*dx+dy*dy < 36 {
-		if pointer.Released {
-			drag.finish()
-		}
-		return changed
-	}
-	changed = changed || !drag.active
-	drag.active, drag.suppressClick = true, true
-	from, to := -1, 0
-	// Allow one row of vertical drift while dragging along the titlebar.
-	dropArea := viewport
-	dropArea.Y -= viewport.Height
-	dropArea.Height += 2 * viewport.Height
-	if languageRectContains(dropArea, x, y) {
-		if !pointer.Released && scroll != nil && scroll.Horizontal && !scroll.DisableInput {
-			offset = m.scrollProjectTabDrag(world, area, scroll, viewport, x)
-		}
-		active := m.activeProjectState()
-		// Only the other tabs have insertion midpoints. The moving gap itself
-		// must stay put while the pointer rests inside it.
-		for index, project := range m.projects {
-			if project == drag.source {
-				from = index
-				continue
-			}
-			tab, _ := world.HTMLNode(m.surface, project.titlebarTabID(project == active))
-			if bounds, ok := tab.Bounds(); ok && x-offset >= bounds.X+bounds.Width/2 {
-				to++
-			}
-		}
-	} else {
-		drag.nextScroll = time.Time{}
-		from = slices.Index(m.projects, drag.source)
-		to = from
-	}
-	if from < 0 {
-		return drag.finish()
-	}
-	if pointer.Released {
-		if from != to {
-			m.moveProjectTab(from, to)
-		}
-		return drag.finish()
-	}
-	changed = changed || drag.from != from || drag.to != to
-	drag.from, drag.to = from, to
-	return changed
-}
-
-func (drag *pencodeProjectTabDrag) finish() bool {
-	active := drag.active
-	*drag = pencodeProjectTabDrag{suppressClick: drag.suppressClick}
-	return active
-}
-
-func (m *workspaceModel) scrollProjectTabDrag(world *module.Content, area ecs.Entity, scroll *scene.UIScroll, viewport htmlui.Rect, x float32) float32 {
-	drag := &m.projectTabDrag
-	offset := scroll.Position.X()
-	edge := min(20, viewport.Width/4)
-	leftLimit := min(0, scroll.ViewportSize.X()-scroll.ContentSize.X())
-	next := offset
-	switch {
-	case x < viewport.X+edge:
-		next = min(0, offset+12)
-	case x >= viewport.X+viewport.Width-edge:
-		next = max(leftLimit, offset-12)
-	}
-	if next == offset {
-		drag.nextScroll = time.Time{}
-		return offset
-	}
-	now := time.Now()
-	if !now.Before(drag.nextScroll) {
-		scroll := world.Mut[scene.UIScroll](area)
-		scroll.Position[0], scroll.Momentum[0] = next, 0
-		offset = next
-		drag.nextScroll = now.Add(32 * time.Millisecond)
-		if m.app != nil {
-			m.app.RequestRender()
-		}
-	}
-	if m.app != nil && m.app.WakeAt != nil {
-		m.app.WakeAt(drag.nextScroll)
-	}
-	return offset
+	active := m.activeProjectState()
+	return m.projectTabDrag.update(m, world, state, "project-tabs", len(m.projects), func(i int) (*pencodeProject, string, string, bool) {
+		p := m.projects[i]
+		return p, p.titlebarTabID(p == active), p.tabSelectID, false
+	}, m.moveProjectTab, nil)
 }
 
 func (m *workspaceModel) moveProjectTab(from, to int) {
-	project, active := m.projects[from], m.activeProjectIndex
-	if from < to {
-		copy(m.projects[from:to], m.projects[from+1:to+1])
-	} else {
-		copy(m.projects[to+1:from+1], m.projects[to:from])
-	}
-	m.projects[to] = project
+	active := m.activeProjectIndex
+	moveTab(m.projects, from, to)
 	switch {
 	case active == from:
 		m.activeProjectIndex = to

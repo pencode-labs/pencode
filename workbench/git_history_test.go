@@ -134,6 +134,8 @@ func TestGitHistoryTreeMenuAndModeSwitch(t *testing.T) {
 
 func TestGitHistoryCompactColumns(t *testing.T) {
 	app, m := sourceChangesApp(t, 0)
+	// Exercise the compact history layout (at most 455px) at 150% zoom.
+	m.sidebarWidthStyle = "width:320px;"
 	commit := gitHistoryCommit{id: gitHistoryOpenPrefix + "abcd1234", subject: "Update", author: "Alice", shortHash: "abcd1234", date: "12-28 15:25"}
 	scope := strings.Repeat("long-directory/", 12) + "table.xlsx"
 	h := &m.sourceState().history

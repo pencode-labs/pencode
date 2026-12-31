@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"runtime"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -218,7 +219,15 @@ func (a *pencodeApplication) open(request pencodeWindowRequest) (others []string
 	if width, height := session.RestoredWindowSize(); width > 0 && height > 0 {
 		app.SetInitialWindowSize(width, height)
 	}
-	app.AddInputHandler(input.PhaseGlobal, session.HandleFileDrop)
+	app.AddInputHandler(input.PhaseGlobal, func(d *input.Dispatch) {
+		// Onix forwards AppKit's draggingLocation in bottom-up window
+		// coordinates, while ordinary pointer events use the flipped view.
+		if runtime.GOOS == "darwin" && d.Event.Kind == input.EventFilesDropped {
+			_, height := app.GetViewport()
+			d.Event.Y = float64(height) - d.Event.Y
+		}
+		session.HandleFileDrop(d)
+	})
 	if a.recorder != nil {
 		if err := app.AddSystems(onix.StageRender, session.ProfilingSystem(a.recorder)); err != nil {
 			return nil, err
@@ -226,6 +235,11 @@ func (a *pencodeApplication) open(request pencodeWindowRequest) (others []string
 	}
 	if err := loadWorkbench(app, session, a.compiled, a.source); err != nil {
 		return nil, err
+	}
+	if drag, ok := any(app.Context).(interface {
+		OnFileDrag(func(float64, float64, bool))
+	}); ok {
+		drag.OnFileDrag(session.HandleFileDrag)
 	}
 	w := &pencodeEditorWindow{app: app, session: session}
 	if err := a.native.Add(app, func() {

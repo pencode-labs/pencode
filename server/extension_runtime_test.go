@@ -9,9 +9,49 @@ import (
 	"sync"
 	"testing"
 	"testing/iotest"
+	"time"
 
 	"github.com/pencode-labs/pencode/peb"
 )
+
+func TestExtensionRuntimeShutdown(t *testing.T) {
+	host, peer := net.Pipe()
+	defer peer.Close()
+	r := newExtensionRuntime(host, io.NopCloser(bytes.NewReader(nil)), io.Discard)
+	defer r.Close()
+	exited := make(chan error, 1)
+	go func() { exited <- peb.Serve(peer, peer, peb.Contributions{}) }()
+
+	view, _, err := r.open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	hello, _ := peb.EncodeHello(nil, peb.Hello{Host: "test", Capabilities: peb.Capabilities})
+	w, reader := peb.Writer{Target: view}, peb.Reader{Source: view}
+	if err := w.Write(peb.Initialize, 1, hello); err != nil {
+		t.Fatal(err)
+	}
+	if frame, err := reader.Read(); err != nil || frame.Kind != peb.Register {
+		t.Fatalf("registration: %v, %v", frame.Kind, err)
+	}
+	r.Close()
+	if err := <-exited; err != nil {
+		t.Fatalf("extension exited with %v", err)
+	}
+}
+
+func TestExtensionRuntimeCloseWithUnresponsivePeer(t *testing.T) {
+	host, peer := net.Pipe()
+	defer peer.Close()
+	r := newExtensionRuntime(host, io.NopCloser(bytes.NewReader(nil)), io.Discard)
+	done := make(chan struct{})
+	go func() { r.Close(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("runtime close blocked on a peer that stopped reading")
+	}
+}
 
 func TestExtensionSessionFramingWarmPathAllocatesNothing(t *testing.T) {
 	r := extensionRuntime{writer: peb.Writer{Target: io.Discard}}

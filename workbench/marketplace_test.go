@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/onix-engine/onix"
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/module"
 	"github.com/onix-engine/onix/scene"
@@ -70,23 +71,24 @@ func TestMarketplaceDirectoryButtonFollowsWorkspace(t *testing.T) {
 	}
 }
 
+func waitMarketTask(t *testing.T, done <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("marketplace operation did not finish")
+	}
+}
+
 func waitPencodeMarket(t *testing.T, model *workspaceModel) {
 	t.Helper()
 	market := model.market
 	for len(market.pending) != 0 || market.catalogTask != nil {
-		wait := func(done <-chan struct{}) {
-			t.Helper()
-			select {
-			case <-done:
-			case <-time.After(10 * time.Second):
-				t.Fatal("marketplace operation did not finish")
-			}
-		}
 		for _, task := range market.pending {
-			wait(task.done)
+			waitMarketTask(t, task.done)
 		}
 		if task := market.catalogTask; task != nil {
-			wait(task.done)
+			waitMarketTask(t, task.done)
 		}
 		if !model.pollMarketplace() {
 			t.Fatal("marketplace result was not applied")
@@ -278,7 +280,7 @@ func mockMarketplace(t *testing.T, session *Session) {
 }
 
 func TestMarketplaceRefreshOnlyChecksUpdates(t *testing.T) {
-	_, session := newPencodeTestApp(t)
+	app, session := newPencodeTestApp(t)
 	model := session.active.model
 	source := t.TempDir()
 	if err := os.Mkdir(filepath.Join(source, "resources"), 0o755); err != nil {
@@ -328,7 +330,16 @@ func TestMarketplaceRefreshOnlyChecksUpdates(t *testing.T) {
 	model.market.source = extensions.Marketplace{Source: server.URL + "/extensions.json", GitHub: server.URL, Client: server.Client()}
 	for _, ref := range [...]string{"open-marketplace", "close-marketplace", "open-marketplace", "market-refresh"} {
 		model.handleMarketplaceEvent(&module.ContentEventContext[appProps, appState]{Ref: ref})
+		if task := model.market.pending[""]; task != nil {
+			checkMarketProgress(t, app, model, 0, true)
+			waitMarketTask(t, task.done)
+			model.pollMarketplace()
+			checkMarketProgress(t, app, model, 0, true)
+		}
 		waitPencodeMarket(t, model)
+		if model.market.open {
+			checkMarketProgress(t, app, model, 0, false)
+		}
 		if len(model.market.items) != 1 || model.market.items[0].Version != "1.0.0" || model.market.feedback != "" {
 			t.Fatal("update check changed the installed extension", model.market.items, model.market.feedback)
 		}
@@ -440,8 +451,26 @@ func syncMarket(t *testing.T, model *workspaceModel) {
 	}
 }
 
+func checkMarketProgress(t *testing.T, app *onix.App, model *workspaceModel, rows int, refreshing bool) {
+	t.Helper()
+	syncMarket(t, model)
+	const busy = `aria-busy="true"`
+	if got := strings.Count(marketMarkup(t, model, "market-list"), busy); got != rows {
+		t.Fatalf("got %d busy extensions, want %d", got, rows)
+	}
+	if got := strings.Contains(marketMarkup(t, model, "market-refresh"), busy); got != refreshing {
+		t.Fatalf("refresh busy = %t, want %t", got, refreshing)
+	}
+	if htmlui.Animating(app.World) != (rows > 0 || refreshing) {
+		t.Fatal("marketplace animation does not match pending operations")
+	}
+	if model.market.feedback != "" || strings.Contains(marketMarkup(t, model, "marketplace-panel"), model.tr("正在读取扩展…")) {
+		t.Fatal("unexpected marketplace progress line", model.market.feedback)
+	}
+}
+
 func TestMarketplaceConcurrentInstalls(t *testing.T) {
-	_, session := newPencodeTestApp(t)
+	app, session := newPencodeTestApp(t)
 	model, market := session.active.model, session.market
 	started, release := make(chan struct{}), make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -494,10 +523,13 @@ func TestMarketplaceConcurrentInstalls(t *testing.T) {
 		t.Fatal("first download did not start")
 	}
 	first := market.pending["slow"]
-	selectItem("slow")
+	checkMarketProgress(t, app, model, 1, false)
 	download()
-	if first == nil || market.pending["slow"] != first || !strings.Contains(markup("market-download"), " disabled") || strings.Count(markup("marketplace-panel"), model.tr("正在安装扩展…")) < 2 {
-		t.Fatal("pending extension can be submitted twice or lacks progress")
+	if first == nil || market.pending["slow"] != first || !strings.Contains(markup("market-download"), " disabled") {
+		t.Fatal("pending extension can be submitted twice")
+	}
+	if !strings.Contains(markup("market-list"), `data-state="install"`) || strings.Count(markup("marketplace-panel"), model.tr("正在安装扩展…")) != 1 {
+		t.Fatal("missing install badge or detail status")
 	}
 	for _, id := range []string{"fast", "broken"} {
 		selectItem(id)
@@ -505,15 +537,12 @@ func TestMarketplaceConcurrentInstalls(t *testing.T) {
 			t.Fatal("another installation blocked the available install actions")
 		}
 		download()
+		checkMarketProgress(t, app, model, 2, false)
 		task := market.pending[id]
 		if task == nil {
 			t.Fatalf("%s did not start", id)
 		}
-		select {
-		case <-task.done:
-		case <-time.After(5 * time.Second):
-			t.Fatalf("%s waited for the slow installation", id)
-		}
+		waitMarketTask(t, task.done)
 		model.pollMarketplace()
 	}
 	if len(market.items) != 1 || market.items[0].ID != "fast" || !strings.Contains(market.feedback, "HTTP 404") || market.pending["slow"] != first {
@@ -521,6 +550,10 @@ func TestMarketplaceConcurrentInstalls(t *testing.T) {
 	}
 	close(release)
 	waitPencodeMarket(t, model)
+	syncMarket(t, model)
+	if htmlui.Animating(app.World) || strings.Contains(markup("market-list"), `aria-busy="true"`) {
+		t.Fatal("completed installations left a spinner running")
+	}
 	if len(market.items) != 2 || market.items[0].ID != "fast" || market.items[1].ID != "slow" || market.selected != "broken" {
 		t.Fatal("out-of-order completion lost an installation or changed selection", market.items, market.selected)
 	}
@@ -733,10 +766,16 @@ func TestMarketplaceUpdateAll(t *testing.T) {
 		t.Fatal("clicking update all did not start a batch")
 	}
 	update()
-	syncMarket(t, model)
-	if !strings.Contains(marketMarkup(t, model, "market-update-all"), " disabled") || !strings.Contains(m.feedback, "1/2") {
-		t.Fatal("batch did not show progress or guard against repeated clicks", m.feedback)
+	checkMarketProgress(t, app, model, 1, false)
+	if !strings.Contains(marketMarkup(t, model, "market-update-all"), " disabled") {
+		t.Fatal("batch did not guard against repeated clicks")
 	}
+	waitMarketTask(t, m.pending[""].done)
+	model.pollMarketplace()
+	// The next target is hidden by the search until the filter is cleared.
+	checkMarketProgress(t, app, model, 0, true)
+	model.handleMarketplaceEvent(&module.ContentEventContext[appProps, appState]{Ref: "market-search"})
+	checkMarketProgress(t, app, model, 1, false)
 	waitPencodeMarket(t, model)
 	syncMarket(t, model)
 	if downloads.Load() != 2 || len(m.updates) != 1 || m.updates[0].Name != "broken" || m.feedback != fmt.Sprintf(model.tr("更新完成，成功 %d 个，失败 %d 个"), 1, 1) {

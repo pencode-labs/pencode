@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io"
 	"sync"
+	"time"
 
 	"github.com/pencode-labs/pencode/internal/buffer"
 	"github.com/pencode-labs/pencode/peb"
@@ -27,6 +28,7 @@ type extensionRuntime struct {
 	mu          sync.Mutex
 	next        uint32
 	retiring    int
+	shutdown    bool
 }
 
 func newExtensionRuntime(peer io.ReadWriteCloser, logs io.ReadCloser, stderr io.Writer) *extensionRuntime {
@@ -68,6 +70,9 @@ func newExtensionRuntime(peer io.ReadWriteCloser, logs io.ReadCloser, stderr io.
 		for {
 			select {
 			case <-r.done:
+				if r.shutdown {
+					_ = r.writer.Write(peb.Shutdown, 0, nil)
+				}
 				return
 			case s := <-r.closing:
 				s.mu.Lock()
@@ -118,17 +123,32 @@ func (r *extensionRuntime) open() (*extensionPipe, *extensionLogReader, error) {
 func (r *extensionRuntime) stop(err error) {
 	r.once.Do(func() {
 		r.mu.Lock()
+		// Only a host-initiated close should send a process shutdown.
+		if err == nil {
+			r.shutdown = true
+			err = io.EOF
+		}
 		close(r.done)
 		for _, s := range r.sessions {
 			s.buffer.finish(err)
 		}
 		clear(r.sessions)
 		r.mu.Unlock()
-		go func() { _ = r.peer.Close(); close(r.reaped) }()
+		go func() {
+			if r.shutdown {
+				// A stalled peer may be blocking this or an earlier write.
+				select {
+				case <-r.controlDone:
+				case <-time.After(250 * time.Millisecond):
+				}
+			}
+			_ = r.peer.Close()
+			close(r.reaped)
+		}()
 	})
 }
 func (r *extensionRuntime) Close() {
-	r.stop(io.EOF)
+	r.stop(nil)
 	<-r.reaped
 	<-r.readerDone
 	<-r.logsDone

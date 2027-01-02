@@ -31,6 +31,10 @@ const (
 	pencodeMarketRead
 )
 
+func (op pencodeMarketOperation) installsPackage() bool {
+	return op == pencodeMarketInstall || op == pencodeMarketDownload || op == pencodeMarketUpdate
+}
+
 type pencodeMarketTab uint8
 
 const (
@@ -116,7 +120,7 @@ type pencodeMarketProps struct {
 	Model                   *workspaceModel
 	ID, Name, Description   string
 	Logo, State, StateLabel string
-	Selected                bool
+	Selected, Busy          bool
 }
 
 func (m *pencodeMarketplace) stop() {
@@ -235,15 +239,15 @@ func (model *workspaceModel) runMarketTask(task *pencodeMarketTask, op pencodeMa
 		status = model.tr("正在打开扩展目录…")
 		source = m.directory
 	}
-	view := model.marketView(owner)
-	view.feedback = status
+	model.marketView(owner).feedback = ""
+	message := status
 	if id != "" {
-		view.feedback = id + " · " + status
+		message = id + " · " + status
 	}
 	if len(task.updates) != 0 {
-		view.feedback = fmt.Sprintf("%d/%d · %s", task.completed+1, len(task.updates), view.feedback)
+		message = fmt.Sprintf("%d/%d · %s", task.completed+1, len(task.updates), message)
 	}
-	model.logProjectOutput(owner, extensions.MarketplaceOutputChannelName, "[INFO] "+view.feedback)
+	model.logProjectOutput(owner, extensions.MarketplaceOutputChannelName, "[INFO] "+message)
 	ctx, cancel := context.WithCancel(output.WithStore(context.Background(), model.projectOutput(owner)))
 	task.cancel, task.done, task.status = cancel, make(chan struct{}), status
 	backend, wake := model.session.backend, model.backgroundWake()
@@ -643,6 +647,7 @@ func renderPencodeMarketItem(c module.ContentRenderContext[pencodeMarketProps, s
 	}
 	view.Attr("item", "class", class)
 	view.Attr("item", "aria-pressed", boolAttribute(p.Selected))
+	view.Attr("item", "aria-busy", boolAttribute(p.Busy))
 	view.Attr("logo", "src", p.Logo)
 	view.Attr("state", "data-state", p.State)
 	view.Attr("state", "title", p.StateLabel)
@@ -689,15 +694,12 @@ func (model *workspaceModel) renderMarketplace(view *htmlui.View, definition *ht
 	}
 	view.RemoveAttr("marketplace-panel", "hidden")
 	view.Attr("open-marketplace", "aria-expanded", "true")
-	view.Attr("marketplace-panel", "aria-busy", boolAttribute(m.pending[""] != nil || m.catalogTask != nil))
+	global := m.pending[""]
+	view.Attr("marketplace-panel", "aria-busy", boolAttribute(global != nil || m.catalogTask != nil))
 	view.Attr("market-search", "value", m.filter)
 	feedback := m.feedback
-	if feedback == "" {
-		if m.catalogTask != nil {
-			feedback = model.tr("正在读取扩展…")
-		} else if m.catalogError != nil {
-			feedback = fmt.Sprintf(model.tr("扩展源加载失败：%v"), m.catalogError)
-		}
+	if feedback == "" && m.catalogError != nil && m.catalogTask == nil && global == nil {
+		feedback = fmt.Sprintf(model.tr("扩展源加载失败：%v"), m.catalogError)
 	}
 	view.Text("market-feedback", feedback)
 	setPanelVisible(view, "market-feedback", feedback != "")
@@ -713,7 +715,7 @@ func (model *workspaceModel) renderMarketplace(view *htmlui.View, definition *ht
 			view.RemoveAttr(ref, "disabled")
 		}
 	}
-	setDisabled("market-install", m.pending[""] != nil)
+	setDisabled("market-install", global != nil)
 	setDisabled("market-refresh", len(m.pending) != 0 || m.catalogTask != nil)
 	setDisabled("market-open-directory", len(m.pending) != 0 || m.directory == "")
 	setDisabled("market-menu-directory", len(m.pending) != 0 || m.directory == "")
@@ -730,16 +732,39 @@ func (model *workspaceModel) renderMarketplace(view *htmlui.View, definition *ht
 	setPanelVisible(view, "market-update-count", len(m.updates) > 0)
 	setPanelVisible(view, "market-update-all", len(m.updates) > 0)
 	setDisabled("market-update-all", len(m.updates) == 0 || len(m.pending) != 0 || m.catalogTask != nil)
+	// A batch reserves the whole market, but only its current target is updating.
+	batchID := ""
+	if global != nil && len(global.updates) != 0 {
+		batchID = global.updates[global.completed].Name
+	}
+	var selectedTask *pencodeMarketTask
+	otherTasks := len(m.pending)
 	for _, row := range m.rows {
+		task := m.pending[row.ID]
+		if row.ID == batchID {
+			task = global
+		}
+		if row.Selected {
+			selectedTask = task
+		}
+		if task != nil && task.result.op.installsPackage() {
+			row.Busy = true
+			if row.State == "" {
+				row.State, row.StateLabel = "install", model.tr("安装")
+			}
+			otherTasks--
+		}
 		view.AppendComponentChild("market-list", componentKey(row.ID), definition, row, struct{}{})
 	}
+	// Include operations with no visible row, e.g. a new local package.
+	view.Attr("market-refresh", "aria-busy", boolAttribute(otherTasks != 0 || m.catalogTask != nil))
 	downloadLabel := model.tr("安装扩展")
 	if m.selectedItem != nil {
 		downloadLabel = model.tr("更新扩展")
 	}
 	view.Text("market-download", downloadLabel)
 	installed := m.selectedItem != nil
-	busy := m.pending[""] != nil || m.pending[m.selected] != nil
+	busy := global != nil || selectedTask != nil
 	setPanelVisible(view, "market-download", m.download)
 	setDisabled("market-download", busy || !m.download)
 	for _, ref := range [...]string{"market-toggle", "market-more", "market-uninstall", "market-confirm"} {
@@ -781,8 +806,8 @@ func (model *workspaceModel) renderMarketplace(view *htmlui.View, definition *ht
 	setPanelVisible(view, "market-badge", m.selected != "")
 	view.Attr("market-badge", "data-enabled", boolAttribute(enabled && !busy && m.selectedItem.Problem == "" && (m.selectedListing == nil || m.selectedListing.Problem == "")))
 	details := m.details
-	if task := m.pending[m.selected]; m.selected != "" && task != nil {
-		details[3] = task.status
+	if selectedTask != nil {
+		details[3] = selectedTask.status
 	}
 	for i, ref := range [...]string{"market-name", "market-meta", "market-description", "market-status", "market-path"} {
 		view.Text(ref, details[i])

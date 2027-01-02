@@ -2569,6 +2569,7 @@ textarea:focus {
     background: transparent;
     border-color: var(--vscode-widget-border);
 }
+.pencode-market-toolbar .pencode-market-refresh[aria-busy="true"] { opacity: 1; }
 .pencode-market-toolbar button:enabled:hover, .pencode-market-actions button:enabled:hover,
 .pencode-market-options button:enabled:hover, .pencode-market-actions button[aria-expanded="true"] {
     background: var(--vscode-button-secondaryHoverBackground);
@@ -2679,6 +2680,17 @@ textarea:focus {
 }
 .pencode-market-item-name { flex: 1; font-weight: 600; }
 .pencode-market-item-description { font-size: calc(12rem / 14); color: var(--vscode-descriptionForeground); }
+.pencode-market-spinner { display: none; }
+.pencode-market-item[aria-busy="true"] .pencode-market-spinner {
+    display: block;
+    flex-shrink: 0;
+    width: 12px;
+    height: 12px;
+    border: 2px solid var(--vscode-textLink-foreground);
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: pencode-spin .8s linear infinite;
+}
 .pencode-market-state {
     flex-shrink: 0;
     padding: 0 6px;
@@ -2690,7 +2702,7 @@ textarea:focus {
 }
 .pencode-market-state[data-state="installed"] { background: color-mix(in srgb, var(--vscode-testing-iconPassed) 14%, transparent); }
 .pencode-market-state[data-state="installed"], .pencode-market-status[data-enabled="true"] { color: var(--vscode-testing-iconPassed); }
-.pencode-market-state[data-state="update"] {
+.pencode-market-state[data-state="install"], .pencode-market-state[data-state="update"] {
     color: var(--vscode-textLink-foreground);
     background: color-mix(in srgb, var(--vscode-textLink-foreground) 14%, transparent);
 }
@@ -3211,8 +3223,8 @@ textarea:focus {
 .sc-changes > .sc-commit-action:hover { background: var(--vscode-button-hoverBackground); }
 .sc-changes > .sc-commit-action:disabled { background: var(--vscode-input-background); color: var(--vscode-descriptionForeground); opacity: .55; cursor: default; }
 .sc-sync-count { display: flex; align-items: center; gap: 2px; }
-.sc-sync-spinning { animation: sc-sync-spin 1s linear infinite; }
-@keyframes sc-sync-spin {
+.pencode-market-refresh[aria-busy="true"] img, .sc-sync-spinning { animation: pencode-spin 1s linear infinite; }
+@keyframes pencode-spin {
     from { transform: rotate(0deg); }
     to { transform: rotate(360deg); }
 }

@@ -703,6 +703,7 @@ func newPencodeDefinitions(content *module.Content, page string) (*pencodeDefini
 		b.Open("span", "class", "pencode-market-copy")
 		b.Open("span", "class", "pencode-market-heading")
 		b.Element("span", "data-ref", "name", "class", "pencode-market-item-name")
+		b.Element("span", "class", "pencode-market-spinner", "aria-hidden", "true")
 		b.Element("span", "data-ref", "state", "class", "pencode-market-state")
 		b.End()
 		b.Element("span", "data-ref", "description", "class", "pencode-market-item-description")
